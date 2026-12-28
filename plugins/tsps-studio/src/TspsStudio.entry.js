@@ -159,6 +159,8 @@ function number(pack, taken, was, held, notes) {
     ...item, id: itemOf(item.id),
     objType: Object.fromEntries(Object.entries(item.objType).map(([key, value]) => [key, ITEM_MODELS.test(key) ? modelOf(value) : value])),
     itemDef: Object.fromEntries(Object.entries(item.itemDef ?? {}).map(([key, value]) => [key, /Anim$/.test(key) ? seqOf(value) : value])),
+    // Glows and particles: they name the model they are on.
+    ...(item.visuals ? { visuals: { ...item.visuals, models: item.visuals.models.map((model) => ({ ...model, modelId: modelOf(model.modelId) })) } } : {}),
   }));
   const creatures = pack.creatures.filter(({ id }) => to.npcs.has(id)).map((creature) => ({
     ...creature, id: npcOf(creature.id), models: [], drops: goods(creature.drops), source: `${SOURCE}-${pack.id}-${creature.id}`,

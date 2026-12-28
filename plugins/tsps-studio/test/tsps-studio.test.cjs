@@ -307,6 +307,19 @@ test("a file can be left out by its name, and what is turned off gets its number
   assert.deepEqual(saved(off, "things").items, was.items);
 });
 
+test("the glow of an item follows its model to another number", () => {
+  const got = server((s) => {
+    s.models = [{ id: 1200000, data: "AA==" }];
+    const one = WORLD();
+    one.lists.items[0].visuals = { version: 1, models: [{ modelId: 1200000, particles: [] }] };
+    one.lists.models.push({ id: 1200000, data: "AQ==" });
+    s.packs = [one];
+  });
+  const { visuals, objType } = got.items.at(-1);
+  assert.notEqual(objType.model, 1200000);
+  assert.equal(visuals.models[0].modelId, objType.model);
+});
+
 test("a zip loads as its folder does, also with a folder around it", () => {
   const plain = server((s) => { s.packs = [THINGS()]; });
   for (const around of ["", "things/"]) {
