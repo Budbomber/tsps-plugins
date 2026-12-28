@@ -102,12 +102,12 @@
             "description": "Offer new accounts a permanent combat or skilling specialization, or the standard Adventurer experience. Requires the TSPS account and gameplay hooks."
         },
         {
-            "id": "studio-worlds",
-            "name": "Studio Worlds",
+            "id": "tsps-studio",
+            "name": "TSPS Studio",
             "author": "Budbomber",
             "category": "Community",
             "version": "0.1.0",
-            "description": "Puts a world made in TSPS Studio on your server, beside the OSRS map: land, towns, people, creatures, drops and shops. Players travel with ::world. Needs a world folder in server/data/worlds."
+            "description": "Loads what you make in TSPS Studio beside everything your server already has: weapons, armour, items, creatures, bosses, objects, animations, graphics, arenas and whole worlds. Put the files the Studio makes in server/data/studio."
         }
     ]
 }

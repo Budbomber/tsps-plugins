@@ -1,7 +1,7 @@
 "use strict";
 
 /** There and back. A player goes back to where they came from, or to the server's own start when that is not known. */
-const BACK = "studio-worlds:back";
+const BACK = "tsps-studio:back";
 
 function attach(api, world, open) {
   const { core } = api;
