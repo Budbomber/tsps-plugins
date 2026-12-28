@@ -72,7 +72,7 @@ function creatureOf(NPC) {
       // At once: the server places the creatures saved in its map before it calls onServerStartup, and leaves out those it does not know.
       core.CacheDefinitions.registerCustomDefinitions([NPC.definition], NPC.source);
       const styleOf = (type) => Object.keys(TYPE).find((k) => TYPE[k] === type) || null;
-      const mine = (npc) => !!npc && !!npc.isNpc && npc.isNpc() && npc.getId() === NPC.id;
+      const mine = (npc) => !!npc && !!npc.isNpc && npc.isNpc() && !npc.studioBoss && npc.getId() === NPC.id;
       const later = (ticks, run) => TaskManager.submit(new (class extends Task { constructor() { super(Math.max(1, ticks), false); } execute() { this.stop(); run(); } })());
       const now = () => World.getProcessCycle();
 

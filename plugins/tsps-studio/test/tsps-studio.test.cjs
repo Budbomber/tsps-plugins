@@ -110,7 +110,7 @@ function zip(files) {
 function server(edit = () => {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "tsps-studio-"));
   const studio = path.join(root, "data/studio");
-  const state = { root, studio, packs: [WORLD()], items: [], rows: [], models: [], config: {}, squares: new Set(), edited: new Set(), files: {} };
+  const state = { root, studio, packs: [WORLD()], items: [], rows: [], models: [], config: {}, squares: new Set(), edited: new Set(), files: {}, taken: [] };
   edit(state);
   fs.mkdirSync(studio, { recursive: true });
   for (const one of state.packs) for (const [name, bytes] of Object.entries(filesOf(one, state.format))) {
@@ -121,6 +121,13 @@ function server(edit = () => {}) {
   for (const [name, bytes] of Object.entries(state.files)) fs.writeFileSync(path.join(studio, name), bytes);
 
   const got = { rows: new Map(), items: state.items, models: state.models, squares: new Map(), spawns: [], commands: {}, startup: [], login: [], shops: [], custom: new Map(), sent: [], moves: null, read: new Map(), maps: { getRegion: (region) => (state.squares.has(region) ? {} : null) } };
+  class Location { constructor(x, y, z = 0) { Object.assign(this, { x, y, z }); } getX() { return this.x; } getY() { return this.y; } getZ() { return this.z; } clone() { return new Location(this.x, this.y, this.z); } }
+  got.zones = { pvp: [], safe: [], "multi-combat": [] };
+  got.standing = [];
+  got.tasks = [];
+  got.rights = {};
+  got.walked = new Set();
+  got.hooks = {};
   class WEAPON {}
   WEAPON.WEAPON = "a weapon";
   const cache = {
@@ -130,7 +137,7 @@ function server(edit = () => {}) {
     getCustomDefinitions: () => state.rows, getCustomItems: () => got.items, getCustomModels: () => got.models,
     registerCustomItems: (rows) => { got.items = rows; got.models = []; }, setCustomModels: (models) => { got.models = models; },
     registerCustomDefinitions: (rows, source) => { if (rows.length > 2) throw new Error("Cannot encode custom definitions"); got.rows.set(source, rows); },
-    registerCustomAnimations: (seqs, spots) => { got.moves = { seqs, spots }; cache.customSequences = new Map(seqs.map((row) => [row.id, row])); cache.customSpotanims = new Map(spots.map((row) => [row.id, row])); cache.customSequenceData = new Map(); },
+    registerCustomAnimations: (seqs, spots) => { if (state.refuse && seqs.some(({ name }) => name.includes(`_${state.refuse}_`))) { cache.customSequences = new Map(); throw new Error("cannot be decoded"); } got.moves = { seqs: [...(got.moves?.seqs ?? []), ...seqs], spots: [...(got.moves?.spots ?? []), ...spots] }; cache.customSequences = new Map(seqs.map((row) => [row.id, row])); cache.customSpotanims = new Map(spots.map((row) => [row.id, row])); cache.customSequenceData = new Map(); },
   };
   const core = new Proxy({
     CacheDefinitions: cache, encodeContentData: (_, sets) => Buffer.from(JSON.stringify(sets)),
@@ -139,21 +146,28 @@ function server(edit = () => {}) {
     // As TSPS has them: it looks in the game's own map, and remembers what it found the first time.
     CacheMaps: got.maps, readTemplateRegion: (region) => got.maps.getRegion(region), getTemplateRegion: (region) => { if (!got.read.has(region)) got.read.set(region, core.readTemplateRegion(region)); return got.read.get(region); },
     MapRegionReplacementManager: { getReplacementMapData: (region) => (got.squares.has(region) || state.edited.has(region) ? { terrainData: new Uint8Array(1), objectData: null } : null), sendReplacementToPlayer: (player, region) => got.sent.push(region) },
+    Area: class { getPlayers() { return []; } }, Location, Boundary: class { constructor(...given) { this.given = given; } getX() { return this.given[0]; } getX2() { return this.given[1]; } getY() { return this.given[2]; } getY2() { return this.given[3]; } },
+    WorldDefinition: { WORLD_ZONE_BOUNDARIES: got.zones, WORLD_SPAWN: new Location(3200, 3200) }, Wilderness: { setLevelSource: (_, source) => { got.level = source; } },
+    TeleportHandler: { checkReqs: () => true, teleport: (player, to) => { player.at = to; } }, TeleportType: {}, TaskManager: { submit: (task) => got.tasks.push(task) }, RegionManager: { blocked: () => false, registerReplacementRegion: (region) => { if (got.squares.has(region)) got.walked.add(region); } }, MapObjects: { get: () => null },
+    GameObject: class { constructor(id, at) { Object.assign(this, { id, at }); } }, ObjectManager: { register: (object) => got.standing.push(object) },
     ShopManager: { registerShop: (shop) => got.shops.push(shop) }, ShopDefinition: class { constructor(...given) { this.given = given; } },
   }, { get: (all, key) => all[key] ?? class {} });
   const api = new Proxy({
     core, getPluginConfig: (key, none) => state.config[key] ?? none, onPlayerLogin: (run) => got.login.push(run),
-    onServerStartup: (run) => got.startup.push(run), registerCommand: (name, run) => { got.commands[name] = run; },
+    onServerStartup: (run) => got.startup.push(run), registerCommand: (name, run, rights) => { got.commands[name] = run; got.rights[name] = rights; }, getRegisteredCommands: (player) => (player.getRights().getId() >= 4 ? [...state.taken, ...Object.keys(got.commands)].map((command) => ({ command, description: "" })) : []),
     registerDefinitionSource: (_, source) => { got.spawns = source.load(); },
     replaceMapRegionData: (region, terrain, bytes) => { got.squares.set(region, { terrain, objects: placed(Buffer.from(bytes)) }); return true; },
+    onBeforeObjectInteraction: (run) => { got.hooks.object = run; }, registerCustomInterface: (one) => { got.window = one; }, registerContentEndpoint: (name, run) => { got.served = run; },
+    onCustomEvent: (name, run) => { got.hooks[name] = run; }, onInterfaceActionButton: (_, run) => { got.hooks.button = run; }, spawnNpc: (one) => got.bankers.push(one),
   }, { get: (all, key) => all[key] ?? (() => {}) });
+  got.bankers = [];
   const lines = [];
   const { log, error } = console;
   const cwd = process.cwd;
   console.log = console.error = (line) => lines.push(line);
   process.cwd = () => root;
-  try { plugin.register(api); got.startup.forEach((run) => run()); } finally { Object.assign(console, { log, error }); process.cwd = cwd; }
-  return { ...got, cache, log: lines.join("\n"), root };
+  try { plugin.register(api); got.walkedFirst = [...got.walked]; got.walked.clear(); got.startup.forEach((run) => run()); } finally { Object.assign(console, { log, error }); process.cwd = cwd; }
+  return { ...got, cache, Location, log: lines.join("\n"), root };
 }
 const saved = (got, id = "test") => JSON.parse(fs.readFileSync(path.join(got.root, `data/saves/studio-${id}-numbers.json`), "utf8"));
 const rowsOf = (got) => [...got.rows].filter(([source]) => /^tsps-studio-.*-objects/.test(source)).flatMap(([, rows]) => rows);
@@ -172,6 +186,65 @@ test("a world is laid beside the game, on numbers the server can give out", () =
   assert.equal(got.custom.get(60000).props.attackAnim, move);
   assert.deepEqual([...got.cache.customSequences.keys()], [60001, move], "the editor's own animation is gone");
   assert.match(got.log, /Go there with ::world/);
+});
+
+test("the server knows every square that was laid, or its walls would stop nobody and its objects do nothing", () => {
+  const got = server((s) => { s.packs = [CAVES()]; });
+  assert.ok(got.walkedFirst.includes(LAID));
+  // Its list is made anew after the plugins have loaded.
+  assert.deepEqual([...got.walked].sort(), [...got.squares.keys()].sort());
+});
+
+test("a file cannot take a command of the server, which would give it another rank", () => {
+  const free = server((s) => { s.packs = [THINGS()]; });
+  const word = Object.keys(free.commands).find((name) => name !== "studio" && name !== "spell");
+  const got = server((s) => { s.packs = [THINGS()]; s.taken = [word]; });
+  assert.equal(got.commands[word], undefined);
+  assert.equal(typeof got.commands[`studio-${word}`], "function");
+  assert.match(got.log, new RegExp(`::${word} is in use on this server.*::studio-${word}`));
+  // And the owner's list says the name that works.
+  const said = [];
+  got.commands.studio({ player: { sendMessage: (line) => said.push(line) } });
+  assert.ok(said.some((line) => line.endsWith(`::studio-${word}`)), said.join(" | "));
+});
+
+test("::world takes players back to where they came from, but never to a place that is gone or into the Wilderness", () => {
+  const got = server();
+  const from = (x, y, more = {}) => {
+    const kept = {};
+    const player = { at: new got.Location(x, y), getLocation() { return this.at; }, getAttribute: (key) => kept[key], setAttribute: (key, value) => { kept[key] = value; }, sendMessage: () => {}, ...more };
+    got.commands.world({ player });
+    assert.equal(player.at.x >> 6, LAID >> 8, "not in the world");
+    delete player.getPrivateArea;
+    delete player.getWildernessLevel;
+    got.commands.world({ player });
+    return [player.at.x, player.at.y];
+  };
+  assert.deepEqual(from(3094, 3493), [3094, 3493]);
+  assert.deepEqual(from(6451, 6450, { getPrivateArea: () => ({}) }), [3200, 3200], "a house that has closed");
+  assert.deepEqual(from(3094, 3900, { getWildernessLevel: () => 48 }), [3200, 3200]);
+});
+
+test("an item whose number was taken since is left out, for players' own would turn into the other thing", () => {
+  const first = server();
+  const was = { ...saved(first), items: { 60000: 61234 } };
+  const got = server((s) => { s.items = [{ id: 61234, objType: { name: "The owner's" } }]; fs.mkdirSync(path.join(s.root, "data/saves"), { recursive: true }); fs.writeFileSync(path.join(s.root, "data/saves/studio-test-numbers.json"), JSON.stringify(was)); });
+  assert.deepEqual(got.items.map(({ id }) => id), [61234]);
+  assert.deepEqual(saved(got).items, { 60000: 61234 }, "the number is forgotten, so it could never come back");
+  assert.match(got.log, /Ember sword is left out: players hold it as item 61234/);
+  assert.deepEqual(got.shops[0].given[3].map((entry) => entry.id), [995], "the shop sells something else instead");
+});
+
+test("a file with an animation that cannot be read is left out, and the others keep theirs", () => {
+  const got = server((s) => { const bad = THINGS(); bad.id = "bad"; bad.lists.animations = [{ ...moving(60002, "broken"), seq: "AgAA" }]; s.packs = [bad, THINGS()]; });
+  assert.match(got.log, /bad was not loaded: an animation does not begin with its frames/);
+  assert.match(got.log, /Things \(things\): 1 object, 1 animation/);
+  assert.doesNotMatch(got.log, /\(bad\):/);
+  assert.equal(got.cache.customSequences.size, 2, "the editor's and the good file's");
+  // Refused by the server and not by us: what was there before stays too.
+  const refused = server((s) => { s.packs = [{ ...THINGS(), id: "bad" }, THINGS()]; s.refuse = "bad"; });
+  assert.match(refused.log, /bad was not loaded: cannot be decoded/);
+  assert.equal(refused.cache.customSequences.size, 2);
 });
 
 test("nobody stands on land that was not laid", () => assert.deepEqual(server().spawns.map((spawn) => spawn.x), [76 * 64 + 5]));
@@ -224,7 +297,7 @@ test("of two worlds the owner chooses one, and things without a world load besid
 
 test("its settings are ones TSPS shows: named after the plugin, each with one default", () => {
   const { name, config } = plugin;
-  assert.deepEqual(Object.keys(config), [...Choose.KINDS, "leaveOut", "world", "open"].map((key) => `${name}:${key}`));
+  assert.deepEqual(Object.keys(config), [...Choose.KINDS, "leaveOut", "world", "below", "ships", "map", "open"].map((key) => `${name}:${key}`));
   for (const setting of Object.values(config)) {
     assert.ok(setting.label && setting.help);
     assert.notEqual(setting.default === undefined, setting.defaultText === undefined);
@@ -416,4 +489,117 @@ test("a creature's mind picks its attacks, and special ones when it is time", ()
   const npc = { getHitpoints: () => 5, setHeadIcon() {} };
   assert.deepEqual(got.ids, [51000]);
   assert.equal(new got.Method(npc).choose(npc, null).id, "hit");
+});
+
+/** The same world with caves under it: a hall with a portal and seven rings, and a lair further down. */
+const DEEP = (190 << 8) | 72;
+const LAIR = (190 << 8) | 172;
+const DUG = [(82 << 8) | 138, (82 << 8) | 152];
+const CAVES = (edit = () => {}) => {
+  const all = WORLD();
+  const [x, y] = [190 * 64, 72 * 64];
+  const down = 172 * 64;
+  const names = ["deep-gate", "rift", "cold-rift", "way-stone", "lair-mouth", "way-up", "crack"];
+  const locs = Object.fromEntries(names.map((name, i) => [name, 58000 + i]));
+  all.lists.objects.push(...names.map((name, i) => loc(58000 + i, 10, { name, actions: ["Enter"] })));
+  all.lists.models.push(...names.map((_, i) => ({ id: 1158000 + i, data: "AA==" })));
+  all.lists.items.push({ id: 51392, baseItemId: 453, objType: { name: "Living ember" }, itemDef: {} }, { id: 51393, baseItemId: 453, objType: { name: "Emberstone" }, itemDef: {} });
+  all.world.below = [DEEP, LAIR];
+  all.world.zones = [{ minX: x, minY: y, maxX: x + 63, maxY: y + 63, z: 0, tags: ["pvp"] }];
+  all.squares[DEEP] = pack(objects([[58000, 70, 40], [58002, 200, 40]]));
+  all.squares[LAIR] = pack(objects([[58005, 70, 40]]));
+  all.lists.below = {
+    locs, squares: { x0: 190, y0: 72, x1: 190, y1: 72 }, middle: [x + 32, y + 32], reach: [32, 32], calm: 0.2, hold: { x: x + 32, y: y + 32, r: 4 }, halls: [["Hall", x + 5, y + 5]],
+    lairs: [{ id: "den", name: "The Den", level: 30, box: [x, down, x + 63, down + 63], mouth: [x + 20, y + 20], before: [x + 21, y + 18], up: [x + 2, down + 2], inside: [x + 3, down + 3], crack: [x + 9, down + 9], out: [x + 40, y + 40], heart: [x + 30, down + 30, 9] }],
+    gates: [{ id: "hall", town: "Town", hall: "Hall", above: [200 * 64 + 9, 50 * 64 + 9, 1, 2], below: [x + 8, y + 8] }], stones: [[x + 50, y + 50]],
+    rifts: Array.from({ length: 7 }, (_, i) => ({ x: x + 4 + i * 8, y: y + 30, hall: `Hall ${i}`, level: i < 2 ? 40 : 5 })), spawns: [[51000, x + 12, y + 12], [70, x + 13, y + 13]], items: { ember: 51392, stone: 51393 },
+  };
+  all.lists.map = { name: "Test", squares: { x0: 200, y0: 50, x1: 200, y1: 50 }, background: 0, labels: [{ x: 200 * 64 + 30, y: 50 * 64 + 30, text: "Town", size: 1, color: 0xffffff, from: 0 }], icons: [], pictures: { page: 0, box: { x0: 200, y0: 50, x1: 200, y1: 50 }, per: 4, scale: 1, pictures: [[0, 0]] } };
+  all.squares.map = Buffer.alloc(0);
+  edit(all);
+  return all;
+};
+const deep = (config = {}, edit, more = () => {}) => server((s) => { s.packs = [CAVES(edit)]; s.config = config; more(s); });
+
+test("the caves lie where clients draw them, and everything in them moves along", () => {
+  const got = deep();
+  assert.deepEqual([...got.squares.keys()].sort((a, b) => a - b), [...DUG, LAID].sort((a, b) => a - b));
+  assert.doesNotMatch(got.log, /stay shut|was not loaded/);
+  const number = saved(got).objects;
+  const portal = got.standing.find(({ id }) => id === number[58000]);
+  assert.deepEqual([portal.at.x, portal.at.y], [76 * 64 + 9, 182 * 64 + 9], "the portal stands in its town");
+  assert.deepEqual(got.zones.pvp.map((one) => one.given.slice(0, 4)), [[82 * 64, 82 * 64 + 63, 138 * 64, 138 * 64 + 63]]);
+  assert.equal(got.level(82 * 64 + 32, 138 * 64 + 32), 50);
+  assert.equal(got.level(82 * 64 + 1, 138 * 64 + 1), 1);
+  assert.equal(got.level(82 * 64 + 5, 152 * 64 + 5), 30, "a lair has one level");
+  assert.equal(got.level(3200, 3600), null, "the game's own Wilderness is not ours to say");
+  assert.ok(got.spawns.some(({ id, x, y }) => id === 70 && x === 82 * 64 + 13 && y === 138 * 64 + 13));
+});
+
+test("three rifts are open, on numbers of this server, and one of them is well inside", () => {
+  const got = deep();
+  const { 58001: rift } = saved(got).objects;
+  const open = got.standing.filter(({ id }) => id === rift);
+  assert.equal(open.length, 3);
+  assert.ok(open.some(({ at }) => (at.x - 82 * 64 - 3) / 8 < 2), "no way out from the middle");
+});
+
+test("caves that are turned off or not whole stay shut, and nobody is left in them", () => {
+  for (const got of [deep({ below: false }), deep({}, undefined, (s) => { s.squares = new Set([DUG[1]]); }), deep({}, (all) => { delete all.lists.below; })]) {
+    assert.ok(got.squares.has(LAID));
+    assert.equal(got.standing.length, 0);
+    assert.equal(got.zones.pvp.length, 0, "players could be attacked on the way");
+    const moves = [];
+    const at = { getX: () => 82 * 64 + 5, getY: () => 138 * 64 + 5 };
+    for (const login of got.login) login({ player: { getPacketSender: () => new Proxy({}, { get: () => () => {} }), getLocation: () => at, moveTo: (to) => moves.push([to.x, to.y]) } });
+    assert.deepEqual(moves, [[76 * 64 + 1, 182 * 64 + 1]]);
+  }
+});
+
+test("each harbour has a shipwright of its own, and without Sailing nobody sells boats", () => {
+  const Ports = require("../src/Ports");
+  const port = (id, x) => ({ as: "port_sarim", id, name: id, gangplank: { x, y: 50, z: 0 } });
+  const life = { ports: [port("east", 100), port("west", 10)], copies: [], spawns: [[15363, 12, 50, 0, 0, 0, 3, -1], [15364, 101, 50, 0, 0, 0, 3, -1], [70, 5, 5, 0, 0, 0, -1, -1]] };
+  const on = Ports.people(life, true);
+  assert.deepEqual(on.ports.map(({ shipwright }) => shipwright), ["Shipwright of east", "Shipwright of west"]);
+  assert.deepEqual(on.copies.map(({ baseId, fields }) => [baseId, fields.name]), [[15363, "Shipwright of west"], [15364, "Shipwright of east"]]);
+  assert.ok(on.spawns.every(([id]) => !Ports.isWright(id)), "the game's own shipwright would sell a boat to the game's own port");
+  const off = Ports.people(life, false);
+  assert.deepEqual([off.ports.length, off.spawns.length], [0, 1]);
+  assert.equal(life.ports[0].shipwright, undefined);
+});
+
+test("the map keeps what is looked at in the middle, and never shows what is past its edge", () => {
+  const { windowOf, place, VIEW } = require("../src/Map");
+  const page = { name: "Test", labels: [{ x: 64 * 52 + 30, y: 64 * 166 + 30, text: "Town", size: 1, color: 1, from: 3 }], pictures: { page: 0, box: { x0: 52, y0: 166, x1: 99, y1: 199 }, per: 4, scale: 8, pictures: [[0, 0], [11, 8]] } };
+  const { sheets: [one], list, pictures } = windowOf([page], "Test");
+  assert.equal(new Set(list.map(({ uid }) => uid)).size, list.length);
+  assert.deepEqual([...pictures.values()], ["0-0-0", "0-11-8", "0"]);
+  const [whole, near, close] = one.sheets;
+  assert.deepEqual([whole.w, whole.h], [384, 272]);
+  const [x, y] = place(near, one, 52 * 64 + 1000, 166 * 64 + 1000);
+  assert.deepEqual([x + 1000, y + near.h - 1000], [VIEW.w / 2, VIEW.h / 2]);
+  assert.deepEqual(place(near, one, 52 * 64, 166 * 64), [0, VIEW.h - near.h], "south-west");
+  assert.deepEqual(place(near, one, 100 * 64, 200 * 64), [VIEW.w - near.w, 0], "north-east");
+  // North is up: the first row of squares lies at the bottom.
+  assert.equal(list.find((part) => part.parentUid === near.layer && part.spriteId === 900000).y, near.h - 256);
+  assert.equal(list.filter(({ text }) => text === "Town").length, 1, "a name meant for closer is on the closest sheet");
+  assert.equal(list.find(({ text }) => text === "Town").parentUid, close.layer);
+});
+
+test("names on the map never lie over each other, and the large ones stay", () => {
+  const { windowOf } = require("../src/Map");
+  const spot = { x: 64 * 60, y: 64 * 170, color: 1, from: 0 };
+  const page = { name: "Test", labels: [{ ...spot, text: "Village", size: 0 }, { ...spot, x: spot.x + 60, text: "Kingdom", size: 2 }], pictures: { page: 0, box: { x0: 52, y0: 166, x1: 99, y1: 199 }, per: 4, scale: 8, pictures: [[0, 0]] } };
+  const { sheets: [{ sheets: [whole, , close] }], list } = windowOf([page], "Test");
+  const on = (sheet) => list.filter((part) => part.parentUid === sheet.layer && part.type === 4).map((part) => part.text);
+  assert.deepEqual(on(whole), ["Kingdom"]);
+  assert.deepEqual(on(close), ["Kingdom", "Village"], "there is room for both close by");
+});
+
+test("only a picture goes out as a picture of the map", () => {
+  const { picture } = require("../src/Map");
+  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.from("rest")]);
+  assert.equal(picture({ picture: () => png }, "0-0-0"), png.toString("base64"));
+  assert.throws(() => picture({ picture: () => Buffer.from("<script>") }, "0-0-0"), /is no picture/);
 });

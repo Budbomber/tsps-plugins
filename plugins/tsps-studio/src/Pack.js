@@ -70,6 +70,10 @@ function open(file) {
   return {
     ...lists, id: about.id, name: about.name, things: about.things ?? [], world: about.world ?? null,
     life: about.world ? json("life.json") : null,
+    // What is under a world, and how it looks from above. A world made before the Studio wrote these has neither.
+    below: about.world && about.files["below.json"] ? json("below.json") : null,
+    map: about.world && about.files["map.json"] ? json("map.json") : null,
+    picture: (name) => need(`map/${name}.png`),
     square: (region) => unpack(need(`squares/${region}.pack`)),
   };
 }

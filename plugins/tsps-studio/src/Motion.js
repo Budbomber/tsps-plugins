@@ -57,13 +57,15 @@ function parts(fits, row) {
 
 function create(api, skeletonsTaken) {
   const { CacheDefinitions, encodeContentData } = api.core;
+  /** What players are sent: only of packs that the server took. */
   const rows = [];
   const skeletons = new Set(skeletonsTaken);
   let group = LAST_GROUP;
   const fits = (row) => { try { return encodeContentData("server", [{ key: DATASET, rows: [row] }]).length <= LIMIT; } catch { return false; } };
 
-  /** Adds those of one pack, whose numbers have been given out. Two packs may both have a skeleton of the same number. */
-  function add(prefix, animations, graphics, { seqOf, spotOf: numberOf, modelOf }) {
+  /** Those of one pack, whose numbers have been given out. Two packs may both have a skeleton of the same number. */
+  function rowsOf(prefix, animations, graphics, { seqOf, spotOf: numberOf, modelOf }) {
+    const mine = [];
     const moved = new Map();
     for (const id of new Set(animations.flatMap((animation) => Object.keys(animation.skeletons ?? {}).map(Number)))) {
       let to = Math.max(FIRST_SKELETON, id);
@@ -76,24 +78,41 @@ function create(api, skeletonsTaken) {
     for (const animation of animations) {
       const at = group--;
       const own = Object.entries(animation.skeletons ?? {});
-      rows.push(...parts(fits, {
+      mine.push(...parts(fits, {
         kind: "seq", id: seqOf(animation.id), name: called(animation.name), group: at, data: inGroup(animation.seq, at),
         frames: Object.fromEntries(Object.entries(animation.frames).map(([file, data]) => [file, onSkeleton(data, moved)])),
         ...(own.length ? { framemaps: Object.fromEntries(own.map(([id, data]) => [moved.get(Number(id)), data])) } : {}),
       }));
     }
-    for (const graphic of graphics) rows.push({ kind: "spotanim", id: numberOf(graphic.id), name: called(graphic.name), data: spotOf(graphic, modelOf(graphic.model), seqOf(graphic.anim)) });
+    for (const graphic of graphics) mine.push({ kind: "spotanim", id: numberOf(graphic.id), name: called(graphic.name), data: spotOf(graphic, modelOf(graphic.model), seqOf(graphic.anim)) });
+    return mine;
   }
 
-  /** Makes the server know them. The three lists are TSPS's own: it has no call yet that adds to them. */
-  function register() {
-    if (!rows.length) return;
+  /**
+   * Makes the server know those of one pack. The three lists are TSPS's own: it has no call yet that adds to them. A pack
+   * with one that cannot be read throws, and leaves the server and the packs before it as they were.
+   */
+  function add(...pack) {
+    const mine = rowsOf(...pack);
+    if (!mine.length) return;
     const lists = ["customSequences", "customSpotanims", "customSequenceData"];
     const was = lists.map((name) => CacheDefinitions[name]);
     if (!was.every((list) => list instanceof Map)) throw new Error("this TSPS keeps its animations in another way: update the plugin");
-    const given = (kind) => rows.filter((row) => row.kind === kind).map(({ id, name, data }) => ({ id, name, data }));
-    CacheDefinitions.registerCustomAnimations(given("seq"), given("spotanim"));
-    lists.forEach((name, i) => { CacheDefinitions[name] = new Map([...was[i], ...CacheDefinitions[name]]); });
+    const given = (kind) => mine.filter((row) => row.kind === kind).map(({ id, name, data }) => ({ id, name, data }));
+    const lay = (maps) => lists.forEach((name, i) => { CacheDefinitions[name] = maps[i]; });
+    try {
+      CacheDefinitions.registerCustomAnimations(given("seq"), given("spotanim"));
+    } catch (error) {
+      lay(was);
+      throw error;
+    }
+    lay(lists.map((name, i) => new Map([...was[i], ...CacheDefinitions[name]])));
+    rows.push(...mine);
+  }
+
+  /** Players get them when they log in. */
+  function send() {
+    if (!rows.length) return;
 
     const packets = [];
     for (const row of rows) {
@@ -107,7 +126,7 @@ function create(api, skeletonsTaken) {
       for (const some of packets) player.getPacketSender().sendContentData("server", [{ key: DATASET, rows: some }]);
     });
   }
-  return { add, register, rows };
+  return { add, send, rows };
 }
 
 module.exports = { create, inGroup, onSkeleton, spotOf, parts };

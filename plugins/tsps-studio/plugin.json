@@ -2,7 +2,7 @@
     "format": 1,
     "id": "tsps-studio",
     "name": "TspsStudio",
-    "version": "0.1.0",
-    "description": "Loads what was made in TSPS Studio beside the rest of the server: weapons, armour, items, creatures, bosses, objects, animations, graphics, arenas and whole worlds. Put the files that the Studio exports in server/data/studio.",
+    "version": "0.2.0",
+    "description": "Loads what was made in TSPS Studio beside the rest of the server: weapons, armour, items, creatures, objects, animations, graphics, arenas, boss fights, cutscenes, spells and whole worlds with their caves, ships and map. Put the files that the Studio exports in server/data/studio.",
     "source": "src/TspsStudio.entry.js"
 }

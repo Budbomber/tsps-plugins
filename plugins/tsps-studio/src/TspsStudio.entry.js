@@ -4,6 +4,7 @@ const path = require("path");
 const zlib = require("zlib");
 const Pack = require("./Pack");
 const Choose = require("./Choose");
+const { commandsOf } = require("./Commands");
 const Numbers = require("./Numbers");
 const Motion = require("./Motion");
 const { share } = require("./Share");
@@ -13,9 +14,13 @@ const { changeOf } = require("./Change");
 const Life = require("./Life");
 const Travel = require("./Travel");
 const Place = require("./Place");
+const { playsOf } = require("./Plays");
+const Below = require("./Below");
+const Ports = require("./Ports");
+const WorldMap = require("./Map");
 
 /**
- * Loads what was made in TSPS Studio: gear, items, creatures, objects, animations, graphics, arenas and whole worlds.
+ * Loads what was made in TSPS Studio: gear, items, creatures, objects, animations, graphics, arenas, boss fights, cutscenes, spells and whole worlds.
  * It all goes beside what the server has. Whatever number something else has already, ours moves away from, and what a
  * thing was once given here it keeps, because players' items and squares saved in the map editor hold those numbers.
  */
@@ -36,12 +41,18 @@ const config = {
   "TspsStudio:objects": { type: "boolean", label: "Objects", help: "Off: only the objects that a world or an arena needs are loaded.", default: true },
   "TspsStudio:animations": { type: "boolean", label: "Animations", help: "Off: only the animations that something else needs are loaded.", default: true },
   "TspsStudio:graphics": { type: "boolean", label: "Graphics", help: "Off: only the graphics that a creature's attacks need are loaded.", default: true },
-  "TspsStudio:arenas": { type: "boolean", label: "Arenas", help: "Off: no arenas and no commands to enter them.", default: true },
+  "TspsStudio:arenas": { type: "boolean", label: "Arenas", help: "Off: only the arenas that a boss fight or a cutscene needs are loaded.", default: true },
+  "TspsStudio:fights": { type: "boolean", label: "Boss fights", help: "Off: no boss fights and no commands or doors into them. The bosses themselves are creatures.", default: true },
+  "TspsStudio:scenes": { type: "boolean", label: "Cutscenes", help: "Off: only the cutscenes in a boss fight play.", default: true },
+  "TspsStudio:spells": { type: "boolean", label: "Spells", help: "Off: only the spells that a boss fight casts are loaded.", default: true },
   "TspsStudio:worlds": { type: "boolean", label: "Worlds", help: "Off: no world is loaded. To let players leave first, turn off World open to players instead.", default: true },
   "TspsStudio:changes": { type: "boolean", label: "Changes to the game's own things", help: "Off: what the Studio changed about the game's own creatures, objects and items is as it was.", default: true },
   "TspsStudio:clothes": { type: "boolean", label: "Hair and clothes", help: "Off: no new hair or clothes. They need a TSPS that takes them.", default: true },
   "TspsStudio:leaveOut": { type: "string", label: "Files to leave out", help: "Names of files in server/data/studio that are not loaded, with commas between them. For example: ember-blade, cinder-king.", defaultText: "None" },
   "TspsStudio:world": { type: "string", label: "World", help: "Which world to load, by its id, when server/data/studio has more than one.", defaultText: "The only one there is" },
+  "TspsStudio:below": { type: "boolean", label: "The caves under a world", help: "The Emberdeep: caves where players can attack each other. Off: there is no way in, and whoever is still there is taken up at login.", default: true },
+  "TspsStudio:ships": { type: "boolean", label: "Ships", help: "Off: the harbours of a world are not on Sailing's list, and nobody sells boats there. Boats left there stay with their owners.", default: true },
+  "TspsStudio:map": { type: "boolean", label: "World map", help: "Off: the map shows the game's own world, also to players in yours.", default: true },
   "TspsStudio:open": { type: "boolean", label: "World open to players", help: "Off: ::world is closed, and whoever is still there is taken home at login.", default: true },
 };
 
@@ -122,6 +133,21 @@ function census(cache, root) {
   };
 }
 
+/**
+ * The pack without the items whose number here belongs to something else now. Players' own items hold that number, so
+ * another one would turn them into the other thing. The number stays in the file, and the item comes back when it is free.
+ */
+function withItsItems(pack, taken, was, notes) {
+  const gone = new Set();
+  for (const { id, objType } of pack.items) {
+    const before = was.items?.[id];
+    if (!Number.isInteger(before) || (!taken.items.has(before) && before >= taken.counts.items)) continue;
+    gone.add(id);
+    notes.push(`${objType?.name ?? `item ${id}`} is left out: players hold it as item ${before}, and something else on this server has that number now. Give the other thing another number, and it comes back`);
+  }
+  return gone.size ? Choose.withoutItems(pack, gone) : pack;
+}
+
 /** Gives everything in a pack its number here, and says it all again in those numbers. Nothing on the server changes yet. */
 function number(pack, taken, was, held, notes) {
   const give = (kind, ids, first, last, more = {}) => {
@@ -172,10 +198,12 @@ function number(pack, taken, was, held, notes) {
   }));
 
   // Objects: what is seen most gets a number first, should there be too few. Only a world has so many that they share.
-  const squares = new Map((pack.world?.squares ?? []).map((region) => [region, pack.square(region)]));
+  const squares = new Map([...(pack.world?.squares ?? []), ...(pack.world?.below ?? [])].map((region) => [region, pack.square(region)]));
   const known = new Set(pack.objects.map((row) => row.id));
   const seen = new Map();
   for (const { objects } of squares.values()) Numbers.count(objects, known, seen);
+  // What the caves are left and entered by comes first: some of it only stands there while it is open.
+  for (const id of Object.values(pack.below?.locs ?? {})) seen.set(id, 1e9);
   const rows = pack.objects.filter((row) => !pack.world || seen.has(row.id)).map((row) => ({ ...row, fields: fieldsOf(row.fields) }));
   const often = (unit) => unit.ids.reduce((sum, n) => sum + (seen.get(n) ?? 0), 0);
   const useful = (unit) => ((unit.row.fields.actions ?? []).some(Boolean) ? 1 : 0);
@@ -207,12 +235,12 @@ function number(pack, taken, was, held, notes) {
 }
 
 /** Rooms are private copies of a map square that nobody walks on. Each keeps the square it was given here once, with what the owner made of it in the map editor. */
-function openRooms(api, pack, made, was, held, save) {
+function openRooms(api, pack, made, was, held, save, command) {
   const { core } = api;
   const rooms = pack.rooms.map((room) => ({
     ...room, objects: zlib.deflateSync(Numbers.renumber(zlib.inflateSync(Buffer.from(room.objects, "base64")), made.to.objects, made.known)).toString("base64"),
   }));
-  if (!rooms.length) return;
+  if (!rooms.length) return rooms;
   // Asked without getTemplateRegion, which remembers that a square was empty (Room.js).
   const taken = (region) => !!core.readTemplateRegion(region) || !!core.MapRegionReplacementManager.getReplacementMapData(region);
   api.onServerStartup(() => {
@@ -227,7 +255,8 @@ function openRooms(api, pack, made, was, held, save) {
     }
     save(mine);
   });
-  for (const room of rooms) roomOf(room).register(api);
+  rooms.forEach((room, i) => roomOf(room).register(Object.create(api, { registerCommand: { value: (_, ...given) => command([room, pack.rooms[i]], "word", ...given) } })));
+  return rooms;
 }
 
 function registerItems(core, items) {
@@ -244,7 +273,31 @@ function registerItems(core, items) {
   }
 }
 
-function layWorld(api, pack, made, notes) {
+/** The rules of the caves in the numbers and with the squares of this server, or null when something they cannot do without is missing. */
+function cavesOf(pack, made, lying) {
+  const { below, world } = pack;
+  if (!below) return null;
+  const { itemOf, npcOf } = made.numbers;
+  const locs = Object.fromEntries(Object.entries(below.locs).map(([what, id]) => [what, made.known.has(id) ? made.to.objects.get(id) : id]));
+  if (Object.values(locs).some((id) => !Number.isInteger(id)) || !world.below.every((region) => lying.has(region))) return null;
+  const ours = new Set(pack.creatures.map(({ id }) => id));
+  const items = below.items && made.to.items.has(below.items.ember) && made.to.items.has(below.items.stone) ? { ember: itemOf(below.items.ember), stone: itemOf(below.items.stone) } : null;
+  return { ...below, locs, items, spawns: below.spawns.filter(([id]) => id < Numbers.FIRST || !ours.size || made.to.npcs.has(id)).map(([id, ...rest]) => [npcOf(id), ...rest]) };
+}
+
+/**
+ * Tells the server that these squares are there. It draws up its list from the game's own map, and on a square that is
+ * not on it no wall stops anyone and no object can be used, though clients draw both. Twice: the list is made anew while
+ * the server starts.
+ */
+function walkOn(api, squares) {
+  const { RegionManager } = api.core;
+  const add = () => { for (const region of squares) RegionManager.registerReplacementRegion(region); };
+  add();
+  api.onServerStartup(add);
+}
+
+function layWorld(api, pack, made, notes, on) {
   const { world, life } = pack;
   const { itemOf, npcOf } = made.numbers;
   const lying = new Set();
@@ -253,18 +306,24 @@ function layWorld(api, pack, made, notes) {
     if (api.replaceMapRegionData(region, terrain, Numbers.renumber(objects, made.to.objects, made.known))) lying.add(region);
     else refused++;
   }
+  walkOn(api, lying);
   if (refused) notes.push(`${refused} of its ${made.squares.size} squares could not be laid; the lines above say why`);
+  const caves = cavesOf(pack, made, lying);
+  if (pack.below && !caves) notes.push("the caves under it stay shut: some of their squares or objects are missing here");
   // Nobody is put on land that is not there.
   const ours = new Set([...pack.creatures, ...life.copies].map(({ id }) => id));
   Life.attach(api, {
     ...life,
     copies: life.copies.filter(({ id }) => made.to.npcs.has(id)).map((copy) => ({ ...copy, id: npcOf(copy.id) })),
-    spawns: life.spawns.filter(([n, x, y]) => lying.has(((x >> 6) << 8) | (y >> 6)) && (!ours.has(n) || made.to.npcs.has(n))).map(([n, ...rest]) => [npcOf(n), ...rest]),
+    spawns: life.spawns.filter(([n, x, y]) => lying.has(((x >> 6) << 8) | (y >> 6)) && (!ours.has(n) || made.to.npcs.has(n))).map(([n, ...rest]) => [npcOf(n), ...rest])
+      .concat((on.creatures ? caves?.spawns ?? [] : []).map(([n, x, y]) => [n, x, y, 0, 6, -1, -1, -1])),
     shops: life.shops.map((shop) => ({ ...shop, stock: shop.stock.map(([n, ...rest]) => [itemOf(n), ...rest]) })),
   }, SOURCE);
-  Travel.attach(api, { ...world, name: pack.name, squares: [...lying], below: [] }, api.getPluginConfig("open", true) !== false);
-  if (world.below.length) notes.push("the Emberdeep under it stays shut in this version");
-  return lying.size;
+  Travel.attach(api, { ...world, name: pack.name, squares: [...lying].filter((region) => !world.below.includes(region)), below: caves ? world.below : [], buried: caves ? [] : world.buried }, api.getPluginConfig("open", true) !== false);
+  if (caves) Below.attach(api, caves, world.zones);
+  if (life.ports.length) Ports.attach(api, life.ports, world.squares, on.sailing);
+  if (on.map && pack.map?.length) WorldMap.attach(api, pack);
+  return { squares: lying.size, ports: life.ports.length };
 }
 
 /** Worlds lie on the same squares, so there is never more than one. */
@@ -299,8 +358,10 @@ function load(api, root) {
   const saves = path.join(root, "data/saves");
   // A file that is left out for now keeps all its numbers. A world does not: it has too many.
   const here = new Set([...packs, ...every.filter((pack) => !pack.world)].map(({ id }) => id));
+  const wants = (key) => api.getPluginConfig(key, true) !== false;
+  const sailing = packs.some((pack) => pack.life?.ports?.length) && wants("ships") ? Ports.sailing() : null;
   for (const each of packs) {
-    let pack = each;
+    let pack = each.below && !wants("below") ? { ...each, below: null } : each;
     try {
       const file = path.join(saves, `studio-${pack.id}-numbers.json`);
       const was = remembered(file);
@@ -308,7 +369,12 @@ function load(api, root) {
       const notes = [];
       const settled = Place.settle(pack, (region) => !!core.readTemplateRegion(region));
       pack = settled.pack;
+      if (pack.life) {
+        if (pack.life.ports.length && !sailing && wants("ships")) notes.push("its harbours have no ships: this TSPS has no Sailing that they fit");
+        pack = { ...pack, life: Ports.people(pack.life, sailing !== null) };
+      }
       if (settled.lost) notes.push(`${settled.lost} of its squares, at the edge of the sea, are left to the game's own map`);
+      pack = withItsItems(pack, taken, was, notes);
       ready.push({ pack, file, was, held, notes, made: number(pack, taken, was, held, notes) });
     } catch (error) {
       fail(pack.file, error);
@@ -317,14 +383,24 @@ function load(api, root) {
 
   // ---- From here on the server is changed. Definitions first: squares and spawns speak of them.
   const steps = (entry, run) => { try { run(); } catch (error) { fail(entry.pack.file, error); } };
-  for (const entry of ready) {
+  // One whose animations cannot be read is left out before anything of it is there.
+  const whole = ready.filter((entry) => {
     const { pack, made } = entry;
-    steps(entry, () => motion.add(pack.id, pack.animations.filter(({ id }) => made.to.seqs.has(id)), pack.graphics.filter(({ id }) => made.to.spots.has(id)), made.numbers));
-  }
-  steps({ pack: { file: "what moves" } }, () => motion.register());
-  cache.setCustomModels([...cache.getCustomModels(), ...ready.flatMap(({ made }) => made.models)]);
+    try {
+      motion.add(pack.id, pack.animations.filter(({ id }) => made.to.seqs.has(id)), pack.graphics.filter(({ id }) => made.to.spots.has(id)), made.numbers);
+      return true;
+    } catch (error) {
+      fail(pack.file, error);
+      return false;
+    }
+  });
+  motion.send();
+  cache.setCustomModels([...cache.getCustomModels(), ...whole.flatMap(({ made }) => made.models)]);
   const loaded = [];
-  for (const entry of ready) {
+  const on = { spells: !off.has("spells"), scenes: !off.has("scenes"), fights: !off.has("fights"), creatures: !off.has("creatures"), map: wants("map"), sailing };
+  const command = commandsOf(api, say);
+  let plays = null;
+  for (const entry of whole) {
     const { pack, made, was, held, file, notes } = entry;
     steps(entry, () => {
       const now = { items: made.to.items, npcs: made.to.npcs, objects: made.to.objects, seqs: made.to.seqs, spots: made.to.spots };
@@ -337,9 +413,11 @@ function load(api, root) {
       }
       for (const creature of made.creatures) creatureOf(creature).register(api);
       for (const change of made.changes) changeOf(change).register(api);
-      openRooms(api, pack, made, was, held.rooms, (rooms) => remember(file, remembered(file), { rooms }));
-      const squares = pack.world ? layWorld(api, pack, made, notes) : 0;
-      const parts = [["squares", squares], ["objects", made.to.objects.size], ["creatures", made.creatures.length], ["items", made.items.length], ["animations", pack.animations.length], ["graphics", pack.graphics.length], ["arenas", pack.rooms.length], ["changes", made.changes.length]];
+      const rooms = openRooms(api, pack, made, was, held.rooms, (rooms) => remember(file, remembered(file), { rooms }), command);
+      const playing = pack.fights.length + pack.scenes.length + pack.spells.length ? (plays ??= playsOf(api, command)).load(pack, made.to, rooms, on) : { notes: [], fights: 0, scenes: 0, spells: 0 };
+      notes.push(...playing.notes);
+      const { squares, ports } = pack.world ? layWorld(api, pack, made, notes, on) : { squares: 0, ports: 0 };
+      const parts = [["squares", squares], ["ports", ports], ["objects", made.to.objects.size], ["creatures", made.creatures.length], ["items", made.items.length], ["animations", pack.animations.length], ["graphics", pack.graphics.length], ["arenas", pack.rooms.length], ["boss fights", playing.fights], ["cutscenes", playing.scenes], ["spells", playing.spells], ["changes", made.changes.length]];
       say(`${pack.name} (${pack.file}): ${parts.filter(([, n]) => n).map(([what, n]) => `${n} ${n === 1 ? what.slice(0, -1) : what}`).join(", ") || "nothing"}${pack.world ? ". Go there with ::world" : ""}`);
       for (const note of notes) say(note);
       loaded.push(entry);
@@ -354,6 +432,8 @@ function listCommand(api, loaded) {
   const numberOf = { item: "items", creature: "npcs", object: "objects", animation: "seqs", effect: "spots" };
   const lines = () => loaded.flatMap(({ pack, made }) => [`${pack.name}:`, ...pack.things.flatMap((thing) => {
     if (thing.kind === "arena") { const room = pack.rooms.find((x) => x.id === thing.project); return room ? [`arena ${thing.name}: ::${room.word}`] : []; }
+    const play = { fight: pack.fights, scene: pack.scenes, spell: pack.spells }[thing.kind]?.find((x) => x.project === thing.project);
+    if (play) return [thing.kind === "spell" ? `spell ${thing.name}: ::spell ${play.project}` : `${thing.kind === "scene" ? "cutscene" : "fight"} ${thing.name}: ::${play.command}`];
     const id = made.to[numberOf[thing.kind]]?.get(thing.id);
     return id === undefined ? [] : [`${thing.kind === "effect" ? "graphic" : thing.kind} ${id}: ${thing.name}`];
   })]);
@@ -371,7 +451,7 @@ function register(api) {
 
 module.exports = {
   name: NAME,
-  description: "Loads what was made in TSPS Studio: gear, creatures, objects, arenas and whole worlds.",
+  description: "Loads what was made in TSPS Studio: gear, creatures, objects, arenas, boss fights, cutscenes and whole worlds.",
   // Both replace all that was registered before them, so ours has to come after.
   dependsOn: ["ItemDefinitionLoader", "CustomAnimations"],
   config,
