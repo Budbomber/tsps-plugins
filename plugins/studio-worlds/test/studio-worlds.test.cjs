@@ -164,3 +164,16 @@ test("when numbers run out the last are left out of the square", () => {
 });
 
 test("a square comes apart into its objects and its land", () => assert.deepEqual([...Package.unpack(pack(Buffer.from([0]), Buffer.from([9, 8]))).terrain], [9, 8]));
+
+test("a creature's mind picks its attacks, and special ones when it is time", () => {
+  const { creatureOf } = require("../src/Creature");
+  const got = {};
+  const hit = { id: "hit", style: "melee", when: "usual", maxHit: 1, range: 1, speed: 4, anim: -1, cast: -1, shot: -1, impact: -1, lands: "aimed" };
+  class CombatMethod {}
+  const names = new Proxy({ CombatMethod, CombatType: { MELEE: "melee", RANGED: "ranged", MAGIC: "magic" }, CacheDefinitions: { registerCustomDefinitions() {} }, World: { getProcessCycle: () => 1 } }, { get: (all, key) => all[key] ?? class {} });
+  const api = new Proxy({ core: names, registerNpcCombatMethodProvider: (ids, Method) => Object.assign(got, { ids, Method }) }, { get: (all, key) => all[key] ?? (() => {}) });
+  creatureOf({ id: 51000, name: "Rat", source: "x", stats: { hitpoints: 5 }, attacks: [hit], fights: { temper: "back", sight: 4, mix: "any", misses: 3, shout: "", pray: "", hits: 0, respawn: 25 }, options: ["Attack"], talk: [], drops: [], spawns: [], shop: null, models: [], definition: {} }).register(api);
+  const npc = { getHitpoints: () => 5, setHeadIcon() {} };
+  assert.deepEqual(got.ids, [51000]);
+  assert.equal(new got.Method(npc).choose(npc, null).id, "hit");
+});

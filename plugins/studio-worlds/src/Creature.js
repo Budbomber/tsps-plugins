@@ -1,7 +1,62 @@
 "use strict";
 // Written by TSPS Studio (npm run world -- loader), from engine/npcs.ts and shared/npc.ts. Change it there.
-const __name = (f) => f;
-const brainOf = (function npcBrain(attacks,fights,random){const usual=attacks.filter(a=>a.when==="usual"),styles=usual.map(a=>a.style).filter((s,i,l)=>l.indexOf(s)===i),all=["melee","ranged","magic"];const one=__name(list=>list[Math.min(list.length-1,Math.floor(random()*list.length))],"one");let style=styles.length?one(styles):attacks[0]?.style??"melee",missed=0,hits=0,prayer=fights.pray==="random"?one(all):fights.pray||null;const once=[],since={};let lucky=[];const roll=__name(()=>{lucky=attacks.filter(a=>a.when==="chance"&&random()*100<a.n).map(a=>a.id)},"roll");roll();const pool=__name(()=>fights.mix==="style"?usual.filter(a=>a.style===style):usual,"pool");return{get style(){return style},get prayer(){return prayer},reach(){const list=pool(),from=list.length?list:attacks,far=from.reduce((a,b)=>b.range>a.range?b:a,from[0]);return far?{tiles:far.range,style:far.style}:{tiles:1,style:"melee"}},next(share,can){const due=__name(a=>a.when==="start"?!once.includes(a.id):a.when==="health"?share<=a.n&&!once.includes(a.id):a.when==="every"?(since[a.id]??0)>=a.n:a.when==="chance"&&lucky.includes(a.id),"due");for(const when of["start","health","every","chance"]){const list2=attacks.filter(a=>a.when===when&&due(a)&&can(a));if(list2.length)return one(list2)}const list=pool().filter(can);return list.length?one(list):null},used(a){if(!once.includes(a.id))once.push(a.id);for(const x of attacks)since[x.id]=x===a?0:(since[x.id]??0)+1;roll()},landed(a,damage){if(fights.mix!=="style"||!fights.misses||a.when!=="usual"||a.style!==style)return false;if(damage>0){missed=0;return false}const others=styles.filter(s=>s!==style);if(++missed<fights.misses||!others.length)return false;missed=0;style=one(others);return true},struck(by){if(!fights.hits||by===prayer)return false;if(++hits<fights.hits)return false;hits=0;prayer=by;return true}}});
+const brainOf = function npcBrain(attacks, fights, random) {
+  const usual = attacks.filter((a) => a.when === "usual"), styles = usual.map((a) => a.style).filter((s, i, l) => l.indexOf(s) === i), all = ["melee", "ranged", "magic"];
+  const one = (list) => list[Math.min(list.length - 1, Math.floor(random() * list.length))];
+  let style = styles.length ? one(styles) : attacks[0]?.style ?? "melee", missed = 0, hits = 0, prayer = fights.pray === "random" ? one(all) : fights.pray || null;
+  const once = [], since = {};
+  let lucky = [];
+  const roll = () => {
+    lucky = attacks.filter((a) => a.when === "chance" && random() * 100 < a.n).map((a) => a.id);
+  };
+  roll();
+  const pool = () => fights.mix === "style" ? usual.filter((a) => a.style === style) : usual;
+  return {
+    get style() {
+      return style;
+    },
+    get prayer() {
+      return prayer;
+    },
+    reach() {
+      const list = pool(), from = list.length ? list : attacks, far = from.reduce((a, b) => b.range > a.range ? b : a, from[0]);
+      return far ? { tiles: far.range, style: far.style } : { tiles: 1, style: "melee" };
+    },
+    next(share, can) {
+      const due = (a) => a.when === "start" ? !once.includes(a.id) : a.when === "health" ? share <= a.n && !once.includes(a.id) : a.when === "every" ? (since[a.id] ?? 0) >= a.n : a.when === "chance" && lucky.includes(a.id);
+      for (const when of ["start", "health", "every", "chance"]) {
+        const list2 = attacks.filter((a) => a.when === when && due(a) && can(a));
+        if (list2.length) return one(list2);
+      }
+      const list = pool().filter(can);
+      return list.length ? one(list) : null;
+    },
+    used(a) {
+      if (!once.includes(a.id)) once.push(a.id);
+      for (const x of attacks) since[x.id] = x === a ? 0 : (since[x.id] ?? 0) + 1;
+      roll();
+    },
+    landed(a, damage) {
+      if (fights.mix !== "style" || !fights.misses || a.when !== "usual" || a.style !== style) return false;
+      if (damage > 0) {
+        missed = 0;
+        return false;
+      }
+      const others = styles.filter((s) => s !== style);
+      if (++missed < fights.misses || !others.length) return false;
+      missed = 0;
+      style = one(others);
+      return true;
+    },
+    struck(by) {
+      if (!fights.hits || by === prayer) return false;
+      if (++hits < fights.hits) return false;
+      hits = 0;
+      prayer = by;
+      return true;
+    }
+  };
+};
 
 function creatureOf(NPC) {
   const module = { exports: {} };
