@@ -4144,7 +4144,7 @@ var require_Fight = __commonJS({
               this.number++;
               this.place.lay(this.room.stage);
               if (this.def.death === "waits") {
-                for (const player of this.fallen) if (alive(player) && !player.getPrivateArea() && !inside.has(player) && !scenes.busy(player) && !player.getCombat().getTarget()) {
+                for (const player of this.fallen) if (alive(player) && !player.getCombat().getTarget() && free(this.def, player)) {
                   this.people.set(`p${++this.count}`, player);
                   inside.set(player, this);
                   screen.hold(player);
@@ -4302,7 +4302,7 @@ var require_Fight = __commonJS({
       const lobbies = /* @__PURE__ */ new Map();
       const named = (player) => String(player.getUsername());
       function start(def, players) {
-        const ready = players.filter((player) => player.isRegistered() && !scenes.busy(player) && !inside.has(player) && !player.getPrivateArea());
+        const ready = players.filter((player) => player.isRegistered() && free(def, player));
         if (ready.length) new Run(def, ready);
       }
       const free = (def, player) => {
@@ -4328,7 +4328,7 @@ var require_Fight = __commonJS({
           return;
         }
         if (def.party < 2) {
-          start(def, [player]);
+          new Run(def, [player]);
           return;
         }
         const lobby = { def, players: [player] };
@@ -5059,7 +5059,7 @@ var require_Ports = __commonJS({
     "use strict";
     var path2 = require("path");
     var WRIGHTS = [15363, 15377];
-    var OWN = 64e3;
+    var OWN = 64400;
     var EDGE = 8;
     var ID = "tsps-studio-";
     var HELLO = "Ahoy! I sell boats, I make them better, and I fetch those that were lost at sea. What can I do for you?";

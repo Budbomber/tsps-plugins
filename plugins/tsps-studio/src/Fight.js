@@ -401,7 +401,7 @@ function fightsOf(api, { Place }, screen, scenes, spells, command) {
         this.after(REST - FADE, () => { this.black = true; for (const player of this.here()) { screen.hold(player); screen.fade(player, true, FADE); } });
         this.after(REST, () => {
           this.number++; this.place.lay(this.room.stage);
-          if (this.def.death === "waits") for (const player of this.fallen) if (alive(player) && !player.getPrivateArea() && !inside.has(player) && !scenes.busy(player) && !player.getCombat().getTarget()) { this.people.set(`p${++this.count}`, player); inside.set(player, this); screen.hold(player); screen.fade(player, true, 0.1); }
+          if (this.def.death === "waits") for (const player of this.fallen) if (alive(player) && !player.getCombat().getTarget() && free(this.def, player)) { this.people.set(`p${++this.count}`, player); inside.set(player, this); screen.hold(player); screen.fade(player, true, 0.1); }
           this.fallen.clear(); this.begin();
         });
         return;
@@ -500,10 +500,12 @@ function fightsOf(api, { Place }, screen, scenes, spells, command) {
   // -------------------------------------------------------------------- ways in
   const lobbies = new Map();
   const named = (player) => String(player.getUsername());
+  /** Whoever waited may have gone where no teleport leads out of since, so everybody is asked again. */
   function start(def, players) {
-    const ready = players.filter((player) => player.isRegistered() && !scenes.busy(player) && !inside.has(player) && !player.getPrivateArea());
+    const ready = players.filter((player) => player.isRegistered() && free(def, player));
     if (ready.length) new Run(def, ready);
   }
+  /** Whether a player may be taken out of where they are now, by the same rules as any teleport. They are told when not. */
   const free = (def, player) => {
     if (inside.has(player) || scenes.busy(player) || player.getPrivateArea()) { player.sendMessage("You cannot go in now."); return false; }
     return core.TeleportHandler.checkReqs(player, new Location(def.exit.x, def.exit.y, def.exit.plane));
@@ -518,7 +520,7 @@ function fightsOf(api, { Place }, screen, scenes, spells, command) {
       for (const one of into.players) one.sendMessage(`${named(player)} joins. ${into.players.length} of ${def.party}.`);
       return;
     }
-    if (def.party < 2) { start(def, [player]); return; }
+    if (def.party < 2) { new Run(def, [player]); return; }
     const lobby = { def, players: [player] };
     lobbies.set(player, lobby);
     player.sendMessage(`${def.name} begins in ${Math.round(WAIT * 0.6)} seconds. Others can join with ::${def.command} ${named(player).replaceAll(" ", "_")}${def.door ? ", or where you went in" : ""}.`);

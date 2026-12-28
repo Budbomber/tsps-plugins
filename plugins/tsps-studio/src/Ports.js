@@ -12,8 +12,8 @@ const path = require("path");
  */
 /** The game's shipwrights, who stand in the packs. */
 const WRIGHTS = [15363, 15377];
-/** Asked for as the numbers of ours. */
-const OWN = 64000;
+/** Asked for as the numbers of ours. Ghost Mounts of this hub always takes 64000 to 64199, and only when the server has started. */
+const OWN = 64400;
 /** A boat this near to where a world ends is warned, in tiles. */
 const EDGE = 8;
 const ID = "tsps-studio-";

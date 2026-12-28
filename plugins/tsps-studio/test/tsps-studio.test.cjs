@@ -562,11 +562,40 @@ test("each harbour has a shipwright of its own, and without Sailing nobody sells
   const life = { ports: [port("east", 100), port("west", 10)], copies: [], spawns: [[15363, 12, 50, 0, 0, 0, 3, -1], [15364, 101, 50, 0, 0, 0, 3, -1], [70, 5, 5, 0, 0, 0, -1, -1]] };
   const on = Ports.people(life, true);
   assert.deepEqual(on.ports.map(({ shipwright }) => shipwright), ["Shipwright of east", "Shipwright of west"]);
+  assert.ok(on.copies.every(({ id }) => id > 64199 && id < 64500), "Ghost Mounts takes 64000 to 64199 later, and would find them gone");
   assert.deepEqual(on.copies.map(({ baseId, fields }) => [baseId, fields.name]), [[15363, "Shipwright of west"], [15364, "Shipwright of east"]]);
   assert.ok(on.spawns.every(([id]) => !Ports.isWright(id)), "the game's own shipwright would sell a boat to the game's own port");
   const off = Ports.people(life, false);
   assert.deepEqual([off.ports.length, off.spawns.length], [0, 1]);
   assert.equal(life.ports[0].shipwright, undefined);
+});
+
+test("a fight takes nobody out of where no teleport leads out of, neither when it begins nor when it brings them back", () => {
+  // Its rules are TypeScript that Node alone does not take, so it is built as the plugin is.
+  const built = { exports: {} }, { buildSync } = require("esbuild");
+  new Function("module", "exports", "require", buildSync({ entryPoints: [path.join(__dirname, "../src/Fight.js")], bundle: true, write: false, platform: "node", format: "cjs" }).outputFiles[0].text)(built, built.exports, require);
+  const { fightsOf } = built.exports;
+  const refused = new Set(), brought = [], later = [], steps = [];
+  class Place { constructor() { this.kept = false; } lay() {} open(at) { return at; } bring(player) { brought.push(player.name); } isDestroyed() { return false; } destroy() {} }
+  const core = new Proxy({ CombatType: {}, Skill: {}, HitMask: {}, TeleportHandler: { checkReqs: (player) => !refused.has(player.name) } }, { get: (all, key) => all[key] ?? class {} });
+  const api = new Proxy({ core }, { get: (all, key) => all[key] ?? (() => {}) });
+  const screen = new Proxy({ later: (_, run) => later.push(run), every: (run) => steps.push(run) }, { get: (all, key) => all[key] ?? (() => {}) });
+  const person = (name) => ({ name, getUsername: () => name, isRegistered: () => true, getHitpoints: () => 10, getPrivateArea: () => null, sendMessage() {}, setWalkOnly() {}, getCombat: () => ({ getTarget: () => null }) });
+  let word; const room = { stage: 0, enter: [1, 1] }, def = { name: "Trial", command: "trial", party: 3, death: "waits", harder: 0, exit: { x: 1, y: 1, plane: 0 }, rooms: [room, room], stages: () => [], rewards: [] };
+  const fights = fightsOf(api, { Place }, screen, { busy: () => false }, {}, (_, __, run) => { word = run; });
+  fights.register(def);
+  const [ann, bob, cas] = ["ann", "bob", "cas"].map(person), tick = (n) => { for (let i = 0; i < n; i++) for (const step of steps) step(); };
+  word({ player: ann, parts: ["trial"] }); for (const player of [bob, cas]) word({ player, parts: ["trial", "ann"] });
+  // Cas goes into the caves while the others wait.
+  refused.add("cas"); later.shift()();
+  const run = fights.inside.get(ann); run.boss_ = () => {}; tick(3);
+  assert.deepEqual(brought, ["ann", "bob"]); assert.equal(fights.inside.has(cas), false);
+  // Bob dies in the first room, and is in the caves when the next one opens.
+  const next = (gone) => { run.drop(bob); run.fallen.add(bob); run.number = 0; run.npc = { isRegistered: () => false }; brought.length = 0; refused.clear(); if (gone) refused.add("bob"); run.won(); tick(9); return [...brought]; };
+  assert.deepEqual(next(true), ["ann"]); assert.equal(fights.inside.has(bob), false);
+  assert.deepEqual(next(false), ["ann", "bob"]);
+  // With nobody left who may go, there is no fight.
+  const dan = person("dan"); word({ player: dan, parts: ["trial"] }); refused.add("dan"); later.shift()(); assert.equal(fights.inside.has(dan), false);
 });
 
 test("the map keeps what is looked at in the middle, and never shows what is past its edge", () => {
