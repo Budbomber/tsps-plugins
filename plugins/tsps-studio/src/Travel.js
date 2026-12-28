@@ -12,7 +12,7 @@ function attach(api, world, open) {
   const kept = (player) => { const at = player.getAttribute?.(BACK); return at && Number.isInteger(at.x) && !inside(spot(at)) ? spot(at) : home(); };
 
   api.persistAttribute(BACK, null);
-  api.registerCommand("world", ({ player }) => {
+  const travel = ({ player }) => {
     const here = player.getLocation();
     const there = inside(here);
     if (!there && !open) { player.sendMessage(`The way to ${world.name} is closed.`); return; }
@@ -20,7 +20,8 @@ function attach(api, world, open) {
     if (!core.TeleportHandler.checkReqs(player, to)) return;
     if (!there) player.setAttribute(BACK, { x: here.getX(), y: here.getY(), z: here.getZ() });
     core.TeleportHandler.teleport(player, to, core.TeleportType.NORMAL, false);
-  }, undefined, `Travel to ${world.name}, or back.`);
+  };
+  for (const name of ["world", "worlds"]) api.registerCommand(name, travel, undefined, `Travel to ${world.name}, or back.`);
 
   // Closed: nobody is left on land that is about to go.
   if (!open) api.onPlayerLogin(({ player }) => { if (inside(player.getLocation())) player.moveTo(kept(player)); });

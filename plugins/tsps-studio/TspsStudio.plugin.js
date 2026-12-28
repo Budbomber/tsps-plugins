@@ -1013,7 +1013,7 @@ var require_Travel = __commonJS({
         return at && Number.isInteger(at.x) && !inside(spot(at)) ? spot(at) : home();
       };
       api.persistAttribute(BACK, null);
-      api.registerCommand("world", ({ player }) => {
+      const travel = ({ player }) => {
         const here = player.getLocation();
         const there = inside(here);
         if (!there && !open) {
@@ -1024,7 +1024,8 @@ var require_Travel = __commonJS({
         if (!core.TeleportHandler.checkReqs(player, to)) return;
         if (!there) player.setAttribute(BACK, { x: here.getX(), y: here.getY(), z: here.getZ() });
         core.TeleportHandler.teleport(player, to, core.TeleportType.NORMAL, false);
-      }, void 0, `Travel to ${world.name}, or back.`);
+      };
+      for (const name of ["world", "worlds"]) api.registerCommand(name, travel, void 0, `Travel to ${world.name}, or back.`);
       if (!open) api.onPlayerLogin(({ player }) => {
         if (inside(player.getLocation())) player.moveTo(kept(player));
       });
