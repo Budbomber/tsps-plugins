@@ -813,6 +813,7 @@ var require_Room = __commonJS({
             area.outside.set(player, outside);
             rooms.set(player, area);
             player.setAttribute(OUTSIDE, outside);
+            edits.sendReplacementToPlayer(player, ROOM.square);
             player.moveTo(area.tile(ROOM.player[0], ROOM.player[1], 0));
             return area;
           }
@@ -825,10 +826,19 @@ var require_Room = __commonJS({
             return true;
           }
           api.persistAttribute(OUTSIDE, void 0, { boundToPlace: true });
+          const edits = core.MapRegionReplacementManager;
           api.onServerStartup(() => {
-            if (!core.getTemplateRegion(ROOM.square)) api.replaceMapRegionData(ROOM.square, bytes(ROOM.terrain), bytes(ROOM.objects));
-            ready = !!core.getTemplateRegion(ROOM.square);
-            if (!ready) api.log(ROOM.name + " is closed: this TSPS cannot copy a map square that is not in the game's own cache. Update it.");
+            if (!edits.getReplacementMapData(ROOM.square)) api.replaceMapRegionData(ROOM.square, bytes(ROOM.terrain), bytes(ROOM.objects));
+            const maps = core.CacheMaps, own = maps.getRegion;
+            maps.getRegion = function(region) {
+              return region === ROOM.square ? edits.getReplacementMapData(region) || own.call(maps, region) : own.call(maps, region);
+            };
+            try {
+              ready = !!core.getTemplateRegion(ROOM.square);
+            } finally {
+              maps.getRegion = own;
+            }
+            if (!ready) api.log(ROOM.name + " is closed: its map square could not be read.");
           });
           api.onPlayerLogin(({ player }) => {
             const outside = player.getAttribute(OUTSIDE);
@@ -857,7 +867,7 @@ var require_Room = __commonJS({
           });
           api.registerCommand(ROOM.word, ({ player }) => {
             if (leave(player)) return;
-            if (!enter(player)) player.sendMessage(ready ? "You cannot go in now." : ROOM.name + " is closed: this server cannot open private copies of it yet.");
+            if (!enter(player)) player.sendMessage(ready ? "You cannot go in now." : ROOM.name + " is closed. The server's log says why.");
           }, core.PlayerRights.ADMINISTRATOR, "Go in or out of a private copy of " + ROOM.name);
         }
       };
@@ -1023,6 +1033,43 @@ var require_Travel = __commonJS({
   }
 });
 
+// src/Place.js
+var require_Place = __commonJS({
+  "src/Place.js"(exports2, module2) {
+    "use strict";
+    var EAST = -124;
+    var NORTH = 132;
+    var COLUMNS = 100;
+    var ROWS = 200;
+    var moved = (region) => {
+      const x = (region >> 8) + EAST;
+      const y = (region & 255) + NORTH;
+      return x >= 0 && x < COLUMNS && y >= 0 && y < ROWS ? x << 8 | y : -1;
+    };
+    function settle(pack, taken) {
+      if (!pack.world) return { pack, lost: 0 };
+      const from = /* @__PURE__ */ new Map();
+      for (const region of pack.world.squares) {
+        const to = moved(region);
+        if (to < 0) throw new Error(`its square ${region} is not where the Studio puts worlds, so make the file again with a newer Studio`);
+        if (!taken(to)) from.set(to, region);
+      }
+      const { start } = pack.world;
+      const shift = ([id, x, y, ...rest]) => [id, x + EAST * 64, y + NORTH * 64, ...rest];
+      return {
+        lost: pack.world.squares.length - from.size,
+        pack: {
+          ...pack,
+          world: { ...pack.world, squares: [...from.keys()], start: { ...start, x: start.x + EAST * 64, y: start.y + NORTH * 64 } },
+          life: pack.life && { ...pack.life, spawns: pack.life.spawns.map(shift) },
+          square: (region) => pack.square(from.get(region) ?? region)
+        }
+      };
+    }
+    module2.exports = { settle, EAST, NORTH };
+  }
+});
+
 // src/TspsStudio.entry.js
 var fs = require("fs");
 var path = require("path");
@@ -1037,6 +1084,7 @@ var { roomOf } = require_Room();
 var { changeOf } = require_Change();
 var Life = require_Life();
 var Travel = require_Travel();
+var Place = require_Place();
 var NAME = "TspsStudio";
 var SOURCE = "tsps-studio";
 var MODELS = 1e6;
@@ -1230,14 +1278,15 @@ function openRooms(api, pack, made, was, held, save) {
     objects: zlib.deflateSync(Numbers.renumber(zlib.inflateSync(Buffer.from(room.objects, "base64")), made.to.objects, made.known)).toString("base64")
   }));
   if (!rooms.length) return;
+  const taken = (region) => !!core.readTemplateRegion(region) || !!core.MapRegionReplacementManager.getReplacementMapData(region);
   api.onServerStartup(() => {
     const mine = {};
     for (const room of rooms) {
       const before = was.rooms?.[room.id];
       if (before !== void 0) room.square = before;
-      else for (let left = 65536; left && (held.has(room.square) || core.getTemplateRegion(room.square)); left--) room.square = room.square + 1 & 65535;
+      else for (let left = 65536; left && (held.has(room.square) || taken(room.square)); left--) room.square = room.square + 1 & 65535;
       mine[room.id] = room.square;
-      if (!core.getTemplateRegion(room.square)) api.replaceMapRegionData(room.square, new Uint8Array(zlib.inflateSync(Buffer.from(room.terrain, "base64"))), new Uint8Array(zlib.inflateSync(Buffer.from(room.objects, "base64"))));
+      if (!taken(room.square)) api.replaceMapRegionData(room.square, new Uint8Array(zlib.inflateSync(Buffer.from(room.terrain, "base64"))), new Uint8Array(zlib.inflateSync(Buffer.from(room.objects, "base64"))));
     }
     save(mine);
   });
@@ -1305,12 +1354,16 @@ function load(api, root) {
   const ready = [];
   const saves = path.join(root, "data/saves");
   const here = new Set([...packs, ...every.filter((pack) => !pack.world)].map(({ id }) => id));
-  for (const pack of packs) {
+  for (const each of packs) {
+    let pack = each;
     try {
       const file = path.join(saves, `studio-${pack.id}-numbers.json`);
       const was = remembered(file);
       const held = heldBy(saves, pack.id, here);
       const notes = [];
+      const settled = Place.settle(pack, (region) => !!core.readTemplateRegion(region));
+      pack = settled.pack;
+      if (settled.lost) notes.push(`${settled.lost} of its squares, at the edge of the sea, are left to the game's own map`);
       ready.push({ pack, file, was, held, notes, made: number(pack, taken, was, held, notes) });
     } catch (error) {
       fail(pack.file, error);

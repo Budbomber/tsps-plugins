@@ -45,6 +45,8 @@ function roomOf(ROOM) {
         area.enter(player);
         area.outside.set(player, outside); rooms.set(player, area);
         player.setAttribute(OUTSIDE, outside);
+        // The player's own client draws the copy, from a square that is nowhere near.
+        edits.sendReplacementToPlayer(player, ROOM.square);
         player.moveTo(area.tile(ROOM.player[0], ROOM.player[1], 0));
         return area;
       }
@@ -57,10 +59,15 @@ function roomOf(ROOM) {
       }
 
       api.persistAttribute(OUTSIDE, undefined, { boundToPlace: true });
+      const edits = core.MapRegionReplacementManager;
       api.onServerStartup(() => {
-        if (!core.getTemplateRegion(ROOM.square)) api.replaceMapRegionData(ROOM.square, bytes(ROOM.terrain), bytes(ROOM.objects));
-        ready = !!core.getTemplateRegion(ROOM.square);
-        if (!ready) api.log(ROOM.name + " is closed: this TSPS cannot copy a map square that is not in the game's own cache. Update it.");
+        // What was saved of it in the map editor goes before what the Studio made.
+        if (!edits.getReplacementMapData(ROOM.square)) api.replaceMapRegionData(ROOM.square, bytes(ROOM.terrain), bytes(ROOM.objects));
+        // A private copy is made of what TSPS read of the square, once, and it only looks in the game's cache. So that one time it is handed ours.
+        const maps = core.CacheMaps, own = maps.getRegion;
+        maps.getRegion = function (region) { return region === ROOM.square ? edits.getReplacementMapData(region) || own.call(maps, region) : own.call(maps, region); };
+        try { ready = !!core.getTemplateRegion(ROOM.square); } finally { maps.getRegion = own; }
+        if (!ready) api.log(ROOM.name + " is closed: its map square could not be read.");
       });
       // The server stopped while they were in.
       api.onPlayerLogin(({ player }) => {
@@ -82,7 +89,7 @@ function roomOf(ROOM) {
       api.onCustomEvent("studio-room:leave", (request) => { if (request && request.room === ROOM.id) request.left = leave(request.player); });
       api.registerCommand(ROOM.word, ({ player }) => {
         if (leave(player)) return;
-        if (!enter(player)) player.sendMessage(ready ? "You cannot go in now." : ROOM.name + " is closed: this server cannot open private copies of it yet.");
+        if (!enter(player)) player.sendMessage(ready ? "You cannot go in now." : ROOM.name + " is closed. The server's log says why.");
       }, core.PlayerRights.ADMINISTRATOR, "Go in or out of a private copy of " + ROOM.name);
     },
   };

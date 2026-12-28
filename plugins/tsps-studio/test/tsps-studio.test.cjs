@@ -52,6 +52,8 @@ function pack(objectBytes, land = Buffer.from([1, 2, 3])) {
 }
 const loc = (id, shape, more = {}) => ({ kind: "loc", id, baseId: null, fields: { name: "null", desc: "", models: [[1100000 + id]], types: [shape], actions: [], ...more } });
 const REGION = (200 << 8) | 50;
+/** Where the plugin puts that square of a world: within what a client can draw. */
+const LAID = (76 << 8) | 182;
 
 /** An animation of two frames that share a picture, on a skeleton of its own. */
 const SEQ = Buffer.from([1, 0, 2, 0, 4, 0, 4, 0, 0, 0, 0, 117, 48, 117, 48, 0]).toString("base64");
@@ -108,7 +110,7 @@ function zip(files) {
 function server(edit = () => {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "tsps-studio-"));
   const studio = path.join(root, "data/studio");
-  const state = { root, studio, packs: [WORLD()], items: [], rows: [], models: [], config: {}, squares: new Set(), files: {} };
+  const state = { root, studio, packs: [WORLD()], items: [], rows: [], models: [], config: {}, squares: new Set(), edited: new Set(), files: {} };
   edit(state);
   fs.mkdirSync(studio, { recursive: true });
   for (const one of state.packs) for (const [name, bytes] of Object.entries(filesOf(one, state.format))) {
@@ -118,7 +120,7 @@ function server(edit = () => {}) {
   }
   for (const [name, bytes] of Object.entries(state.files)) fs.writeFileSync(path.join(studio, name), bytes);
 
-  const got = { rows: new Map(), items: state.items, models: state.models, squares: new Map(), spawns: [], commands: {}, startup: [], login: [], shops: [], custom: new Map(), sent: [], moves: null };
+  const got = { rows: new Map(), items: state.items, models: state.models, squares: new Map(), spawns: [], commands: {}, startup: [], login: [], shops: [], custom: new Map(), sent: [], moves: null, read: new Map(), maps: { getRegion: (region) => (state.squares.has(region) ? {} : null) } };
   class WEAPON {}
   WEAPON.WEAPON = "a weapon";
   const cache = {
@@ -134,7 +136,9 @@ function server(edit = () => {}) {
     CacheDefinitions: cache, encodeContentData: (_, sets) => Buffer.from(JSON.stringify(sets)),
     ItemDefinition: { forId: () => ({ equipmentType: new WEAPON() }), registerCustom: (id, base, props) => got.custom.set(id, { base, props }) },
     NpcDefinition: { forId: () => ({}) }, WeaponInterfaces: {}, PlayerRights: {},
-    getTemplateRegion: (region) => (state.squares.has(region) || got.squares.has(region) ? {} : null),
+    // As TSPS has them: it looks in the game's own map, and remembers what it found the first time.
+    CacheMaps: got.maps, readTemplateRegion: (region) => got.maps.getRegion(region), getTemplateRegion: (region) => { if (!got.read.has(region)) got.read.set(region, core.readTemplateRegion(region)); return got.read.get(region); },
+    MapRegionReplacementManager: { getReplacementMapData: (region) => (got.squares.has(region) || state.edited.has(region) ? { terrainData: new Uint8Array(1), objectData: null } : null), sendReplacementToPlayer: (player, region) => got.sent.push(region) },
     ShopManager: { registerShop: (shop) => got.shops.push(shop) }, ShopDefinition: class { constructor(...given) { this.given = given; } },
   }, { get: (all, key) => all[key] ?? class {} });
   const api = new Proxy({
@@ -158,7 +162,7 @@ test("a world is laid beside the game, on numbers the server can give out", () =
   const got = server();
   const rows = rowsOf(got);
   assert.ok(rows.every((row) => row.id >= 63934 && row.id <= 65534), JSON.stringify(rows.map((row) => row.id)));
-  const there = got.squares.get(REGION).objects;
+  const there = got.squares.get(LAID).objects;
   assert.equal(there.length, 5);
   assert.ok(there.some(([id]) => id === 1276), "an object of the game changed its number");
   // Whatever stands somewhere has a model for the way it is placed.
@@ -170,7 +174,7 @@ test("a world is laid beside the game, on numbers the server can give out", () =
   assert.match(got.log, /Go there with ::world/);
 });
 
-test("nobody stands on land that was not laid", () => assert.deepEqual(server().spawns.map((spawn) => spawn.x), [200 * 64 + 5]));
+test("nobody stands on land that was not laid", () => assert.deepEqual(server().spawns.map((spawn) => spawn.x), [76 * 64 + 5]));
 
 test("what the server has already keeps its number, and ours moves everywhere it is spoken of", () => {
   const got = server((s) => { s.items = [{ id: 60000, objType: { name: "The owner's" } }]; s.rows = [{ kind: "npc", id: 51000, baseId: 1, fields: {} }, { kind: "loc", id: 65000, baseId: 1, fields: {} }]; });
@@ -197,7 +201,7 @@ test("everything keeps the number it was given here before, or saved squares wou
   const again = server((s) => { fs.mkdirSync(path.join(s.root, "data/saves"), { recursive: true }); fs.writeFileSync(path.join(s.root, "data/saves/studio-test-numbers.json"), JSON.stringify({ ...was, items: { 60000: 61234 } })); });
   assert.equal(again.items[0].id, 61234);
   assert.deepEqual(saved(again).objects, was.objects);
-  assert.deepEqual(again.squares.get(REGION).objects, first.squares.get(REGION).objects);
+  assert.deepEqual(again.squares.get(LAID).objects, first.squares.get(LAID).objects);
 });
 
 test("a pack that is not whole is said and left out, and the others still load", () => {
@@ -290,7 +294,7 @@ test("a world without items or creatures still stands, and without worlds nothin
   assert.equal(empty.squares.size, 1);
   assert.equal(empty.spawns.length, 0);
   const none = server((s) => { s.packs = [WORLD(), THINGS()]; s.config = { worlds: false }; });
-  assert.ok(!none.squares.has(REGION) || !none.commands.world);
+  assert.ok(!none.squares.has(LAID) || !none.commands.world);
   assert.match(none.log, /Things \(things\)/);
   assert.doesNotMatch(none.log, /Test \(test\)/);
 });
@@ -345,14 +349,28 @@ test("two packs with the same numbers both get their own", () => {
   assert.equal(Buffer.from(other.frames[0], "base64").readUInt16BE(0), Number(theirs));
 });
 
+test("a world lies where clients draw it, and leaves the game's own squares alone", () => {
+  const got = server();
+  assert.deepEqual([...got.squares.keys()], [LAID]);
+  assert.ok(LAID >> 8 < 100 && (LAID & 0xff) < 200, "no client draws a square there");
+  // Who stands in it moves with it; who would stand on no land is left out.
+  assert.deepEqual(got.spawns.map(({ x, y }) => [x, y]), [[76 * 64 + 5, 182 * 64 + 6]]);
+  const full = server((s) => { s.squares = new Set([LAID]); });
+  assert.equal(full.squares.size, 0);
+  assert.match(full.log, /1 of its squares.*left to the game's own map/);
+});
+
 test("an arena takes a square that nothing is on, holds our objects, and stays there", () => {
   const got = server((s) => { s.packs = [THINGS()]; s.squares = new Set([REGION, REGION + 1]); });
   assert.deepEqual([...got.squares.keys()], [REGION + 2]);
   const chest = rowsOf(got)[0].id;
   assert.deepEqual(got.squares.get(REGION + 2).objects, [[chest, 70, 40]]);
   assert.equal(saved(got, "things").rooms.den, REGION + 2);
+  // It opens: TSPS has read the square, though the game's own map has none there, and looks in that map again afterwards.
+  assert.ok(got.read.get(REGION + 2));
+  assert.equal(got.maps.getRegion(REGION + 2), null);
   // Saved in the map editor since: that is what is there.
-  const edited = server((s) => { s.packs = [THINGS()]; s.squares = new Set([REGION, REGION + 1, REGION + 2]); fs.mkdirSync(path.join(s.root, "data/saves"), { recursive: true }); fs.writeFileSync(path.join(s.root, "data/saves/studio-things-numbers.json"), JSON.stringify(saved(got, "things"))); });
+  const edited = server((s) => { s.packs = [THINGS()]; s.squares = new Set([REGION, REGION + 1]); s.edited = new Set([REGION + 2]); fs.mkdirSync(path.join(s.root, "data/saves"), { recursive: true }); fs.writeFileSync(path.join(s.root, "data/saves/studio-things-numbers.json"), JSON.stringify(saved(got, "things"))); });
   assert.equal(edited.squares.size, 0);
 });
 

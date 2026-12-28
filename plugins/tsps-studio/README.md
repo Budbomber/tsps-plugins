@@ -26,6 +26,10 @@ To update something, replace its zip and restart. To take it out, delete the zip
 | Arenas | An administrator types the arena's command, which `::studio` shows, to go in and out. |
 | A world | Everybody can type `::world` to go there and to come back. |
 
+## Where a world lies
+
+On map columns 52 to 99 of rows 166 to 199, which are empty in the game's own map. That is as far as game clients draw. Two squares at the outer edge of the sea belong to the game already, and the game keeps them.
+
 ## Changing a world in the map editor
 
 You can change the land and the objects of a world, and what you save stays: your squares are used in place of the world's, also after you update the world.

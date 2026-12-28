@@ -12,6 +12,7 @@ const { roomOf } = require("./Room");
 const { changeOf } = require("./Change");
 const Life = require("./Life");
 const Travel = require("./Travel");
+const Place = require("./Place");
 
 /**
  * Loads what was made in TSPS Studio: gear, items, creatures, objects, animations, graphics, arenas and whole worlds.
@@ -212,15 +213,17 @@ function openRooms(api, pack, made, was, held, save) {
     ...room, objects: zlib.deflateSync(Numbers.renumber(zlib.inflateSync(Buffer.from(room.objects, "base64")), made.to.objects, made.known)).toString("base64"),
   }));
   if (!rooms.length) return;
+  // Asked without getTemplateRegion, which remembers that a square was empty (Room.js).
+  const taken = (region) => !!core.readTemplateRegion(region) || !!core.MapRegionReplacementManager.getReplacementMapData(region);
   api.onServerStartup(() => {
     const mine = {};
     for (const room of rooms) {
       const before = was.rooms?.[room.id];
       if (before !== undefined) room.square = before;
       // In the order of the map from where it was made, past every square that something is on.
-      else for (let left = 65536; left && (held.has(room.square) || core.getTemplateRegion(room.square)); left--) room.square = (room.square + 1) & 0xffff;
+      else for (let left = 65536; left && (held.has(room.square) || taken(room.square)); left--) room.square = (room.square + 1) & 0xffff;
       mine[room.id] = room.square;
-      if (!core.getTemplateRegion(room.square)) api.replaceMapRegionData(room.square, new Uint8Array(zlib.inflateSync(Buffer.from(room.terrain, "base64"))), new Uint8Array(zlib.inflateSync(Buffer.from(room.objects, "base64"))));
+      if (!taken(room.square)) api.replaceMapRegionData(room.square, new Uint8Array(zlib.inflateSync(Buffer.from(room.terrain, "base64"))), new Uint8Array(zlib.inflateSync(Buffer.from(room.objects, "base64"))));
     }
     save(mine);
   });
@@ -296,12 +299,16 @@ function load(api, root) {
   const saves = path.join(root, "data/saves");
   // A file that is left out for now keeps all its numbers. A world does not: it has too many.
   const here = new Set([...packs, ...every.filter((pack) => !pack.world)].map(({ id }) => id));
-  for (const pack of packs) {
+  for (const each of packs) {
+    let pack = each;
     try {
       const file = path.join(saves, `studio-${pack.id}-numbers.json`);
       const was = remembered(file);
       const held = heldBy(saves, pack.id, here);
       const notes = [];
+      const settled = Place.settle(pack, (region) => !!core.readTemplateRegion(region));
+      pack = settled.pack;
+      if (settled.lost) notes.push(`${settled.lost} of its squares, at the edge of the sea, are left to the game's own map`);
       ready.push({ pack, file, was, held, notes, made: number(pack, taken, was, held, notes) });
     } catch (error) {
       fail(pack.file, error);
