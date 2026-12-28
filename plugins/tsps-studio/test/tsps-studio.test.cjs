@@ -406,6 +406,26 @@ test("a zip loads as its folder does, also with a folder around it", () => {
   }
 });
 
+test("nothing of ours gets a high number, for the events of TSPS and Ghost Mounts come later and need those", () => {
+  const high = () => {
+    const all = WORLD(), to = { 60000: 64700, 60001: 64980, 51000: 64000, 65000: 65500 };
+    all.lists = JSON.parse(JSON.stringify(all.lists).replace(/\b(60000|60001|51000|65000)\b/g, (id) => to[id]));
+    all.squares = { [REGION]: pack(objects([[62000, 0, 0], [62001, 0, 72], [62002, 65, 1], [65500, 70, 40]])) };
+    return all;
+  };
+  const check = (got) => {
+    const [item, move, person] = [got.items.at(-1).id, got.moves.seqs.at(-1).id, got.spawns[0].id];
+    assert.ok(item < 64700, `item ${item}`);
+    assert.ok(move < 64980, `animation ${move}`);
+    assert.ok(person < 63900, `creature ${person}`);
+    assert.ok(rowsOf(got).some(({ fields }) => fields.name === "Chest") && rowsOf(got).every(({ id }) => id <= 65334), JSON.stringify(rowsOf(got).map(({ id }) => id)));
+  };
+  check(server((s) => { s.packs = [high()]; }));
+  // One that was given such a number by a version before this moves too.
+  const before = JSON.stringify({ items: { 64700: 64700 }, npcs: { 64000: 64400 }, seqs: { 64980: 64980 }, objects: { 65500: 65500 } });
+  check(server((s) => { s.packs = [high()]; fs.mkdirSync(path.join(s.root, "data/saves"), { recursive: true }); fs.writeFileSync(path.join(s.root, "data/saves/studio-test-numbers.json"), before); }));
+});
+
 test("two packs with the same numbers both get their own", () => {
   const got = server((s) => { s.packs = [WORLD(), THINGS()]; });
   const chests = rowsOf(got).filter((row) => row.fields.name === "Chest");
@@ -562,7 +582,7 @@ test("each harbour has a shipwright of its own, and without Sailing nobody sells
   const life = { ports: [port("east", 100), port("west", 10)], copies: [], spawns: [[15363, 12, 50, 0, 0, 0, 3, -1], [15364, 101, 50, 0, 0, 0, 3, -1], [70, 5, 5, 0, 0, 0, -1, -1]] };
   const on = Ports.people(life, true);
   assert.deepEqual(on.ports.map(({ shipwright }) => shipwright), ["Shipwright of east", "Shipwright of west"]);
-  assert.ok(on.copies.every(({ id }) => id > 64199 && id < 64500), "Ghost Mounts takes 64000 to 64199 later, and would find them gone");
+  assert.ok(on.copies.every(({ id }) => id >= Numbers.FIRST && id < Numbers.FIRST + 100), "a high number leaves no room for what is added later");
   assert.deepEqual(on.copies.map(({ baseId, fields }) => [baseId, fields.name]), [[15363, "Shipwright of west"], [15364, "Shipwright of east"]]);
   assert.ok(on.spawns.every(([id]) => !Ports.isWright(id)), "the game's own shipwright would sell a boat to the game's own port");
   const off = Ports.people(life, false);

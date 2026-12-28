@@ -138,8 +138,8 @@ var require_Numbers = __commonJS({
   "src/Numbers.js"(exports2, module2) {
     "use strict";
     var LAST = 65534;
-    var LAST_ITEM = 65022;
     var FIRST = 5e4;
+    var LAST_OF = { seqs: 64979, spots: LAST, items: 64699, npcs: 63899, objects: 65334 };
     function freeFrom(wanted, first, last, taken) {
       for (let id = Math.max(first, wanted); id <= last; id++) if (!taken.has(id)) return id;
       for (let id = first; id < wanted && id <= last; id++) if (!taken.has(id)) return id;
@@ -270,7 +270,7 @@ var require_Numbers = __commonJS({
       const does = (r, what) => (r?.fields?.actions ?? []).includes(what);
       return rows.filter((r) => does(r, "Open") && does(by.get(r.id + 1), "Close")).map((r) => [r.id, r.id + 1]);
     }
-    module2.exports = { LAST, LAST_ITEM, FIRST, allot, renumber, count, doorPairs };
+    module2.exports = { LAST, LAST_OF, FIRST, allot, renumber, count, doorPairs };
   }
 });
 
@@ -5059,7 +5059,7 @@ var require_Ports = __commonJS({
     "use strict";
     var path2 = require("path");
     var WRIGHTS = [15363, 15377];
-    var OWN = 64400;
+    var OWN = 5e4;
     var EDGE = 8;
     var ID = "tsps-studio-";
     var HELLO = "Ahoy! I sell boats, I make them better, and I fetch those that were lost at sea. What can I do for you?";
@@ -5559,10 +5559,10 @@ function number(pack, taken, was, held, notes) {
   for (const model of [...pack.models, ...[...pack.creatures, ...pack.changes].flatMap((owner) => owner.models ?? [])]) models.set(model.id, model.data);
   const to = {
     models: give("models", [...models.keys()], MODELS, 2147483646),
-    seqs: give("seqs", pack.animations.map(({ id }) => id), MOVES, Numbers.LAST),
-    spots: give("spots", pack.graphics.map(({ id }) => id), MOVES, Numbers.LAST),
-    items: give("items", pack.items.map(({ id }) => id), from(counts.items), Numbers.LAST_ITEM),
-    npcs: give("npcs", [...pack.creatures, ...pack.life?.copies ?? []].map(({ id }) => id), from(counts.npcs), Numbers.LAST),
+    seqs: give("seqs", pack.animations.map(({ id }) => id), MOVES, Numbers.LAST_OF.seqs),
+    spots: give("spots", pack.graphics.map(({ id }) => id), MOVES, Numbers.LAST_OF.spots),
+    items: give("items", pack.items.map(({ id }) => id), from(counts.items), Numbers.LAST_OF.items),
+    npcs: give("npcs", [...pack.creatures, ...pack.life?.copies ?? []].map(({ id }) => id), from(counts.npcs), Numbers.LAST_OF.npcs),
     kits: give("kits", pack.kits.map(({ id }) => id), KITS[0], KITS[1])
   };
   const [modelOf, seqOf, spotOf, itemOf, npcOf, kitOf] = [to.models, to.seqs, to.spots, to.items, to.npcs, to.kits].map(same);
@@ -5600,7 +5600,7 @@ function number(pack, taken, was, held, notes) {
   const often = (unit) => unit.ids.reduce((sum, n) => sum + (seen.get(n) ?? 0), 0);
   const useful = (unit) => (unit.row.fields.actions ?? []).some(Boolean) ? 1 : 0;
   const units = pack.world ? share(rows).sort((a, b) => useful(b) - useful(a) || often(b) - often(a)) : rows.map((row) => ({ row, ids: [row.id] }));
-  const unitTo = give("objects", units.map((unit) => unit.row.id), from(counts.objects), Numbers.LAST, { runs: Numbers.doorPairs(rows) });
+  const unitTo = give("objects", units.map((unit) => unit.row.id), from(counts.objects), Numbers.LAST_OF.objects, { runs: Numbers.doorPairs(rows) });
   to.objects = /* @__PURE__ */ new Map();
   const objects = [];
   let missing = 0;

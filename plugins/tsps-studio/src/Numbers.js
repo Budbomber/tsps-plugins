@@ -6,8 +6,14 @@
  * in a file, because players' saved items hold those numbers.
  */
 const LAST = 65534;
-const LAST_ITEM = 65022;
 const FIRST = 50000;
+/**
+ * The last number a new thing of ours may get. What is above stays free for what comes to the server after us. TSPS adds
+ * its seasonal events right behind the highest creature and object there is, so a high one of ours would push them, and
+ * everything after them, off the end. Ghost Mounts of this hub always takes creatures 64000 to 64199, items 64700 to
+ * 64711 and animation 64980.
+ */
+const LAST_OF = { seqs: 64979, spots: LAST, items: 64699, npcs: 63899, objects: 65334 };
 
 /** The free number nearest after what was asked for, going round to the start. */
 function freeFrom(wanted, first, last, taken) {
@@ -101,4 +107,4 @@ function doorPairs(rows) {
   return rows.filter((r) => does(r, "Open") && does(by.get(r.id + 1), "Close")).map((r) => [r.id, r.id + 1]);
 }
 
-module.exports = { LAST, LAST_ITEM, FIRST, allot, renumber, count, doorPairs };
+module.exports = { LAST, LAST_OF, FIRST, allot, renumber, count, doorPairs };

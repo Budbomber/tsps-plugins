@@ -93,7 +93,7 @@ Open the **Plugins** panel, find **TspsStudio** and open **Plugin settings**. Pr
 
 Everything in the game has a number. When something on your server already uses one that a file came with, the thing in the file gets a free one. It keeps that one from then on, also when you add more files later: `server/data/saves/studio-<name>-numbers.json` remembers it. Keep those files in your backups, because players' items and squares saved in the map editor hold these numbers.
 
-A server has about 1,600 object numbers to give away. Pieces of a world's scenery that nobody can click share numbers. If they still run out, the objects seen least are left out and the log says how many.
+A server has about 1,400 object numbers to give away. The last 200 stay free for the game's own seasonal events. Pieces of a world's scenery that nobody can click share numbers. If they still run out, the objects seen least are left out and the log says how many.
 
 ## Before you remove a world
 

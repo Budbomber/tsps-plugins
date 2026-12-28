@@ -169,10 +169,10 @@ function number(pack, taken, was, held, notes) {
   for (const model of [...pack.models, ...[...pack.creatures, ...pack.changes].flatMap((owner) => owner.models ?? [])]) models.set(model.id, model.data);
   const to = {
     models: give("models", [...models.keys()], MODELS, 0x7ffffffe),
-    seqs: give("seqs", pack.animations.map(({ id }) => id), MOVES, Numbers.LAST),
-    spots: give("spots", pack.graphics.map(({ id }) => id), MOVES, Numbers.LAST),
-    items: give("items", pack.items.map(({ id }) => id), from(counts.items), Numbers.LAST_ITEM),
-    npcs: give("npcs", [...pack.creatures, ...(pack.life?.copies ?? [])].map(({ id }) => id), from(counts.npcs), Numbers.LAST),
+    seqs: give("seqs", pack.animations.map(({ id }) => id), MOVES, Numbers.LAST_OF.seqs),
+    spots: give("spots", pack.graphics.map(({ id }) => id), MOVES, Numbers.LAST_OF.spots),
+    items: give("items", pack.items.map(({ id }) => id), from(counts.items), Numbers.LAST_OF.items),
+    npcs: give("npcs", [...pack.creatures, ...(pack.life?.copies ?? [])].map(({ id }) => id), from(counts.npcs), Numbers.LAST_OF.npcs),
     kits: give("kits", pack.kits.map(({ id }) => id), KITS[0], KITS[1]),
   };
   const [modelOf, seqOf, spotOf, itemOf, npcOf, kitOf] = [to.models, to.seqs, to.spots, to.items, to.npcs, to.kits].map(same);
@@ -208,7 +208,7 @@ function number(pack, taken, was, held, notes) {
   const often = (unit) => unit.ids.reduce((sum, n) => sum + (seen.get(n) ?? 0), 0);
   const useful = (unit) => ((unit.row.fields.actions ?? []).some(Boolean) ? 1 : 0);
   const units = pack.world ? share(rows).sort((a, b) => useful(b) - useful(a) || often(b) - often(a)) : rows.map((row) => ({ row, ids: [row.id] }));
-  const unitTo = give("objects", units.map((unit) => unit.row.id), from(counts.objects), Numbers.LAST, { runs: Numbers.doorPairs(rows) });
+  const unitTo = give("objects", units.map((unit) => unit.row.id), from(counts.objects), Numbers.LAST_OF.objects, { runs: Numbers.doorPairs(rows) });
   to.objects = new Map();
   const objects = [];
   let missing = 0;
