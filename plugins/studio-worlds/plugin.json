@@ -1,0 +1,8 @@
+{
+    "format": 1,
+    "id": "studio-worlds",
+    "name": "StudioWorlds",
+    "version": "0.1.0",
+    "description": "Loads a world made in TSPS Studio beside the OSRS map: its land, objects, people, creatures, drops, shops and gear. Players travel there and back with ::world. Needs a world package in server/data/worlds.",
+    "source": "src/StudioWorlds.entry.js"
+}
