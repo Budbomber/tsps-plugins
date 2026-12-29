@@ -105,6 +105,7 @@ Turn **World open to players** off and leave the plugin on for a while, so that 
 - Fog in a cutscene is not shown, and nobody can leave a cutscene while it plays.
 - Players have no spellbook button for a spell from the Studio.
 - New hair and body clothes need a TSPS that takes them. Without it they are left out, and the log says so.
+- A new look or name for one of the game's own things needs a TSPS that takes definitions below number 50000. Today's does not: the thing stays as it was, stats changed along with it are left out too, and the log says so. Changing only stats or examine text works.
 
 ## Is a file from somebody else safe?
 
