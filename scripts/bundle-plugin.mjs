@@ -37,7 +37,7 @@ if (Object.keys(result.metafile.inputs).some(file => file.startsWith('server/src
     throw new Error('Plugins must use api.core; private TSPS engine code must not be bundled.');
 }
 const code = result.outputFiles[0].contents;
-if (code.byteLength > 1024 * 1024) throw new Error('Plugin entry exceeds the Hub limit of 1 MiB.');
+if (code.byteLength > 64 * 1024 * 1024) throw new Error('Plugin entry exceeds the Hub limit of 64 MiB.');
 const destination = path.join(directory, `${manifest.name}.plugin.js`);
 fs.writeFileSync(destination, code);
 console.log(`${path.relative(root, destination)} (${code.byteLength} bytes)`);

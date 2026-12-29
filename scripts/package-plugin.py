@@ -6,6 +6,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+MAX_PLUGIN_BYTES = 64 * 1024 ** 2
 
 
 def package_plugin(plugin_id, expected_version=None):
@@ -48,15 +49,15 @@ def package_plugin(plugin_id, expected_version=None):
         manifest_path.name: json.dumps(manifest, ensure_ascii=False, indent=4).encode("utf-8") + b"\n",
         entry_name: entry,
     }
-    if any(not data or len(data) > 1024 * 1024 for data in files.values()):
-        raise ValueError("Each plugin file must be between 1 byte and 1 MiB")
+    if any(not data or len(data) > MAX_PLUGIN_BYTES for data in files.values()):
+        raise ValueError("Each plugin file must be between 1 byte and 64 MiB")
     output.parent.mkdir(exist_ok=True)
     with ZipFile(output, "w") as archive:
         for name, data in files.items():
             archive.writestr(ZipInfo(name), data, ZIP_DEFLATED)
-    if output.stat().st_size > 1024 * 1024:
+    if output.stat().st_size > MAX_PLUGIN_BYTES:
         output.unlink()
-        raise ValueError("Plugin ZIP must be at most 1 MiB")
+        raise ValueError("Plugin ZIP must be at most 64 MiB")
     return output
 
 
