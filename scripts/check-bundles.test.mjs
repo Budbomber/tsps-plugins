@@ -282,3 +282,40 @@ test("an exception for a plugin that is gone fails", async t => {
   commit();
   assert.match((await outcome(root)).gone, /no such plugin/);
 });
+
+test("the release ZIP includes only declared cache files and preserves binary data", t => {
+  const model = Buffer.from([255, 0, 128]);
+  const { root, directory } = hub(t, {
+    "Demo.plugin.js": 'module.exports = { name: "Demo", register() {} };',
+    "cache/models/key.dat": model,
+    "cache/animations/walk/seq.dat": "seq",
+    "cache/animations/walk/frames/100-1.dat": "frame",
+  });
+  const file = join(directory, "plugin.json");
+  const manifest = JSON.parse(readFileSync(file, "utf8"));
+  const python = process.platform === "win32" ? "python" : "python3";
+  const run = () => spawnSync(python, [join(root, "scripts/package-plugin.py"), "demo"], { encoding: "utf8" });
+  assert.match(run().stderr, /Undeclared cache/);
+  manifest.cache = { models: { key: "models/key.dat" }, animations: { walk: "animations/walk" } };
+  writeFileSync(file, JSON.stringify(manifest));
+  const built = run();
+  assert.equal(built.status, 0, built.stderr);
+  const bytes = execFileSync(python, ["-c", [
+    "import sys, zipfile", "z = zipfile.ZipFile(sys.argv[1])",
+    "assert z.read('cache/animations/walk/frames/100-1.dat') == b'frame'",
+    "sys.stdout.buffer.write(z.read('cache/models/key.dat'))",
+  ].join("\n"), join(root, "dist/demo-1.0.0.zip")]);
+  assert.deepEqual(bytes, model);
+  const extra = join(directory, "cache/animations/walk/hidden.plugin.js");
+  writeFileSync(extra, "x");
+  assert.match(run().stderr, /Undeclared cache/);
+  rmSync(extra);
+  const key = join(directory, "cache/models/key.dat");
+  rmSync(key);
+  assert.match(run().stderr, /Missing or invalid cache/);
+  symlinkSync(file, key);
+  assert.match(run().stderr, /Invalid cache entry/);
+  rmSync(key);
+  writeFileSync(key, Buffer.alloc(64 * 1024 * 1024));
+  assert.match(run().stderr, /expanded plugin exceeds 64 MiB/);
+});

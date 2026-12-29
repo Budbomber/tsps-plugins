@@ -4,7 +4,34 @@ This repository publishes plugins for the [RSPS.app Plugin Hub](https://rsps.app
 
 ## Package layout
 
-Each plugin lives in `plugins/<id>/`. Its format-1 ZIP contains `plugin.json` and one CommonJS entry named `<name>.plugin.js` at the ZIP root. The manifest includes the package ID, TSPS plugin name, version and description. The entry exports the same plugin name and a `register(api)` function. ZIPs and their individual files are limited to 64 MiB.
+Each plugin lives in `plugins/<id>/`. Its format-1 ZIP contains `plugin.json` and one CommonJS entry named `<name>.plugin.js` at the ZIP root. The manifest includes the package ID, TSPS plugin name, version and description. The entry exports the same plugin name and a `register(api)` function. The ZIP and the sum of its expanded files must each fit within 64 MiB.
+
+### Optional cache assets
+
+Plugins without cache assets need no extra files or settings. To ship assets, add a
+`cache` property to `plugin.json` and place the named files under `plugins/<id>/cache/`.
+For example, a plugin with ID `frost-king` could include the following property.
+
+```json
+{
+  "cache": {
+    "items": { "sword": "items/sword.json", "key": "items/key.json" },
+    "models": { "sword": "models/sword.dat" },
+    "animations": { "attack": "animations/attack" }
+  }
+}
+```
+
+Use JSON for items, NPCs and objects, DAT for models and PNG for sprites.
+Animation folders contain `seq.dat` and their frame data. Graphic folders contain
+`spotanim.dat` and optional `graphic.json`. Use relative paths with letters, digits,
+underscores, hyphens and file extensions. The packager rejects missing files, links
+and undeclared files in `cache/`. It preserves the paths and bytes in the release ZIP.
+
+Register the bundle through the server's [cache hooks](https://github.com/RSPSApp/tsps/blob/main/docs/custom-content.md#bundling-a-plugins-cache-assets).
+Keep item aliases like `frost-king:sword` stable once players own them.
+
+### Bundled JavaScript
 
 For a plugin maintained in multiple source files, set `source` in the manifest to
 the package-relative entry. The packager bundles those files into the same single

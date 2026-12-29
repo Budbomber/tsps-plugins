@@ -9,6 +9,53 @@ ROOT = Path(__file__).resolve().parents[1]
 MAX_PLUGIN_BYTES = 64 * 1024 ** 2
 
 
+SUFFIXES = {"items": ".json", "objects": ".json", "npcs": ".json", "models": ".dat", "sprites": ".png"}
+FOLDERS = {
+    "animations": ("seq.dat", r"seq\.dat|keyframes\.dat|framemap-[0-9]+\.dat|frames/[0-9]+-[0-9]+\.dat|info\.json"),
+    "graphics": ("spotanim.dat", r"spotanim\.dat|graphic\.json|info\.json"),
+}
+
+
+def cache_files(directory, cache):
+    if not isinstance(cache, dict):
+        raise ValueError("Expected cache maps in plugin.json")
+    root = directory / "cache"
+    if root.is_symlink() or (root.exists() and not root.is_dir()):
+        raise ValueError("Invalid cache directory")
+    paths = {}
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise ValueError(f"Invalid cache entry: {path}")
+        if path.is_file():
+            paths[path.relative_to(root).as_posix()] = path
+
+    claimed = set()
+    for group, declarations in cache.items():
+        if (group not in SUFFIXES and group not in FOLDERS) or not isinstance(declarations, dict):
+            raise ValueError(f"Invalid cache group: {group}")
+        for alias, name in declarations.items():
+            if (not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", alias) or not isinstance(name, str)
+                    or not all(re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*", part) and not part.endswith(".")
+                               for part in name.split("/"))):
+                raise ValueError(f"Invalid cache declaration: {group}.{alias}")
+            if group in FOLDERS:
+                required, pattern = FOLDERS[group]
+                matches = [key for key in paths if key.startswith(name + "/") and re.fullmatch(pattern, key[len(name)+1:])]
+                if name + "/" + required not in matches:
+                    raise ValueError(f"Missing cache/{name}/{required}")
+            else:
+                if name not in paths or not name.endswith(SUFFIXES[group]):
+                    raise ValueError(f"Missing or invalid cache/{name}")
+                matches = [name]
+            for key in matches:
+                if key.lower() in claimed:
+                    raise ValueError(f"Duplicate cache/{key}")
+                claimed.add(key.lower())
+                yield "cache/" + key, paths.pop(key)
+    if paths:
+        raise ValueError(f"Undeclared cache/{next(iter(paths))}")
+
+
 def package_plugin(plugin_id, expected_version=None):
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", plugin_id):
         raise ValueError("Invalid plugin ID")
@@ -51,6 +98,15 @@ def package_plugin(plugin_id, expected_version=None):
     }
     if any(not data or len(data) > MAX_PLUGIN_BYTES for data in files.values()):
         raise ValueError("Each plugin file must be between 1 byte and 64 MiB")
+    total = sum(map(len, files.values()))
+    if total > MAX_PLUGIN_BYTES:
+        raise ValueError("Expanded plugin exceeds 64 MiB")
+    for name, path in cache_files(directory, manifest.get("cache", {})):
+        size = path.stat().st_size
+        if not size or total + size > MAX_PLUGIN_BYTES:
+            raise ValueError(f"{name} is empty or expanded plugin exceeds 64 MiB")
+        files[name] = path.read_bytes()
+        total += size
     output.parent.mkdir(exist_ok=True)
     with ZipFile(output, "w") as archive:
         for name, data in files.items():
