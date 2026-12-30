@@ -118,7 +118,7 @@ More than 100 also needs a higher `maxCharacters`.
 NODE_OPTIONS=--max-old-space-size=3072
 ```
 
-With it, 200 characters took 3.7 to 4.0 GB for two hours, where they had grown to 6.1 GB and more without it, at the same speed. Do not go lower. For more than 200 we have not measured a limit: use 4096 for 250, and 8192 for 500.
+With it, 200 characters took 3.7 to 4.1 GB over three hours, where they had grown to 6.1 GB and more without it, at the same speed. Work per tick averaged 177 ms in the first hour, 213 in the second and 223 in the third. Do not go lower. For more than 200 we have not measured a limit: use 4096 for 250, and 8192 for 500.
 
 This works for `yarn start`. `yarn start:prod` sets 8192 itself and ignores the line; to change it there, edit the number in the `start:prod` line of `server/package.json`.
 
@@ -129,7 +129,7 @@ QUEST_HELPER_MAX_SESSIONS=250
 QUEST_HELPER_HEAP_MB=1280
 ```
 
-**Restart once a day.** Quest Helper's memory keeps growing while it runs: from 0.9 to 1.7 GB in two hours with 200 characters. We are looking for the cause. A server restart clears it, and the characters go on where they were after `::living start`.
+**Restart once a day.** Quest Helper's memory keeps growing while it runs: from 0.9 to 1.9 GB in three hours with 200 characters. We are looking for the cause. A server restart clears it, and the characters go on where they were after `::living start`. In the first two minutes after that the game can stand still for up to about 6 seconds, once or twice, while everybody logs in.
 
 ## Limits
 
