@@ -225,6 +225,21 @@ test("a gate remembered for want of a varbit or varp is asked again once that va
     failedRoutes.clear(); gatedRoutes.clear(); plannedRoutes.clear();
 });
 
+test("a gate whose varbit or varp cannot be read is asked again every time; a value of 0 is a value", async () => {
+    const { adapt, failedRoutes, gatedRoutes } = require("../../../../living-player/src/Sdk.LivingPlayer.js");
+    const reads = { missing: undefined, failing: () => { throw new Error("not sent"); }, nothing: () => undefined, zero: () => 0 };
+    for (const [label, name] of [["varbit", "getVarbit"], ["varp", "getVarp"]]) for (const how of ["planRoute", "planTravel"]) for (const [kind, value] of Object.entries(reads)) {
+        failedRoutes.clear(); gatedRoutes.clear();
+        let searches = 0;
+        const search = () => { searches += 1; return { result: "needs-requirements", needs: [{ name: "Gate", unmet: [label + " 538=1 (is 0)"] }] }; };
+        const self = {}, read = { self: () => self, location: () => ({ x: 3300, y: 3120, z: 0 }), getPlayer: () => ({ name: label + how + kind }), ...(value ? { [name]: value } : {}) };
+        const ctx = adapt({ sdk: { read, queries: { planTravel: search }, actions: how === "planRoute" ? { planRoute: async () => search() } : {} }, params: {}, state: {}, log() {} });
+        await ctx.plan(3304, 3110, 0); await ctx.plan(3304, 3110, 0);
+        assert.strictEqual(searches, kind === "zero" ? 1 : 2, [label, how, kind].join(" "));
+    }
+    failedRoutes.clear(); gatedRoutes.clear();
+});
+
 test("a route already planned from this tile is not searched again for a minute (five banks ranked every decision), and is counted", async () => {
     const { rememberingRoutes, plannedRoutes, PLANNED_MS } = require("../../../../living-player/src/Sdk.LivingPlayer.js");
     plannedRoutes.clear();

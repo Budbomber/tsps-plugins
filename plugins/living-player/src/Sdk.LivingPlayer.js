@@ -85,15 +85,20 @@ const GATED_MS = 30 * 60 * 1000;
 // remembered for want of a pass is asked again once the bag changes, one for want of a level once a level does, one for want of a
 // varbit or varp once that one changes, not after the full GATED_MS.
 const kindsOf = result => [...new Set((result?.needs ?? []).flatMap(n => n?.unmet ?? []).map(u => /^items /.test(u) ? "items" : /^quest /.test(u) ? "quests" : /^var(bit|p) /.test(u) ? "vars" : "skills"))].sort();
-// The varbits and varps a gate asked for, each with its value now.
-const varsOf = (result, value) => [...new Set((result.needs ?? []).flatMap(n => n?.unmet ?? []).map(u => /^var(?:bit|p) \d+/.exec(u)?.[0]).filter(Boolean))].sort()
-    .map(v => v + ":" + (value?.(...v.split(" ")) ?? "")).join(",");
+// The varbits and varps a gate asked for, each with its value now; null when one cannot be read (two such answers prove nothing).
+function varsOf(result, value) {
+    const asked = [...new Set((result.needs ?? []).flatMap(n => n?.unmet ?? []).map(u => /^var(?:bit|p) \d+/.exec(u)?.[0]).filter(Boolean))].sort();
+    const now = asked.map(v => value?.(...v.split(" ")) ?? null);
+    return now.includes(null) ? null : asked.map((v, i) => v + ":" + now[i]).join(",");
+}
+// Null: what it asked for cannot be seen, so the answer is not remembered.
 function stampOf(result, means) {
     if (result?.result !== "needs-requirements" || typeof means !== "function") return "";
     let m = {}; try { m = means() ?? {}; } catch { m = {}; }
-    return kindsOf(result).map(k => k + "=" + (k === "vars" ? varsOf(result, m.value) : m[k] ?? "")).join(";");
+    const kinds = kindsOf(result), vars = kinds.includes("vars") ? varsOf(result, m.value) : "";
+    return vars === null ? null : kinds.map(k => k + "=" + (k === "vars" ? vars : m[k] ?? "")).join(";");
 }
-const fresh = (known, now, means) => Boolean(known && known.until > now && (known.stamp ?? "") === stampOf(known.result, means));
+const fresh = (known, now, means) => Boolean(known && known.until > now && known.stamp !== null && (known.stamp ?? "") === stampOf(known.result, means));
 const gatedRoutes = new Map(); // player name -> Map(region>tile -> { result, until })
 const gateKey = (from, x, y, z) => (from.x >> 6) + "," + (from.y >> 6) + "," + (from.z ?? 0) + ">" + x + "," + y + "," + (z ?? 0);
 function gated(who, from, x, y, z, now, means) {
