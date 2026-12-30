@@ -1,12 +1,13 @@
-// Usage: node scripts/preview.mjs ../tsps/client
+// Keep the old preview command available from the unified repository root.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve, join } from "node:path";
-import { parseEnv } from "node:util";
-const client = resolve(process.argv[2] || "../tsps/client");
-const out = join(client, ".plugin-preview");
+import { resolve } from "node:path";
+import { prepare } from "../../scripts/catalogues.mjs";
+
+const client = resolve(process.argv[2] ?? "../tsps/client");
+const out = resolve(client, ".plugin-preview");
+prepare("client");
 for (const script of ["package", "smoke"]) {
-    execFileSync(process.execPath, ["scripts/" + script + ".mjs", client, out], { stdio: "inherit" });
+    execFileSync(process.execPath, [resolve("client-hub/scripts/" + script + ".mjs"), client, out],
+        { cwd: "dist/client-source", stdio: "inherit" });
 }
-const port = parseEnv(readFileSync(join(client, "../.env"), "utf8")).PORT;
-console.log("Open the running development client at http://localhost:" + port + "/?plugin-preview");
+console.log("Refresh the running development client with ?plugin-preview");

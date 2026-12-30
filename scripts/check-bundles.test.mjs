@@ -95,8 +95,15 @@ function hub(t, files, source) {
   cpSync(scripts, join(root, "scripts"), { recursive: true });
   symlinkSync(join(scripts, "../node_modules"), join(root, "node_modules"), "junction");
   const directory = plugin(t, files, source);
-  cpSync(directory, join(root, "plugins/demo"), { recursive: true });
-  return { root, directory: join(root, "plugins/demo") };
+  const base = join(root, "plugins/demo");
+  const component = join(base, "server");
+  cpSync(directory, component, { recursive: true });
+  rmSync(join(component, "plugin.json"));
+  writeFileSync(join(base, "plugin.json"), JSON.stringify({
+    id: "demo", name: "Demo", version: "1.0.0", author: "Tester", description: "Example",
+    category: "Community", server: { name: "Demo", source },
+  }));
+  return { root, directory: component };
 }
 
 test("a source that is the entry itself is refused, and --write leaves the file alone", async t => {
@@ -291,12 +298,12 @@ test("the release ZIP includes only declared cache files and preserves binary da
     "cache/animations/walk/seq.dat": "seq",
     "cache/animations/walk/frames/100-1.dat": "frame",
   });
-  const file = join(directory, "plugin.json");
+  const file = join(directory, "../plugin.json");
   const manifest = JSON.parse(readFileSync(file, "utf8"));
   const python = process.platform === "win32" ? "python" : "python3";
   const run = () => spawnSync(python, [join(root, "scripts/package-plugin.py"), "demo"], { encoding: "utf8" });
   assert.match(run().stderr, /Undeclared cache/);
-  manifest.cache = { models: { key: "models/key.dat" }, animations: { walk: "animations/walk" } };
+  manifest.server.cache = { models: { key: "models/key.dat" }, animations: { walk: "animations/walk" } };
   writeFileSync(file, JSON.stringify(manifest));
   const built = run();
   assert.equal(built.status, 0, built.stderr);
@@ -314,7 +321,7 @@ test("the release ZIP includes only declared cache files and preserves binary da
   rmSync(key);
   assert.match(run().stderr, /Missing or invalid cache/);
   symlinkSync(file, key);
-  assert.match(run().stderr, /Invalid cache entry/);
+  assert.match(run().stderr, /Symlink in package/);
   rmSync(key);
   writeFileSync(key, Buffer.alloc(64 * 1024 * 1024));
   assert.match(run().stderr, /expanded plugin exceeds 64 MiB/);

@@ -1,0 +1,43 @@
+# Unified Hub cutover
+
+This branch imports the client repository history. The original client licence,
+shared helpers, tests and packaging scripts are under `client-hub/`. The original
+server packaging rules, 64 MiB limits and optional cache checks still apply.
+No signing credentials belong in this repository.
+
+## Rehearse with fresh inputs
+
+Use separate clean checkouts of both legacy repositories. Install server Hub
+dependencies with `npm ci` and use the TSPS client revision from the client workflow.
+The migration command creates a new directory and refuses to overwrite it.
+
+```sh
+mkdir -p dist
+node scripts/migrate.mjs ../old-server-hub ../old-client-hub dist/candidate
+diff -qr plugins dist/candidate
+node scripts/verify-migration.mjs ../old-server-hub ../old-client-hub ../tsps/client
+```
+
+Review differences before copying updates. Reconcile any changed shared files,
+scripts, release pins, exceptions and notices separately. The verifier writes
+legacy ZIPs under the old server checkout's dist directory, compares both lists,
+all ZIPs, compiled modules, icons and assets and loads every new client module.
+It requires matching source revisions and the same build dependencies. New shared
+IDs remain independently installable until a maintainer opts into pairing.
+
+## Switch consumers separately
+
+1. Reconcile outstanding plugin PRs, rerun parity checks and review workflows
+   and client API changes. Preserve both Git parents when integrating this branch.
+2. Update website submissions for the unified manifest and component paths.
+   Keep the server-only root catalogue and release tags for existing installers.
+3. Configure the client signing key in the destination repository under the
+   existing trusted public key. Protect publishing and workflow edits. Set
+   `UNIFIED_CLIENT_RELEASES=enabled` only when ready. The client job publishes
+   signed releases and the browser mirror only from the destination main branch.
+4. Verify a signed snapshot using the actual TSPS client before changing its
+   download origin. Update browse filtering and the website index consumer.
+   Keep the old mirror available for old clients and rollback. Never rewrite it.
+5. Coordinate server releases that require new clients with client availability.
+   The manifests emit Hub IDs. Exact version negotiation, historical downloads
+   and optional recommendations require separate runtime changes.

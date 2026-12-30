@@ -1,15 +1,104 @@
-# TSPS plugins
+# TSPS Plugin Hub
 
-This repository publishes plugins for the [RSPS.app Plugin Hub](https://rsps.app/plugins/). Download a release ZIP and upload it from your server's **Plugins** panel. The server loads the plugin on its next start.
+Keep this checkout beside TSPS. Source lives in one folder per public Hub ID.
+Only the component folders that a plugin uses need to exist.
+
+```text
+rsps/
+  tsps/
+  tsps-plugins/
+    plugins/
+      monster-examine/
+        plugin.json
+        client/
+        server/
+      hd/
+        plugin.json
+        client/
+      welcome-message/
+        plugin.json
+        server/
+    dist/
+```
+
+Use Node 24, Python 3, Yarn and `npm ci`. For client work install the dependencies in
+a compatible TSPS checkout. Set `TSPS_CLIENT` to its client directory if it is elsewhere.
+CI pins the exact revision in [the client workflow](.github/workflows/client-plugins.yml).
+
+```sh
+yarn plugin:new                         # prompts for ID, sides, name, author and mode
+yarn plugin:new frost-king both "Frost King" Sasha required
+yarn plugin:build frost-king
+yarn plugin:test frost-king
+yarn plugin:dev frost-king
+yarn plugin:catalogue                   # after changing listing metadata
+yarn plugin:check                       # check manifests, source bundles and server ZIPs
+```
+
+Choose one of the two creation commands. A build writes the selected server ZIP to
+`dist/<id>-<version>.zip`. A client build compiles the whole catalogue into
+`dist/client/` so imports between plugins work, then loads every module. Only the
+requested plugin's tests run with `plugin:test`. Client tests use a disposable copy
+under `dist/test/` and may need the TSPS cache and server data. The development watcher
+rebuilds on save. Refresh a running development client with `?plugin-preview`.
+Reinstall the ZIP in your local server panel and restart to try server changes.
+The watcher never installs server code into a running world.
+
+## Manifest
+
+```json
+{
+  "id": "frost-king",
+  "name": "Frost King",
+  "version": "1.0.0",
+  "author": "Sasha",
+  "description": "A frozen fortress encounter.",
+  "category": "Community",
+  "server": { "name": "FrostKing" },
+  "client": {
+    "mode": "required",
+    "entry": "FrostKingPlugin",
+    "configKey": "frostkingplugin",
+    "tags": ["Utilities"],
+    "icon": false,
+    "hasConfig": false
+  }
+}
+```
+
+The ID matches the directory name. The server loads `server/FrostKing.plugin.js`.
+The client entry is the exported class in `client/FrostKingPlugin.ts` or `.tsx`.
+Include a client README. See [client conventions](client-hub/CONTRIBUTING.md).
+Keep existing client directory aliases, config keys and order stable. They preserve
+imports, preferences and startup order. New plugins default to their public ID and
+follow the ordered plugins. Put additional Hub IDs in `server.requiredClientPlugins`.
+
+| Client mode | Browsable | Automatically required by this server package |
+| --- | --- | --- |
+| standalone (client-only default) | Yes | No |
+| required (paired default) | No | Yes |
+| optional | No | No |
+
+The client download catalogue retains every mode. Optional recommendations need
+support from the consuming UI. Existing independent listings sharing an ID can
+override client author, description and version. Required pairs share the version.
+
+`plugin:catalogue` generates the website index in `dist/catalogue.json`, the
+standalone browser list in `dist/client-catalogue.json` and the server list in
+`dist/server-catalogue.json`. Commit the generated root `catalogue.json` while
+existing server consumers still read it. Only distribute built ZIPs and the client
+release output. The temporary `*-source` directories are build inputs.
+
+See [migration and release checks](MIGRATION.md) before enabling publishing.
 
 ## Package layout
 
-Each plugin lives in `plugins/<id>/`. Its format-1 ZIP contains `plugin.json` and one CommonJS entry named `<name>.plugin.js` at the ZIP root. The manifest includes the package ID, TSPS plugin name, version and description. The entry exports the same plugin name and a `register(api)` function. The ZIP and the sum of its expanded files must each fit within 64 MiB.
+Each server component lives in `plugins/<id>/server/`. Its format-1 ZIP contains `plugin.json` and one CommonJS entry named `<name>.plugin.js` at the ZIP root. The manifest includes the package ID, TSPS plugin name, version and description. The entry exports the same plugin name and a `register(api)` function. The ZIP and the sum of its expanded files must each fit within 64 MiB.
 
 ### Optional cache assets
 
 Plugins without cache assets need no extra files or settings. To ship assets, add a
-`cache` property to `plugin.json` and place the named files under `plugins/<id>/cache/`.
+`cache` property inside the `server` section of `plugin.json` and place the named files under `plugins/<id>/server/cache/`.
 For example, a plugin with ID `frost-king` could include the following property.
 
 ```json
@@ -33,7 +122,7 @@ Keep item aliases like `frost-king:sword` stable once players own them.
 
 ### Bundled JavaScript
 
-For a plugin maintained in multiple source files, set `source` in the manifest to
+For a plugin maintained in multiple source files, set `server.source` in the manifest to
 the package-relative entry. The packager bundles those files into the same single
 CommonJS entry. Keep bundled sources and data inside the plugin directory.
 
@@ -42,9 +131,9 @@ CommonJS entry. Keep bundled sources and data inside the plugin directory.
 Everyone should be able to read, review and fix a plugin. If your entry is one readable
 file, you are done. If a tool bundled or minified it, include the source too:
 
-1. Put your source files in `plugins/<id>/`, for example in `src/`. Include local helpers and
+1. Put your source files in `plugins/<id>/server/`, for example in `src/`. Include local helpers and
    data, but no minified files.
-2. Set `source` in `plugin.json` to the main file, for example `"source": "src/MyPlugin.entry.js"`.
+2. Set `server.source` in `plugin.json` to the main file, for example `"source": "src/MyPlugin.entry.js"`.
 3. Leave `<name>.plugin.js` out and the packager builds it for you. If you prefer to commit it,
    create it with the first command below. A committed entry is what ships, so CI rebuilds your
    source and checks that the code is the same. Only the comments at the top may differ.
@@ -81,7 +170,7 @@ check is not enough there.
 
 ## Publish a release
 
-Set the same new version in the plugin manifest and `catalogue.json`, then open a
+Update the version in the plugin manifest and run `yarn plugin:catalogue`, then open a
 PR. The **Publish plugin releases** workflow checks that the catalogue entries can
 be packaged. After the PR merges into `main`, it publishes each new version as
 a GitHub Release tagged `<id>-v<version>` with the asset `<id>-<version>.zip`.
@@ -97,7 +186,7 @@ or a reference to a top-level `const`. Values can be JSON literals or top-level
 constants. Computed declarations that need to run JavaScript remain available
 after startup.
 
-For a local ZIP, run `npm ci` with Node.js 22, then `python3 scripts/package-plugin.py <id>`. To check the whole
+For a local ZIP, run `npm ci` with Node.js 24, then `python3 scripts/package-plugin.py <id>`. To check the whole
 catalogue locally, run `python3 scripts/package-plugin.py --catalogue`.
 
 ## Bundle a modular plugin

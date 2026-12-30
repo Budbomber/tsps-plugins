@@ -6,6 +6,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "dist" / "server-source"
 MAX_PLUGIN_BYTES = 64 * 1024 ** 2
 
 
@@ -59,7 +60,7 @@ def cache_files(directory, cache):
 def package_plugin(plugin_id, expected_version=None):
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", plugin_id):
         raise ValueError("Invalid plugin ID")
-    directory = ROOT / "plugins" / plugin_id
+    directory = SOURCE / "plugins" / plugin_id
     manifest_path = directory / "plugin.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if (
@@ -118,7 +119,7 @@ def package_plugin(plugin_id, expected_version=None):
 
 
 def package_catalogue():
-    catalogue = json.loads((ROOT / "catalogue.json").read_text(encoding="utf-8"))
+    catalogue = json.loads((SOURCE / "catalogue.json").read_text(encoding="utf-8"))
     if catalogue.get("format") != 1 or not isinstance(catalogue.get("plugins"), list):
         raise ValueError("Invalid plugin catalogue")
 
@@ -142,6 +143,7 @@ if __name__ == "__main__":
     target.add_argument("plugin_id", nargs="?")
     target.add_argument("--catalogue", action="store_true", help="Build all packages listed in catalogue.json")
     args = parser.parse_args()
+    subprocess.run(["node", "scripts/catalogues.mjs", "server", "--stage"], cwd=ROOT, check=True)
     packages = package_catalogue() if args.catalogue else [package_plugin(args.plugin_id)]
     for package in packages:
         print(package.relative_to(ROOT))

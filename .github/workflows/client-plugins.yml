@@ -2,6 +2,7 @@ name: Check client plugins
 on:
   push:
     branches: [main]
+    paths: ['plugins/*/client/**', 'plugins/*/plugin.json', 'client-hub/**', 'scripts/catalogues.mjs', '.github/workflows/client-plugins.yml']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -16,7 +17,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node scripts/check.mjs
+      - run: node scripts/catalogues.mjs client
+      - run: node ../../client-hub/scripts/check.mjs
+        working-directory: dist/client-source
       - uses: actions/checkout@v4
         with:
           repository: RSPSApp/tsps
@@ -27,28 +30,28 @@ jobs:
       - run: yarn --cwd tsps/client install --immutable
       - name: Check against the client API
         run: |
-          node scripts/stage.mjs tsps/client
-          cp scripts/register-assets.cjs tsps/client/tests/register-css.cjs
+          (cd dist/client-source && node ../../client-hub/scripts/stage.mjs ../../tsps/client)
+          cp client-hub/scripts/register-assets.cjs tsps/client/tests/register-css.cjs
           yarn --cwd tsps/client typecheck
           yarn --cwd tsps/client test inventory-tags bug-report integration-plugin-hub optimal-quest-guide-filter isometric-camera-plugin first-person-reticle-input tile-packs shortest-path-transports shortest-path-performance shortest-path-overlays quest-helper-performance quest-helper-arrows
 
       - name: Build and load every plugin package
         run: |
-          node scripts/package.mjs tsps/client dist
-          node scripts/smoke.mjs tsps/client dist
+          (cd dist/client-source && node ../../client-hub/scripts/package.mjs ../../tsps/client ../client)
+          node client-hub/scripts/smoke.mjs tsps/client dist/client
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: vars.UNIFIED_CLIENT_RELEASES == 'enabled' && github.repository == 'RSPSApp/tsps-plugins' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: plugins
-          path: dist/
+          path: dist/client/
           retention-days: 2
   publish:
     needs: check
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: vars.UNIFIED_CLIENT_RELEASES == 'enabled' && github.repository == 'RSPSApp/tsps-plugins' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    concurrency: plugin-releases
+    concurrency: client-plugin-releases
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,7 +80,7 @@ jobs:
       - name: Sign catalogue and package hashes
         env:
           PLUGIN_SIGNING_KEY: ${{ secrets.PLUGIN_SIGNING_KEY }}
-        run: node scripts/sign.mjs dist "$GITHUB_SHA" "${{ steps.snapshot.outputs.build }}"
+        run: node client-hub/scripts/sign.mjs dist "$GITHUB_SHA" "${{ steps.snapshot.outputs.build }}"
       - name: Publish release, then advance browser catalogue
         env:
           GH_TOKEN: ${{ github.token }}
