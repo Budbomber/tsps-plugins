@@ -156,6 +156,9 @@ let link = null;
 const need = name => link?.get(name) ?? null;
 const unavailable = name => ({ unavailable: name });
 
+// Whether members content counts for it: the world is a members world (a client rule) and the plan's `members` was not turned off.
+const playsMembers = (sdk, params) => params.members !== false && (() => { try { return Boolean(sdk.queries?.membersWorld?.() ?? sdk.membersWorld?.()); } catch { return false; } })();
+
 // One bounded, non-moving child call: walk_to the tile the account already stands on.
 async function probeChild(ctx) {
     const here = ctx.sdk.location(ctx.sdk.self());
@@ -1120,7 +1123,7 @@ async function live(ctx, observation, persona, life, account, session = {}) {
     const lastBank = life?.bank ?? null;
     // Members content counts when the world is a members world (a client rule, sdk.queries.membersWorld) and the plan's `members`
     // toggle is on (default): a free-to-play character on a members world plays free content only (owner, 2026-12-20).
-    const onMembers = params.members !== false && (() => { try { return Boolean(sdk.queries?.membersWorld?.() ?? sdk.membersWorld?.()); } catch { return false; } })();
+    const onMembers = playsMembers(sdk, params);
     const sections = skilling ? skilling.train.methodsFor("fishing", level, { members: onMembers }) : [];
     // A Group Ironman's group storage, as the client was sent it (it is sent only while the storage is open, so a non-empty list is a sighting).
     const shared = typeof sdk.getWidgetItems === "function" ? sdk.getWidgetItems(Account.GROUP_STORAGE_INV) ?? [] : [];
@@ -4880,7 +4883,8 @@ async function play(context, heard = () => {}, tell = () => {}) {
         }
     }
     if (params.train) {
-        // How to train one skill at its observed level, from the Wiki guides: the methods that fit now and the next ones that open.
+        // How to train one skill at its observed level, from the Wiki guides: the methods that fit now and the next ones that open. A guide
+        // names quests and gear without saying which are needed, so they are listed as named, and `note` says what was not checked.
         const skilling = need("skilling");
         if (!account.policy.trains(String(params.train).toLowerCase(), observation.skills.find(s => s.name === String(params.train).toLowerCase())?.baseLevel ?? 1)) preview.train = { refused: "a " + account.build + " build keeps " + String(params.train).toLowerCase() + " at " + account.policy.caps[String(params.train).toLowerCase()] };
         else if (!skilling) preview.train = unavailable("skilling");
@@ -4888,8 +4892,11 @@ async function play(context, heard = () => {}, tell = () => {}) {
             const skill = String(params.train).toLowerCase();
             const row = observation.skills.find(x => String(x.name).toLowerCase() === skill);
             const level = row?.baseLevel ?? 1;
-            const brief = m => ({ name: m.n, min: m.min, max: m.max, xph: m.xph?.[1], quests: m.q });
-            preview.train = { skill, level, now: skilling.train.methodsFor(skill, level).slice(0, 3).map(brief), next: skilling.train.ahead(skill, level).slice(0, 2).map(brief) };
+            const members = playsMembers(sdk, params), world = need("knowledge");
+            const finished = key => { const name = world?.lookup(key)?.name; return Boolean(name && sdk.questComplete?.(sdk.self(), name)); };
+            const brief = m => ({ name: m.n, min: m.min, max: m.max, xph: m.xph?.[1], unfinishedQuests: (m.q ?? []).filter(q => !finished(q)), gear: (m.g ?? []).slice(0, 5) });
+            preview.train = { skill, level, members, note: "Matched by level and membership only. The unfinished quests and the gear are the ones the guide names; whether a method needs them was not checked.",
+                now: skilling.train.methodsFor(skill, level, { members }).slice(0, 3).map(brief), next: skilling.train.ahead(skill, level, { members }).slice(0, 2).map(brief) };
         }
     }
     if (params.act || params.life) {

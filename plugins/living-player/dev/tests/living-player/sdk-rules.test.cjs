@@ -203,6 +203,28 @@ test("a remembered gate goes stale when what it asked for changes (a pass bought
     assert.strictEqual(failedRoutes.get("Limit")?.size ?? 0, 0);
 });
 
+test("a gate remembered for want of a varbit or varp is asked again once that value changes, through the player's own SDK", async () => {
+    const { adapt, failedRoutes, gatedRoutes, plannedRoutes } = require("../../../../living-player/src/Sdk.LivingPlayer.js");
+    for (const [label, name] of [["varbit", "getVarbit"], ["varp", "getVarp"]]) {
+        for (const how of ["planRoute", "planTravel"]) {
+            failedRoutes.clear(); gatedRoutes.clear(); plannedRoutes.clear();
+            let searches = 0; const vars = { 538: 0, 77: 0 };
+            const search = () => { searches += 1; return vars[538] === 1 ? { result: "planned", legs: [] } : { result: "needs-requirements", needs: [{ name: "Gate", unmet: [label + " 538=1 (is " + vars[538] + ")"] }] }; };
+            const self = {}, read = { self: () => self, location: () => ({ x: 3300, y: 3120, z: 0 }), getPlayer: () => ({ name: label + how }), [name]: id => vars[id] };
+            const sdk = { read, queries: { planTravel: search }, actions: how === "planRoute" ? { planRoute: async () => search() } : {} };
+            const ctx = adapt({ sdk, params: {}, state: {}, log() {} });
+            assert.strictEqual((await ctx.plan(3304, 3110, 0)).result, "needs-requirements");
+            vars[77] = 5;
+            await ctx.plan(3304, 3110, 0);
+            assert.strictEqual(searches, 1, label + " " + how + ": another value is not what this gate asked for");
+            vars[538] = 1;
+            assert.strictEqual((await ctx.plan(3304, 3110, 0)).result, "planned", label + " " + how + ": the gate is open now");
+            assert.strictEqual(searches, 2);
+        }
+    }
+    failedRoutes.clear(); gatedRoutes.clear(); plannedRoutes.clear();
+});
+
 test("a route already planned from this tile is not searched again for a minute (five banks ranked every decision), and is counted", async () => {
     const { rememberingRoutes, plannedRoutes, PLANNED_MS } = require("../../../../living-player/src/Sdk.LivingPlayer.js");
     plannedRoutes.clear();

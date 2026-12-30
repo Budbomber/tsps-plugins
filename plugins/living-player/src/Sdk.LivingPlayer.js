@@ -81,13 +81,17 @@ function noteLongMiss(who, key, reach, result, took, now) {
 // keepers again from the next tile and the Crafting Guild's silver twice in one step (reach 2, then 4).
 const GATED_MS = 30 * 60 * 1000;
 // What a gate asked for and this player lacked, by kind (the planner's `needs[].unmet`: "items X=1", "quest X", "varbit ...", else a
-// skill), stamped with what the player has of those kinds (`means()`: { items, skills, quests }, client reads): a gate remembered for
-// want of a pass is asked again once the bag changes, one for want of a level once a level does, not after the full GATED_MS.
+// skill), stamped with what the player has of those kinds (`means()`: { items, skills, quests, value(kind, id) }, client reads): a gate
+// remembered for want of a pass is asked again once the bag changes, one for want of a level once a level does, one for want of a
+// varbit or varp once that one changes, not after the full GATED_MS.
 const kindsOf = result => [...new Set((result?.needs ?? []).flatMap(n => n?.unmet ?? []).map(u => /^items /.test(u) ? "items" : /^quest /.test(u) ? "quests" : /^var(bit|p) /.test(u) ? "vars" : "skills"))].sort();
+// The varbits and varps a gate asked for, each with its value now.
+const varsOf = (result, value) => [...new Set((result.needs ?? []).flatMap(n => n?.unmet ?? []).map(u => /^var(?:bit|p) \d+/.exec(u)?.[0]).filter(Boolean))].sort()
+    .map(v => v + ":" + (value?.(...v.split(" ")) ?? "")).join(",");
 function stampOf(result, means) {
     if (result?.result !== "needs-requirements" || typeof means !== "function") return "";
     let m = {}; try { m = means() ?? {}; } catch { m = {}; }
-    return kindsOf(result).map(k => k + "=" + (m[k] ?? "")).join(";");
+    return kindsOf(result).map(k => k + "=" + (k === "vars" ? varsOf(result, m.value) : m[k] ?? "")).join(";");
 }
 const fresh = (known, now, means) => Boolean(known && known.until > now && (known.stamp ?? "") === stampOf(known.result, means));
 const gatedRoutes = new Map(); // player name -> Map(region>tile -> { result, until })
@@ -229,6 +233,7 @@ function adapt(ctx) {
         items: [...new Set([...(read("getInventory") ?? []), ...(read("getEquipment") ?? [])].filter(i => i?.name).map(i => /^coins$/i.test(i.name) ? "Coins x" + (i.amount ?? 1) : i.name))].sort().join("|"),
         skills: (read("getSkills") ?? []).map(s => s?.level ?? 0).join(","),
         quests: String((read("getQuestHelper")?.catalog?.quests ?? []).filter(q => /COMPLETE|FINISHED/i.test(q?.status ?? "")).length),
+        value: (kind, id) => read(kind === "varp" ? "getVarp" : "getVarbit", Number(id)),
     });
     const planTravel = plan ? rememberingPlans(plan, who, here, undefined, undefined, undefined, means) : undefined;
     // `plan`: the route planner to await. Spread over ticks when the SDK can (actions.planRoute), else the planner at once.

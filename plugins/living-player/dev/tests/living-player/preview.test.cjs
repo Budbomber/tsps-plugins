@@ -303,6 +303,30 @@ test("a train target lists the Wiki methods for the observed level and takes no 
     assert.equal(h.calls.length, 0);
 });
 
+test("a training look-up offers a free account free methods only, and says what it did not check", async () => {
+    const { methodsFor } = require("../../../../living-data/src/skilling/Train.LivingPlayer.js");
+    const ask = async (world, members, done = []) => {
+        const h = childHarness("Pip", undefined, { train: "woodcutting", members }, async () => { throw new Error("no child"); });
+        h.sdk.getSkills = () => [{ name: "Woodcutting", baseLevel: 50, level: 50 }];
+        h.sdk.membersWorld = () => world;
+        h.sdk.questComplete = (_, name) => done.includes(name);
+        return (await h.run()).train;
+    };
+    const names = members => methodsFor("woodcutting", 50, { members }).slice(0, 3).map(m => m.n);
+    assert.notDeepEqual(names(true), names(false), "the two lists differ, or this proves nothing");
+    const free = await ask(false), off = await ask(true, false), paid = await ask(true);
+    assert.deepEqual([free.members, off.members, paid.members], [false, false, true]);
+    assert.deepEqual(free.now.map(m => m.name), names(false), "a free world");
+    assert.deepEqual(off.now.map(m => m.name), names(false), "a members world, with the character kept to free content");
+    assert.deepEqual(paid.now.map(m => m.name), names(true));
+    const maple = free.now.find(m => /Maple/.test(m.name));
+    assert.deepEqual(maple.unfinishedQuests, ["quests/dragon-slayer-i", "quests/the-corsair-curse"]);
+    assert.deepEqual((await ask(false, true, ["Dragon Slayer I"])).now.find(m => /Maple/.test(m.name)).unfinishedQuests, ["quests/the-corsair-curse"]);
+    assert.ok(paid.now[0].gear.length, "the gear its guide names");
+    assert.match(free.note, /level and membership/i);
+    assert.match(free.note, /not checked/i);
+});
+
 test("a boss the Wiki gates behind quests is not eligible even when combat advice is", async () => {
     const h = childHarness("Pip", undefined, { fight: "monsters/vorkath" }, async () => { throw new Error("no child"); });
     h.sdk.getSkills = () => ["Attack", "Strength", "Defence", "Ranged", "Magic"].map(name => ({ name, baseLevel: 99, level: 99 }));
