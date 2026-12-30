@@ -108,6 +108,22 @@
             "category": "Community",
             "version": "0.2.0",
             "description": "Loads what you make in TSPS Studio beside everything your server already has: weapons, armour, items, creatures, objects, animations, graphics, arenas, boss fights, cutscenes, spells and whole worlds with their caves, ships and map. Put the files the Studio makes in server/data/studio."
+        },
+        {
+            "id": "living-player",
+            "name": "Living Player",
+            "author": "Budbomber",
+            "category": "Community",
+            "version": "0.1.0",
+            "description": "Characters that play the game for themselves: skills, quests, fights, shops and the Grand Exchange, each with its own goals and memory."
+        },
+        {
+            "id": "living-data",
+            "name": "Living Data",
+            "author": "Budbomber",
+            "category": "Community",
+            "version": "0.1.0",
+            "description": "The facts Living Players use: places, quests, monsters, gear, prices and training methods. Needed by Living Player; does nothing on its own."
         }
     ]
 }

@@ -1,0 +1,6 @@
+{
+  "commit": "c1ad5cee48",
+  "checkout": "../../../../tsps",
+  "pinned": "2026-12-30",
+  "note": "The TSPS commit this is built and tested on. TSPS_CHECKOUT names another folder than tsps beside this repository."
+}

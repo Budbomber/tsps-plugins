@@ -1,0 +1,8 @@
+{
+    "format": 1,
+    "id": "living-player",
+    "name": "LivingPlayer",
+    "version": "0.1.0",
+    "source": "src/LivingPlayer.plugin.js",
+    "description": "Characters that play the game for themselves: skills, quests, fights, shops and the Grand Exchange, each with its own goals and memory."
+}

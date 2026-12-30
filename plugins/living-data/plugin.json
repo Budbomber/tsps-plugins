@@ -1,0 +1,8 @@
+{
+    "format": 1,
+    "id": "living-data",
+    "name": "LivingData",
+    "version": "0.1.0",
+    "source": "src/LivingData.plugin.js",
+    "description": "The facts Living Players use: places, quests, monsters, gear, prices and training methods. Needed by Living Player; does nothing on its own."
+}
