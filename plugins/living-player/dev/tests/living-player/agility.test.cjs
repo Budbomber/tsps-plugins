@@ -138,7 +138,7 @@ test("on a course's roof the lap is finished before anything else (live: Fresh 4
     assert.doesNotMatch(require("./fixtures/source.cjs").source(), /> 0 && step\?\.do !== "lap"\) \{\s+const finish = Agility/);
     // The plugin puts it in front of the step it chose.
     const src = require("./fixtures/source.cjs").source();
-    assert.match(src, /const finish = \(here\?\.z \?\? 0\) > 0 \? Agility\.finishFirst\(step, \{ courses: world\.courses\(\), here, nearby: /);
+    assert.match(src, /let finish = \(here\?\.z \?\? 0\) > 0 \? Agility\.finishFirst\(step, \{ courses: world\.courses\(\), here, nearby: /);
 });
 
 test("the plugin: stuck finishing a course from mid-way (two failed tries), it casts Home Teleport instead of trying again", () => {
@@ -229,16 +229,18 @@ test("a quest's step on this very roof is played, not the lap", () => {
 
 // Q06d in The Feud, 24 December: upstairs in the mayor's house, six tiles from a roof of Pollnivneach's course, it waited 25 minutes
 // for Home Teleport ("no obstacle it can reach") beside the staircase it came up by.
-test("a floor with stairs down it can walk to is a house, not a course's roof", () => {
+test("a floor with stairs down it can walk to is a house, not a course's roof", async () => {
     const roof = { x: 3094, y: 3255, z: 3 }, obstacle = { id: 11630, x: 3089, y: 3256, z: 3 };
     const stairs = { id: 6245, name: "Staircase", options: ["Climb-down"], x: 3095, y: 3254, z: 3 };
-    const first = (near, walksTo) => Agility.finishFirst({ do: "withdraw" }, { courses: COURSES, here: roof, nearby: [obstacle, near], walksTo });
-    assert.strictEqual(first(stairs, () => true), null);
-    assert.strictEqual(first(stairs, () => false)?.do, "lap", "the house next door's");
-    assert.strictEqual(first({ ...stairs, options: ["Climb-up"] }, () => true)?.do, "lap");
-    assert.strictEqual(first({ ...stairs, z: 2 }, () => true)?.do, "lap");
+    const walk = { result: "planned", legs: [{ kind: "walk", tiles: [] }] }, { fakeSdk } = require("./fixtures/sdk.cjs");
+    const house = (near, way) => Agility.stairsDown({ sdk: fakeSdk({ planRoute: async () => way, planTravel: () => assert.fail("a search that holds up the game") }), here: roof, nearby: [obstacle, near] });
+    assert.strictEqual(await house(stairs, walk), true);
+    assert.strictEqual(await house(stairs, { result: "planned", legs: [{ kind: "transport", transport: {} }] }), false, "the house next door's");
+    assert.strictEqual(await house(stairs, { result: "no-route" }), false, "stairs on another roof");
+    assert.strictEqual(await house({ ...stairs, options: ["Climb-up"] }, walk), false);
+    assert.strictEqual(await house({ ...stairs, z: 2 }, walk), false);
     const src = require("./fixtures/source.cjs").source();
-    assert.match(src, /Agility\.finishFirst\(step, \{[^\n]*walksTo: /);
+    assert.match(src, /if \(finish && await Agility\.stairsDown\(\{ sdk, here, nearby: /);
 });
 
 // Live 2026-12-25 (method check): the Barbarian Outpost's ledge ends upstairs and its walls are on the ground, down a ladder. The lap was lost there,

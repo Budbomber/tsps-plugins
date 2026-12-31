@@ -114,10 +114,8 @@ function next({ registry, courses = [], startOf, pin = null, level = 1, here, pl
  * course; one of another course waits like anything else).
  */
 const SAME_ROOF = 20;
-function finishFirst(step, { courses = [], here, nearby = [], walksTo = () => false }) {
+function finishFirst(step, { courses = [], here, nearby = [] }) {
     if (!((here?.z ?? 0) > 0) || !nearby.length) return null;
-    // A house's own floor beside a roof: down by its stairs (The Feud, seen live).
-    if (nearby.some(l => (l.z ?? here.z) === here.z && (l.options ?? []).some(o => /^climb-down$/i.test(o)) && /^(stair|ladder)/i.test(l.name ?? "") && walksTo(l))) return null;
     // What a quest wants on this very roof (the weather vane at Seers', seen live) is done there.
     if (/^qh-/.test(step?.do ?? "") && step.at && (step.at.z ?? 0) === here.z && Math.max(Math.abs(step.at.x - here.x), Math.abs(step.at.y - here.y)) <= SAME_ROOF) return null;
     for (const course of courses) {
@@ -129,6 +127,16 @@ function finishFirst(step, { courses = [], here, nearby = [], walksTo = () => fa
             why: "finishes the " + course.name + " from obstacle " + (on.at + 1) + " before it " + (step?.do ?? "goes on") + ": the course is the only way down" };
     }
     return null;
+}
+
+/** Whether this floor has stairs down it can walk to: a house's own floor beside a roof (The Feud, seen live), which is left by them. */
+async function stairsDown({ sdk, here, nearby = [] }) {
+    for (const l of nearby) {
+        if ((l.z ?? here.z) !== here.z || !(l.options ?? []).some(o => /^climb-down$/i.test(o)) || !/^(stair|ladder)/i.test(l.name ?? "")) continue;
+        const way = await sdk.client.actions.planRoute(l.x, l.y, l.z ?? here.z, { teleports: false, reach: 2 });
+        if (way?.result === "planned" && way.legs.every(leg => leg.kind === "walk")) return true;
+    }
+    return false;
 }
 
 function rememberCourse(places, key, now, walk, laps, lost, misses) {
@@ -198,4 +206,4 @@ function lapClock(ms, now, sessionEnd) {
     return () => { end ??= Math.min(now() + ms, sessionEnd()); return now() >= end; };
 }
 
-module.exports = { lapClock, runLaps, rememberCourse, methodsOf, groups, obstacleIn, obstacleDone, resumeOn, finishFirst, skipAhead, next };
+module.exports = { lapClock, runLaps, rememberCourse, methodsOf, groups, obstacleIn, obstacleDone, resumeOn, finishFirst, stairsDown, skipAhead, next };

@@ -668,7 +668,8 @@ async function live(ctx, observation, persona, life, account, session = {}) {
         if (prep && !["prepare", "fight"].includes(prep.do)) step = { ...prep, ...errand, why: (prep.why ? prep.why + ", " : "") + "before fighting " + (step.target ?? "") };
     }
     step = Gathering.leaveFirst(world, step, sdk.client.read.getNearbyLocs?.({ radius: 32 }) ?? []) ?? step;
-    const finish = (here?.z ?? 0) > 0 ? Agility.finishFirst(step, { courses: world.courses(), here, nearby: sdk.client.read.getNearbyLocs?.({ radius: 20 }) ?? [], walksTo: l => { const way = sdk.client.queries.planTravel?.(l.x, l.y, l.z ?? here.z, { teleports: false, reach: 2 }); return way?.result === "planned" && way.legs.every(leg => leg.kind === "walk"); } }) : null;
+    let finish = (here?.z ?? 0) > 0 ? Agility.finishFirst(step, { courses: world.courses(), here, nearby: sdk.client.read.getNearbyLocs?.({ radius: 20 }) ?? [] }) : null;
+    if (finish && await Agility.stairsDown({ sdk, here, nearby: sdk.client.read.getNearbyLocs?.({ radius: 20 }) ?? [] })) finish = null;
     if (finish) {
         // Stuck on the course (no obstacle it can reach: saved on a tightrope when the server stopped mid-crossing, seen live:
         // Ghosty, Fresh 4, a bot, Stress 4, LpFight 8299, four misses every cycle): after two tries it casts Home Teleport, as a

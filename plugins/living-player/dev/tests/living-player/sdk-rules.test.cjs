@@ -39,14 +39,14 @@ const GROUP = /^(?:client\.(?:read|queries|write|actions)|data\.(?:cache|db|serv
 /** Every use of the SDK in a source that is not a documented call at its full path. */
 function wrongPaths(text) {
   const wrong = [];
-  for (const [, chain] of text.matchAll(/(?<![\w$.])sdk((?:\s*\??\.\s*[a-zA-Z_$][\w$]*|\s*\??\.?\s*\[)+)/g)) {
+  for (const [, chain] of text.matchAll(/(?<![\w$])sdk((?:\s*\??\.\s*[a-zA-Z_$][\w$]*|\s*\??\.?\s*\[)+)/g)) {
     const parts = chain.split(/\s*\??\.\s*/).filter(Boolean).map((p) => p.trim()), at = parts.slice(0, 2).join(".");
     // The whole group handed over (`sdk.client`, `...sdk.client.actions`), or the static data.
     if (parts.length <= 2 && (parts[0] === "client" || parts[0] === "data") && (parts.length === 1 || GROUP.test(at))) continue;
     if (!GROUP.test(at) || !PATHS.has(parts.slice(0, 3).join("."))) wrong.push("sdk." + parts.slice(0, 3).join("."));
   }
   // The groups under their own names: `actions.walkTo`, and `const { read, write } = sdk.client`.
-  const own = /\{([^}]*)\} = sdk\.client\b/.exec(text)?.[1].split(",").map((n) => n.trim()) ?? [];
+  const own = /\{([^}]*)\} = (?:\w+\.)?sdk\.client\b/.exec(text)?.[1].split(",").map((n) => n.trim()) ?? [];
   for (const group of new Set(["actions", ...own])) for (const [, name] of text.matchAll(new RegExp("(?<![\\w$.])" + group + "\\s*\\??\\.\\s*([a-zA-Z]+)\\s*(?:\\?\\.)?\\(", "g")))
     if (!PATHS.has("client." + group + "." + name)) wrong.push(group + "." + name);
   return wrong;
@@ -58,9 +58,13 @@ test("every SDK call is one of API.md's, at its full path", () => {
 });
 
 test("the path check sees a call in the wrong group, one without its group and one the SDK does not have", () => {
-  assert.deepEqual(wrongPaths("sdk.client.read.getInventory(); sdk.data.db.item(1); const a = { ...sdk.client.actions }; actions.walkTo(1, 2);"), []);
-  for (const bad of ["sdk.client.queries.getInventory()", "sdk.getInventory()", "sdk.read.getInventory()", "sdk.client.read.getInventry?.()", "sdk?.[name]", "sdk.data.item(1)", "actions.getInventory()", "const { read } = sdk.client; read.walkTo()"])
+  assert.deepEqual(wrongPaths("sdk.client.read.getInventory(); ctx.sdk.data.db.item(1); const a = { ...sdk.client.actions }; actions.walkTo(1, 2);"), []);
+  for (const bad of ["sdk.client.queries.getInventory()", "sdk.getInventory()", "sdk.read.getInventory()", "sdk.client.read.getInventry?.()", "sdk?.[name]", "sdk.data.item(1)", "ctx.sdk.client.queries.getInventory()", "actions.getInventory()", "const { read } = sdk.client; read.walkTo()"])
     assert.equal(wrongPaths(bad).length, 1, bad);
+});
+
+test("a way that may not exist is asked for with planRoute, which waits its turn: planTravel searches it all at once and holds up the game", () => {
+  assert.deepEqual(code().filter(({ text }) => /\.planTravel\b/.test(text)).map(({ file }) => file), []);
 });
 
 test("no two parts require each other: one of them would get undefined for what the other gives", () => {

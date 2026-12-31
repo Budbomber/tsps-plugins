@@ -513,7 +513,7 @@ async function saidQuick(sdk) {
         await sdk.client.actions.waitForTicks(1);
     }
 }
-const ROB_ROUNDS = 4, BLOWS_MOST = 6, SEEN_FROM = 15, HIDE_WITHIN = 14, SPOTS_MOST = 3, LED_MOST = 20;
+const ROB_ROUNDS = 4, BLOWS_MOST = 6, SEEN_FROM = 15, HIDE_WITHIN = 14, SPOTS_MOST = 3, LEADS_MOST = 100, LED_MOST = 20;
 /**
  * A pocket picked by a trick (`step.rob`; The Feud). "distract": the talk with `npc`, then the one nearest to it that offers Pickpocket.
  * "knock-out": `npc` is lured to a tile nobody else can see (the client's own sight lines), struck there until it sleeps, and robbed.
@@ -531,19 +531,22 @@ async function rob({ sdk, actions, npc, step, talkOn }) {
     const sees = (from, z = me().z ?? 0) => all().some(n => n.index !== npc.index && (n.options ?? []).some(o => /^(?:pickpocket|attack|talk-to)$/i.test(o)) && gap(n, from) <= SEEN_FROM
         && sdk.client.queries.projectileClear?.(sdk.client.read.self(), { x: from.x, y: from.y, z }, { x: n.x, y: n.y, z }) !== false);
     // Whoever follows walks and opens no door, and only for some 25 ticks.
-    const leads = t => { const way = sdk.client.queries.planTravel(t.x, t.y, t.z, { avoid: ["charter_ships"], teleports: false, reach: 0 }); return !way || (way.result === "planned" && (way.legs ?? []).every(l => l.kind === "walk") && (way.cost ?? 0) <= LED_MOST); };
+    const leads = async t => { const way = await sdk.client.actions.planRoute(t.x, t.y, t.z, { avoid: ["charter_ships"], teleports: false, reach: 0 }); return !way || (way.result === "planned" && (way.legs ?? []).every(l => l.kind === "walk") && (way.cost ?? 0) <= LED_MOST); };
     const tried = new Set(); let why = "no place out of sight";
     for (let round = 0; round < ROB_ROUNDS && it(); round++) {
         if (sees(me()) || gap(me(), it()) > 2) {
             const from = me(), spots = [];
             for (let dx = -HIDE_WITHIN; dx <= HIDE_WITHIN; dx++) for (let dy = -HIDE_WITHIN; dy <= HIDE_WITHIN; dy++) spots.push({ x: from.x + dx, y: from.y + dy, z: from.z ?? 0 });
             const hidden = [];
+            let ways = 0;
             for (const t of spots.sort((a, b) => gap(a, from) - gap(b, from))) {
-                if (hidden.length >= SPOTS_MOST) break;
+                if (hidden.length >= SPOTS_MOST || ways >= LEADS_MOST) break;
                 if (tried.has(t.x + "," + t.y) || sdk.client.queries.tileBlocked?.(sdk.client.read.self(), t) === true || sees(t, t.z)) continue;
-                if (!leads(t)) { tried.add(t.x + "," + t.y); continue; }
+                ways += 1;
+                if (!await leads(t)) { tried.add(t.x + "," + t.y); continue; }
                 hidden.push(t);
             }
+            if (!it()) return { success: false, message: "it went away" };
             if (!hidden.length) return { success: false, message: why };
             if (can(it(), "Lure")) { await actions.interactNpc(it(), "Lure", { timeoutTicks: 30 }); await saidQuick(sdk); }
             for (const t of hidden) {

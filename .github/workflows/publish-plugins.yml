@@ -92,8 +92,9 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.repository == 'RSPSApp/tsps-plugins' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: package
+    # Living Player's check holds back Living Player only: the others are published whatever it says.
+    if: ${{ !cancelled() && needs.package.result == 'success' && github.repository == 'RSPSApp/tsps-plugins' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    needs: [package, living-player]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -109,6 +110,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          LIVING_PLAYER_CHECK: ${{ needs.living-player.result }}
         run: |
           for zip in packages/*.zip; do
             filename=${zip##*/}
@@ -116,6 +118,11 @@ jobs:
             version=${stem##*-}
             id=${stem%-*}
             tag="$id-v$version"
+
+            if [[ $id == living-player && $LIVING_PLAYER_CHECK != success ]]; then
+              echo "::warning::$tag is not published: its check ended as $LIVING_PLAYER_CHECK."
+              continue
+            fi
 
             if release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets 2>/dev/null); then
               if jq -e --arg name "$filename" '.isDraft == false and any(.assets[]; .name == $name)' <<< "$release" >/dev/null; then

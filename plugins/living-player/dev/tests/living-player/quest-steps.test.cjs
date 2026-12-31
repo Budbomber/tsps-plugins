@@ -9147,7 +9147,8 @@ test("a villager is led to a place out of sight it can walk to, not one behind a
     let tick = 0, follows = false;
     const sdk = fakeSdk({ getNearbyNpcs: () => [it, other], self: () => ({}), location: () => ({ ...me }), tick: () => tick, tileBlocked: () => false,
         projectileClear: (h, from, to) => !(Math.min(from.x, to.x) <= 7 && Math.max(from.x, to.x) >= 11),
-        planTravel: (x, y, z, { reach = 1 } = {}) => ({ result: "planned", legs: reach === 0 && x <= 7 && y > 4 ? [{ kind: "walk", tiles: [] }, { kind: "transport", transport: { menu: "Open Door" } }] : [{ kind: "walk", tiles: [] }], cost: Math.abs(x - me.x) + Math.abs(y - me.y) }),
+        planTravel: () => assert.fail("a search that holds up the game"),
+        planRoute: async (x, y, z, { reach = 1 } = {}) => ({ result: "planned", legs: reach === 0 && x <= 7 && y > 4 ? [{ kind: "walk", tiles: [] }, { kind: "transport", transport: { menu: "Open Door" } }] : [{ kind: "walk", tiles: [] }], cost: Math.abs(x - me.x) + Math.abs(y - me.y) }),
         waitForTicks: async n => { tick += n; if (follows) { it.x = me.x + 1; it.y = me.y; } } });
     const actions = fakeSdk({
         walkTo: async (x, y) => { went.push([x, y]); if (x <= 7 && y > 4) return { success: false }; me.x = x; me.y = y; return { success: true }; },
@@ -9156,6 +9157,17 @@ test("a villager is led to a place out of sight it can walk to, not one behind a
     const done = await Q.rob({ sdk, actions, npc: it, step: feudStep(KNOCK_OUT), talkOn: async () => {} });
     assert.equal(done.success, true, done.message);
     assert.ok(went.every(([, y]) => y <= 4), JSON.stringify(went));
+});
+
+test("places a villager cannot be led to are not searched for without end, and one who leaves meanwhile is let go", async () => {
+    const options = ["Lure", "Knock-Out", "Pickpocket"], it = { index: 2, name: "Villager", options, x: 11, y: 10, z: 0 }, other = { ...it, index: 3, x: 14, y: 10 };
+    let asked = 0, near = [it, other];
+    const rob = (leaves, answer) => { asked = 0; near = [it, other]; const sdk = fakeSdk({ getNearbyNpcs: () => near, self: () => ({}), location: () => ({ x: 10, y: 10, z: 0 }), tick: () => 0, tileBlocked: () => false,
+        projectileClear: (h, from) => from.x >= 9, waitForTicks: async () => {}, planRoute: async () => { asked += 1; if (leaves) near = []; return answer; } });
+        return Q.rob({ sdk, actions: fakeSdk({ walkTo: async () => ({ success: false }), interactNpc: async () => ({ success: true }) }), npc: it, step: feudStep(KNOCK_OUT), talkOn: async () => {} }); };
+    assert.equal((await rob(false, { result: "no-route", reason: "search-limit" })).success, false);
+    assert.ok(asked > 0 && asked <= 100, asked + " searches");
+    assert.deepEqual(await rob(true, { result: "planned", legs: [{ kind: "walk", tiles: [] }], cost: 3 }), { success: false, message: "it went away" });
 });
 
 // Q03c in Regicide, 24 December: through the pass with the bomb and no cooked rabbit, then all the way back to a bank for one.
