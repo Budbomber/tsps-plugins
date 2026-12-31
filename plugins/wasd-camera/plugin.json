@@ -1,0 +1,26 @@
+{
+  "id": "wasd-camera",
+  "name": "WASD Camera",
+  "version": "1.0.0",
+  "author": "TSPS",
+  "description": "Turn with WASD and press Enter to chat. Enable before login, then select WASD Camera in All Settings on supported worlds.",
+  "client": {
+    "order": 56,
+    "mode": "standalone",
+    "directory": "wasdcamera",
+    "configKey": "wasdcameraplugin",
+    "entry": "WasdCameraPlugin",
+    "keywords": [
+      "wasd",
+      "camera",
+      "keys",
+      "chat"
+    ],
+    "tags": [
+      "Camera",
+      "Controls"
+    ],
+    "hasConfig": false,
+    "icon": false
+  }
+}

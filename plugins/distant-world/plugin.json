@@ -1,0 +1,26 @@
+{
+  "id": "distant-world",
+  "name": "Distant World",
+  "version": "1.0.0",
+  "author": "TSPS",
+  "description": "Set terrain distance and fog, and see animated previews of distant NPCs",
+  "client": {
+    "order": 51,
+    "mode": "standalone",
+    "directory": "distantworld",
+    "configKey": "distantworldplugin",
+    "entry": "DistantWorldPlugin",
+    "keywords": [
+      "draw distance",
+      "scenery",
+      "fog",
+      "npc",
+      "lod"
+    ],
+    "tags": [
+      "Graphics"
+    ],
+    "hasConfig": true,
+    "icon": false
+  }
+}

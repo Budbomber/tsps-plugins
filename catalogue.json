@@ -54,8 +54,8 @@
             "id": "monster-examine",
             "name": "Monster Examine",
             "author": "♱ Ghost ♱",
-            "category": "Ghostscape Plugin",
-            "version": "1.0.1",
+            "category": "NPCs",
+            "version": "1.0.2",
             "description": "Right-click a monster and choose Examine to see its combat stats, your estimated hit chance and searchable drop tables.",
             "screenshot": "monster-examine.webp"
         },
@@ -63,8 +63,8 @@
             "id": "bestiary",
             "name": "Bestiary",
             "author": "♱ Ghost ♱",
-            "category": "Ghostscape Plugin",
-            "version": "1.0.1",
+            "category": "NPCs",
+            "version": "1.0.2",
             "description": "Type ::bestiary to browse monsters in 3D, search by name or NPC ID, and find known spawn locations on the world map.",
             "screenshot": "bestiary.webp"
         },
@@ -72,8 +72,8 @@
             "id": "ghost-mounts",
             "name": "Ghost Mounts",
             "author": "GhostScape",
-            "category": "@ Ghost Plugins @",
-            "version": "2.0.2",
+            "category": "Pets and mounts",
+            "version": "2.0.6",
             "description": "Ride and fly with whistle-summoned companions, travel between destinations, and edit mounts and flight zones in Mount Studio. Requires matching TSPS server APIs and the companion client patch."
         },
         {
@@ -89,16 +89,16 @@
             "id": "randomizer",
             "name": "Randomizer Ironman",
             "author": "GhostScape",
-            "category": "@ Ghost Plugins @",
-            "version": "1.0.0",
+            "category": "Game modes",
+            "version": "1.0.2",
             "description": "Account-bound recipe, gathering, and loot swaps with shareable seeds and optional Chaos rules. Requires TSPS account mode and reward hooks."
         },
         {
             "id": "character-classes",
             "name": "Character Classes",
             "author": "GhostScape",
-            "category": "@ Ghost Plugins @",
-            "version": "1.0.0",
+            "category": "Game modes",
+            "version": "1.0.1",
             "description": "Offer new accounts a permanent combat or skilling specialization, or the standard Adventurer experience. Requires the TSPS account and gameplay hooks."
         },
         {
