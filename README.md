@@ -60,6 +60,11 @@ for server plugins. Put credits in `author`. The ZIP manifest inherits the root 
 For the default `Community` category, the packager can omit that field.
 Client-only plugins can omit it and keep using client tags.
 
+The packager checks static category declarations on the exported server plugin.
+If the CommonJS export has a non-nullish `default`, the check uses that object,
+as the server loader does. Use literal metadata or top-level constant aliases
+so the packager can check the category and export offline settings.
+
 ```json
 {
   "id": "frost-king",
