@@ -48,6 +48,15 @@ function out(player) {
   return known ? { npc, ...known } : null;
 }
 
+// The base pet service reports registered pets. A pet still waiting for its index also needs its place.
+function hasFollower(player) {
+  const request = { player };
+  api.emitCustomEvent(CURRENT, request);
+  const npc = request.pet ?? player.getAttribute(CURRENT);
+  if (!npc || npc.getOwner() !== player) return false;
+  return npc.isRegistered() ? core.World.getNpcs().get(npc.getIndex()) === npc : core.World.getAddNPCQueue().includes(npc);
+}
+
 const any = (list) => list[core.Misc.getRandom(list.length - 1)];
 
 function grow(player, npc, pet, stage) {
@@ -134,10 +143,10 @@ function start(pluginApi, summoningLevel) {
   levelOf = summoningLevel;
   api.persistAttribute(ATTRIBUTE, null);
   api.onCustomEvent("pets:can-drop", (request) => {
+    if (request.message) return;
     const known = byItem.get(request.itemId);
-    if (!known) return;
     if (Familiars.of(request.player)) request.message = "You already have a follower.";
-    else if (levelOf(request.player) < known.pet.level) request.message = `You need a Summoning level of ${known.pet.level} to raise this pet.`;
+    else if (known && levelOf(request.player) < known.pet.level) request.message = `You need a Summoning level of ${known.pet.level} to raise this pet.`;
   });
   api.onCustomEvent("pets:interact", (request) => {
     if (!byNpc.has(request.npc.getId())) return;
@@ -169,4 +178,4 @@ function start(pluginApi, summoningLevel) {
   });
 }
 
-module.exports = { start, rows, out, stateOf, keep, step, feed, byItem, byNpc, PETS, DROPS, hunted };
+module.exports = { start, rows, out, hasFollower, stateOf, keep, step, feed, byItem, byNpc, PETS, DROPS, hunted };

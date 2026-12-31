@@ -2,7 +2,7 @@
   "id": "summoning",
   "name": "Summoning",
   "author": "JP-oss23",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Adds the summoning skill and familiars.",
   "category": "Skills",
   "server": {

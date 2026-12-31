@@ -68,8 +68,8 @@ Half of your Summoning level counts for your combat level as Prayer does, so the
 - **Models, animations, graphics and images:** from the game's cache of 2009 (revision 530), and the two houses from that of June 2010, both through [OpenRS2](https://archive.openrs2.org). They belong to Jagex, as the game's own cache does. This plugin's licence doesn't cover them, and there is no separate permission to redistribute them.
 - **Wolf Whistle:** the steps and the lines of the quest were read from [2009scape](https://gitlab.com/2009scape), which has the text of the game of 2009. 2009scape is AGPL. None of its code is in here, but the lines are the same.
 - **Numbers** (levels, experience, times and chances): also read from 2009scape, as facts about the game.
-- **The lines of familiars, pets, Pikkupstix, Bogrog and the pet shop owners, and the texts for enchanting and the incubator:** from [void](https://github.com/GregHib/void), BSD 3-Clause. Its notice is in [LICENSE](LICENSE).
-- **The code** is this plugin's own, under the licence in [LICENSE](LICENSE).
+- **The lines of familiars, pets, Pikkupstix, Bogrog and the pet shop owners, and the texts for enchanting and the incubator:** from [void](https://github.com/GregHib/void), BSD 3-Clause. Its notice is in [LICENSE](server/LICENSE).
+- **The code** is this plugin's own, under the licence in [LICENSE](server/LICENSE).
 
 ## Familiars of another plugin
 

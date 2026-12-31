@@ -95,7 +95,7 @@ module.exports = {
       event.handled = true;
       if (!Quest.knows(player)) return player.sendMessage(Quest.LOCKED);
       const out = row.company ? null : Familiars.of(player);
-      if (!row.company && Pets.out(player)) return player.sendMessage("You already have a follower.");
+      if (!row.company && Pets.hasFollower(player)) return player.sendMessage("You already have a follower.");
       if (out && out.row !== row) return player.sendMessage("You already have a follower.");
       if (levelOf(player) < row.level) return player.sendMessage(`You need a Summoning level of ${row.level} to summon this familiar.`);
       if (manager.getCurrentLevel(skill) < row.points) return player.sendMessage(`You need at least ${row.points} Summoning points to summon this familiar.`);
@@ -104,12 +104,25 @@ module.exports = {
         const call = { player, row, item: event.itemId, handled: false };
         api.emitCustomEvent("summoning:company-summon", call);
         if (!call.handled) return;
+        player.getInventory().deleteNumber(event.itemId, 1);
+        manager.setCurrentLevel(skill, manager.getCurrentLevel(skill) - row.points, true);
+      } else {
+        if (!out && !Familiars.fits(player, row)) return player.sendMessage("Your familiar is too big to fit in this area. Try again somewhere with more room.");
+        const { item, itemId, slot } = event, inventory = player.getInventory();
+        // NPC registration calls other plugins. Only spend the pouch that started this action.
+        const pay = () => {
+          if (!player.isRegistered() || player.getHitpoints() <= 0 || player.isLeavingWorld?.()) return false;
+          if (!item || inventory.getItems()[slot] !== item || item.getId() !== itemId || item.getAmount() < 1) return false;
+          if (Familiars.of(player) !== out || Pets.hasFollower(player) || manager.getCurrentLevel(skill) < row.points) return false;
+          const before = inventory.getAmount(itemId);
+          inventory.deleteAtSlot(slot, 1);
+          if (inventory.getAmount(itemId) !== before - 1) return false;
+          manager.setCurrentLevel(skill, manager.getCurrentLevel(skill) - row.points, true);
+          return true;
+        };
+        const summoned = out ? Familiars.renew(player, pay) : Familiars.summon(player, row, undefined, pay);
+        if (!summoned) return player.sendMessage("You cannot summon a familiar right now. Please try again.");
       }
-      if (!row.company && !out && !Familiars.fits(player, row)) return player.sendMessage("Your familiar is too big to fit in this area. Try again somewhere with more room.");
-      player.getInventory().deleteNumber(event.itemId, 1);
-      manager.setCurrentLevel(skill, manager.getCurrentLevel(skill) - row.points, true);
-      if (out) Familiars.renew(player);
-      else if (!row.company) Familiars.summon(player, row);
       gain(player, row.summonXp);
       Quest.summoned(player);
     });
