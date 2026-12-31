@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -109,6 +110,16 @@ def package_plugin(plugin_id, expected_version=None):
         files[name] = path.read_bytes()
         total += size
     output.parent.mkdir(exist_ok=True)
+    # The server validates its install copy and derives the same byte ranges in path order.
+    data = [files[key] for key in sorted(files) if key.startswith("cache/") and key.endswith((".dat", ".png"))]
+    if data:
+        digest = hashlib.sha256()
+        for chunk in data:
+            digest.update(chunk)
+        target = output.parent / "cache" / (digest.hexdigest() + ".bin")
+        target.parent.mkdir(exist_ok=True)
+        with target.open("wb") as pack:
+            pack.writelines(data)
     with ZipFile(output, "w") as archive:
         for name, data in files.items():
             archive.writestr(ZipInfo(name), data, ZIP_DEFLATED)

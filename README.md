@@ -97,19 +97,32 @@ Each server component lives in `plugins/<id>/server/`. Its format-1 ZIP contains
 
 ### Optional cache assets
 
-Plugins without cache assets need no extra files or settings. To ship assets, add a
-`cache` property inside the `server` section of `plugin.json` and place the named files under `plugins/<id>/server/cache/`.
-For example, a plugin with ID `frost-king` could include the following property.
+Cache folders are optional. Put gameplay definitions in `server/cache/` and visuals
+in `client/cache/`. Each path is relative to its own cache folder. A client that
+only supplies cache files needs no TypeScript, entry point or manual installation.
 
 ```json
 {
-  "cache": {
-    "items": { "sword": "items/sword.json", "key": "items/key.json" },
-    "models": { "sword": "models/sword.dat" },
-    "animations": { "attack": "animations/attack" }
+  "server": {
+    "name": "FrostKing",
+    "cache": { "items": { "sword": "items/sword.json" } }
+  },
+  "client": {
+    "cache": {
+      "models": { "sword": "models/sword.dat" },
+      "animations": { "attack": "animations/attack" }
+    }
   }
 }
 ```
+
+The build keeps a validation copy in the install ZIP and creates one SHA-256
+addressed pack in `dist/cache/`. Publishing adds it to the `cache-v1` mirror
+before releasing the ZIP. Keep old packs for worlds running earlier versions.
+The game fetches verified bytes from the Hub and gets runtime IDs and rewritten
+sequence and graphic definitions from the world. Use `yarn plugin:dev <id>`
+and `?plugin-preview` for unpublished assets on localhost. A private ZIP alone
+cannot supply visuals to production clients.
 
 Use JSON for items, NPCs and objects, DAT for models and PNG for sprites.
 Animation folders contain `seq.dat` and their frame data. Graphic folders contain

@@ -26,6 +26,17 @@ test("only standalone clients appear in browse, all companions remain downloadab
     assert.equal(data.clients.plugins[1].mode, "required");
 });
 
+test("asset-only clients need no class, install or browse listing", () => {
+    const cache = { models: { wand: "wand.dat" } };
+    const p = { ...base, id: "magic", server: { ...server, cache: { items: { wand: "wand.json" } } }, client: { cache } };
+    const data = catalogues([p]);
+    assert.deepEqual(ids(data.clients), []);
+    assert.equal(data.website.plugins[0].assets, true);
+    assert.equal(data.manifests.get("magic").requiredClientPlugins, undefined);
+    assert.deepEqual(data.manifests.get("magic").cache, { ...cache, ...p.server.cache });
+    assert.throws(() => catalogues([{ ...p, server: { ...server, cache } }]));
+});
+
 test("reject conflicting IDs, aliases, versions and unsafe directories", () => {
     const p = { ...base, id: "demo", server, client: { directory: "demo" } };
     for (const rows of [[p, p], [p, { ...p, id: "other" }], ...[

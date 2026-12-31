@@ -54,7 +54,9 @@ jobs:
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           name: plugin-zips
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/cache/*.bin
           if-no-files-found: error
 
   publish:
@@ -71,6 +73,29 @@ jobs:
         with:
           name: plugin-zips
           path: packages
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          fetch-depth: 0
+      - name: Publish immutable client data before releasing server ZIPs
+        working-directory: source
+        run: |
+          set -eu
+          test -d ../packages/cache || exit 0
+          if git rev-parse --verify --quiet origin/cache-v1; then
+            git worktree add --detach mirror origin/cache-v1
+          else
+            git worktree add --orphan -b cache-v1 mirror
+          fi
+          cd mirror
+          for file in ../../packages/cache/*.bin; do
+            test "$(basename "$file")" = "$(sha256sum "$file" | cut -d' ' -f1).bin"
+            cp "$file" .
+          done
+          git add -f -- *.bin
+          git diff --cached --quiet && exit 0
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Publish client data for $GITHUB_SHA"
+          git push origin HEAD:refs/heads/cache-v1
       - name: Publish missing versions
         shell: bash
         env:

@@ -9,6 +9,8 @@ const write = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) 
 const catalogue = plugins => ({ format: 1, plugins });
 const orderBy = side => (a, b) => (a[side].order ?? Infinity) - (b[side].order ?? Infinity);
 
+const hasCode = p => p.client && (!p.client.cache || p.client.entry);
+
 export function catalogues(plugins) {
     const directories = new Set();
     const ids = new Set();
@@ -26,8 +28,14 @@ export function catalogues(plugins) {
             assert(part.order === undefined || Number.isSafeInteger(part.order), id + " invalid order");
         }
         for (const field of [name, author, description]) assert(typeof field === "string" && field.trim(), id);
-        const mode = client && (client.mode ?? (server ? "required" : "standalone"));
-        if (client) {
+        if (client?.cache) {
+            assert(typeof client.cache === "object" && !Array.isArray(client.cache) && Object.keys(client.cache).length, id + " invalid client cache");
+            assert(server && Object.keys(client.cache).every(k => ["models", "sprites", "animations", "graphics"].includes(k)), id + " invalid client cache");
+            assert(client.entry || Object.keys(client).length === 1, id + " asset-only clients only declare cache");
+        }
+        if (server?.cache) assert(Object.keys(server.cache).every(k => ["items", "objects", "npcs"].includes(k)), id + " put visual assets in client/cache");
+        const mode = hasCode(p) && (client.mode ?? (server ? "required" : "standalone"));
+        if (hasCode(p)) {
             assert(["required", "standalone", "optional"].includes(mode), id + " invalid client mode");
             const directory = client.directory ?? id;
             assert.match(directory, idPattern);
@@ -45,16 +53,17 @@ export function catalogues(plugins) {
             const { order, name: runtimeName, description: text, ...extra } = server;
             for (const key of ["id", "format", "version", "client", "server"]) assert(!Object.hasOwn(extra, key), id + " invalid server field " + key);
             const manifest = { format: 1, id, name: runtimeName, version, description: text ?? description, ...extra };
+            if (client?.cache) manifest.cache = { ...server.cache, ...client.cache };
             const required = manifest.requiredClientPlugins ?? [];
             assert(Array.isArray(required) && required.every(key => typeof key === "string" && idPattern.test(key)), id);
             if (mode === "required") manifest.requiredClientPlugins = [...new Set([...required, id])];
             manifests.set(id, manifest);
         }
-        website.push({ id, name, author, version, description, ...(category && { category }), ...(screenshot && { screenshot }), server: !!server,
+        website.push({ id, name, author, version, description, ...(category && { category }), ...(screenshot && { screenshot }), server: !!server, ...(client?.cache && { assets: true }),
             ...(mode && { client: { mode, version: client.version ?? version } }) });
     }
-    for (const { id, name, author, version, description, client, server } of plugins.filter(p => p.client).sort(orderBy("client"))) {
-        const { order, mode = server ? "required" : "standalone", ...metadata } = client;
+    for (const { id, name, author, version, description, client, server } of plugins.filter(hasCode).sort(orderBy("client"))) {
+        const { order, cache, mode = server ? "required" : "standalone", ...metadata } = client;
         assert(!Object.hasOwn(metadata, "id"), id);
         clients.push({ id, name, author, version, description, directory: id, ...metadata, ...(mode === "standalone" ? {} : { mode }) });
     }
@@ -77,6 +86,18 @@ export function readPlugins() {
             assert(lstatSync(join(dir, p.screenshot)).isFile(), id + " invalid screenshot");
         }
         for (const key of ["client", "server"]) assert.equal(existsSync(join(dir, key)), !!p[key], id + " mismatched " + key);
+        if (p.client?.cache) {
+            assert(lstatSync(join(dir, "client")).isDirectory(), id + " invalid client directory");
+            if (!hasCode(p)) assert.deepEqual(readdirSync(join(dir, "client")), ["cache"], id + " unexpected asset-only client files");
+        }
+        for (const side of ["server", "client"]) {
+            for (const group of Object.values(p[side]?.cache ?? {})) {
+                for (const file of Object.values(group)) {
+                    assert(typeof file === "string" && file.split("/").every(part => /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(part)), id + " invalid cache path");
+                    assert(existsSync(join(dir, side, "cache", file)), id + " missing " + side + "/cache/" + file);
+                }
+            }
+        }
         return p;
     });
     return catalogues(plugins);
@@ -105,8 +126,15 @@ export function prepare(side = "both") {
             const dest = join(root, "plugins", directory ?? id);
             cpSync(join("plugins", id, key), dest, { recursive: true, filter(file) {
                 assert(!lstatSync(file).isSymbolicLink(), "Symlink in package " + file);
-                return true;
+                return key !== "client" || file !== join("plugins", id, key, "cache");
             } });
+            if (key === "server" && existsSync(join("plugins", id, "client/cache"))) {
+                const source = join("plugins", id, "client/cache");
+                cpSync(source, join(dest, "cache"), { recursive: true, force: false, errorOnExist: true, filter(file) {
+                    assert(!lstatSync(file).isSymbolicLink(), "Symlink in package " + file);
+                    return true;
+                } });
+            }
             if (key === "server") {
                 assert(!existsSync(join(dest, "plugin.json")), id + " has a second manifest");
                 write(join(dest, "plugin.json"), data.manifests.get(id));

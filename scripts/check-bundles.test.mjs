@@ -303,7 +303,12 @@ test("the release ZIP includes only declared cache files and preserves binary da
   const python = process.platform === "win32" ? "python" : "python3";
   const run = () => spawnSync(python, [join(root, "scripts/package-plugin.py"), "demo"], { encoding: "utf8" });
   assert.match(run().stderr, /Undeclared cache/);
-  manifest.server.cache = { models: { key: "models/key.dat" }, animations: { walk: "animations/walk" } };
+  mkdirSync(join(directory, "../client"));
+  const clientCache = join(directory, "../client/cache");
+  cpSync(join(directory, "cache"), clientCache, { recursive: true });
+  rmSync(join(directory, "cache"), { recursive: true });
+  manifest.client = {};
+  manifest.client.cache = { models: { key: "models/key.dat" }, animations: { walk: "animations/walk" } };
   writeFileSync(file, JSON.stringify(manifest));
   const built = run();
   assert.equal(built.status, 0, built.stderr);
@@ -313,13 +318,15 @@ test("the release ZIP includes only declared cache files and preserves binary da
     "sys.stdout.buffer.write(z.read('cache/models/key.dat'))",
   ].join("\n"), join(root, "dist/demo-1.0.0.zip")]);
   assert.deepEqual(bytes, model);
-  const extra = join(directory, "cache/animations/walk/hidden.plugin.js");
+  const pack = Buffer.concat([Buffer.from("frame"), Buffer.from("seq"), model]);
+  assert.deepEqual(readFileSync(join(root, "dist/cache", hash(pack) + ".bin")), pack);
+  const extra = join(clientCache, "animations/walk/hidden.plugin.js");
   writeFileSync(extra, "x");
   assert.match(run().stderr, /Undeclared cache/);
   rmSync(extra);
-  const key = join(directory, "cache/models/key.dat");
+  const key = join(clientCache, "models/key.dat");
   rmSync(key);
-  assert.match(run().stderr, /Missing or invalid cache/);
+  assert.match(run().stderr, /missing client\/cache/);
   symlinkSync(file, key);
   assert.match(run().stderr, /Symlink in package/);
   rmSync(key);
