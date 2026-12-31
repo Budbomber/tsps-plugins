@@ -44,6 +44,15 @@ rebuilds on save. Refresh a running development client with `?plugin-preview`.
 Reinstall the ZIP in your local server panel and restart to try server changes.
 The watcher never installs server code into a running world.
 
+Run `yarn start` from TSPS and `yarn plugin:dev <id>` from this checkout in a
+second terminal. Open the local development URL with `?plugin-preview` before
+login. This uses the local catalogue for required companions and local packs
+for visuals without publishing or signing. The watcher tracks the selected
+folder. Build each separate server dependency and install its ZIP as well.
+A definitions-only plugin needs no client checkout. If a new client import is
+rejected, check the TSPS release API and the Hub's `client-hub/scripts/client-api.json`
+together. Only expose hooks already supported by the target client.
+
 ## Manifest
 
 ```json

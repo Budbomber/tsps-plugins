@@ -37,6 +37,7 @@ export function catalogues(plugins) {
             assert(p.cache && typeof p.cache === "object" && !Array.isArray(p.cache), id + " invalid cache");
             for (const [key, group] of Object.entries(p.cache)) {
                 assert([...visualGroups, "items", "npcs", "objects"].includes(key) && group && typeof group === "object" && !Array.isArray(group), id + " invalid cache group " + key);
+                if (visualGroups.includes(key)) assert(Object.keys(group).length, id + " empty cache group " + key);
             }
         }
         const mode = hasCode(p) && (client.mode ?? (server ? "required" : "standalone"));

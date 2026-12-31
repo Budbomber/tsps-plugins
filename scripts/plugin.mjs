@@ -15,7 +15,7 @@ const script = (name, ...args) => run(process.execPath, [resolve("client-hub/scr
 const node = (...args) => run(process.execPath, args);
 
 function build() {
-    const { clients, manifests } = readPlugins();
+    const { clients, manifests, website } = readPlugins();
     const row = clients.plugins.find(p => p.id === id);
     assert(!id || row || manifests.has(id), "Unknown plugin " + id);
     if (!id || manifests.has(id)) {
@@ -31,7 +31,7 @@ function build() {
             }
         }
     }
-    const previewAssets = action === "dev" && existsSync(join("plugins", id, "cache"));
+    const previewAssets = action === "dev" && website.plugins.find(p => p.id === id)?.assets;
     if (id && !row && !previewAssets) return;
     if (previewAssets && existsSync("dist/cache")) cpSync("dist/cache", join(client, ".plugin-preview/cache"), { recursive: true });
     prepare("client");

@@ -34,6 +34,10 @@ test("asset-only clients need no class, install or browse listing", () => {
     assert.equal(data.website.plugins[0].assets, true);
     assert.equal(data.manifests.get("magic").requiredClientPlugins, undefined);
     assert.deepEqual(data.manifests.get("magic").cache, p.cache);
+    assert.throws(() => catalogues([{ ...p, cache: { ...cache, animations: {} } }]), /empty cache group animations/);
+    const definitions = catalogues([{ ...p, cache: { items: p.cache.items } }]);
+    assert.equal(definitions.website.plugins[0].assets, undefined);
+    assert.deepEqual(definitions.clients.plugins, []);
     assert.throws(() => catalogues([{ ...p, server: { ...server, cache } }]));
     assert.throws(() => catalogues([{ ...p, client: { cache } }]));
 });
@@ -56,6 +60,11 @@ test("new client, server and paired templates stage independently without leakin
     mkdirSync(join(cwd, "plugins"));
     for (const name of ["shared", "tests", "missingicon.png"]) cpSync(join("client-hub", name), join(cwd, "client-hub", name), { recursive: true });
     const run = (file, ...args) => execFileSync(process.execPath, [resolve(file), ...args], { cwd, stdio: "pipe" });
+    for (const id of ["demo-", "demo--client"]) {
+        assert.throws(() => run("scripts/new.mjs", id, "client", "Demo", "Tester"), /single hyphens/);
+        assert.deepEqual(readdirSync(join(cwd, "plugins")), []);
+        assert(!readdirSync(cwd).includes("hub.json"));
+    }
     for (const type of ["client", "server", "both"]) run("scripts/new.mjs", "demo-" + type, type, "Demo", "Tester", "required");
     assert.throws(() => run("scripts/new.mjs", "demo-both", "client", "Duplicate", "Tester"));
     run("scripts/catalogues.mjs", "both");

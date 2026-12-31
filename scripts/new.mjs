@@ -24,7 +24,9 @@ try {
     }
     if (type !== "server") {
         const mode = type === "client" ? "standalone" : process.argv[6] ?? await ask("required, optional or standalone", "required");
-        p.client = { mode, entry: base + "Plugin", configKey: base.toLowerCase() + "plugin", tags: ["Utilities"], icon: false, hasConfig: false };
+        const entry = base + "Plugin";
+        assert.match(entry, /^[A-Z][a-zA-Z0-9]*Plugin$/, "Use single hyphens between words in a client plugin ID");
+        p.client = { mode, entry, configKey: base.toLowerCase() + "plugin", tags: ["Utilities"], icon: false, hasConfig: false };
     }
     catalogues([p]);
     const existing = readPlugins();

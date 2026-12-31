@@ -25,6 +25,15 @@ all ZIPs, compiled modules, icons and assets and loads every new client module.
 It requires matching source revisions and the same build dependencies. New shared
 IDs remain independently installable until a maintainer opts into pairing.
 
+## Upgrade existing visual plugins
+
+Upgrade TSPS and the host installer before importing new visual ZIPs. Old installers
+drop pack metadata. For plugins with inline models, sprites, animations or graphics,
+move the source assets into one root `cache/`, combine declarations in the root
+manifest and preserve the plugin ID and aliases. Publish a new version, verify its
+pack, then replace the old install and restart before opening the world to players.
+Definition-only ZIPs still work. Keep the previous world backup for rollback.
+
 ## Switch consumers separately
 
 1. Leave pending contributions open and port them separately after cutover.
