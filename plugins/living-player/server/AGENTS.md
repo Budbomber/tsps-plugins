@@ -22,9 +22,9 @@ Not a goal: passing for real people, playing on servers other than TSPS, or anyt
 
 | Limit | Now | Why it is there |
 | --- | --- | --- |
-| Work a tick | 177 ms in the first hour, 213 in the second and 223 in the third for 200 characters, on 4 processor threads | Past 600 ms the game slows for everybody. A change that costs more than a few ms at 200 needs a reason |
-| Server memory | 3.7 to 4.1 GB for 200 characters over three hours, with the server held to 3 GB of its own data | What each character keeps is multiplied by hundreds. Keep facts once, shared, and only its own story in its notes |
-| Quest Helper | 128 guides at once and 768 MB as it comes | One Java program serves everybody. Its memory still grows while it runs, about 1 GB in three hours: finding out why is a good task |
+| Work a tick | 182 ms in the first hour and 245 in the fifth and sixth for 200 characters, on 4 processor threads | Past 600 ms the game slows for everybody. A change that costs more than a few ms at 200 needs a reason |
+| Server memory | 3.4 to 4.3 GB for 200 characters over six hours, with the server held to 3 GB of its own data | What each character keeps is multiplied by hundreds. Keep facts once, shared, and only its own story in its notes |
+| Quest Helper | 128 guides at once and 768 MB as it comes | One Java program serves everybody. Its memory still grows while it runs, about 125 MB an hour with 200 characters once its heap is full. Nearly all of that is Java classes, not heap: finding out what keeps making them is a good task |
 | Tries | A few at one thing, then it is left for a while | A character that repeats a refused click looks broken and costs route planning |
 | One step | It must stop at a safe point when its time is up | The plan may log a character out, and settings must take hold |
 | A line of source | Under 1,000 characters | The Hub takes longer ones for minified code and refuses the plugin |

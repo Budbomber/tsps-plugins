@@ -119,7 +119,7 @@ More than 100 also needs a higher `maxCharacters`.
 NODE_OPTIONS=--max-old-space-size=3072
 ```
 
-With it, 200 characters took 3.7 to 4.1 GB over three hours, where they had grown to 6.1 GB and more without it, at the same speed. Work per tick averaged 177 ms in the first hour, 213 in the second and 223 in the third. Do not go lower. For more than 200 we have not measured a limit: use 4096 for 250, and 8192 for 500.
+With it, 200 characters took 3.4 to 4.3 GB over six hours, where they had grown to 6.1 GB and more without it, at the same speed. Work per tick averaged 182 ms in the first hour, rose to 245 in the fifth and stayed there in the sixth. About 1.5% of the ticks took longer than 600 ms, mostly around 700 and never more than 1,100. Do not go lower. For more than 200 we have not measured a limit: use 4096 for 250, and 8192 for 500.
 
 This works for `yarn start`. `yarn start:prod` sets 8192 itself and ignores the line; to change it there, edit the number in the `start:prod` line of `server/package.json`.
 
@@ -130,7 +130,7 @@ QUEST_HELPER_MAX_SESSIONS=250
 QUEST_HELPER_HEAP_MB=1280
 ```
 
-**Restart once a day.** Quest Helper's memory keeps growing while it runs: from 0.9 to 1.9 GB in three hours with 200 characters. We are looking for the cause. A server restart clears it, and the characters go on where they were after `::living start`. In the first two minutes after that the game can stand still for up to about 6 seconds, once or twice, while everybody logs in.
+**Restart at least once a day.** Quest Helper's memory keeps growing while it runs. With 200 characters and the lines above it took 1.7 GB after two and a half hours and 2.2 GB after six, and it was still growing by about 125 MB an hour. `QUEST_HELPER_HEAP_MB` does not stop that: it holds one part of the memory, and the growth is in another. At that pace it would take over 4 GB after a day, so with 200 characters restart twice a day if memory is short. A server restart clears it, and the characters go on where they were after `::living start`. When 200 of them log in at once, the game stands still for about 5 seconds. In the six hours after that it paused three more times, for 2 to 5 seconds.
 
 ## Limits
 
@@ -139,7 +139,7 @@ QUEST_HELPER_HEAP_MB=1280
 | Characters at once | 100 as it comes; `maxCharacters` takes up to 1,200, but 500 is the most we have tried | The rest stand by |
 | Quests followed at once | 128 as it comes, for the whole server | The rest do other things until a place is free |
 | Quests they finish | 171 of 204 | The other 33 are left alone, unless you let them try |
-| Longest run we have watched | 3 hours, 200 characters, then a restart | Longer is untested: restart once a day |
+| Longest run we have watched | 6 hours, 200 characters, after a restart | Longer is untested: restart at least once a day |
 | Changing a setting | Counts after a restart of the server | Until then they go by the old one |
 | Getting stuck | A few tries at the same thing | It writes down why, leaves it for a while and does something else |
 
