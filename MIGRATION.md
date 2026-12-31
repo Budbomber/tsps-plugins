@@ -27,16 +27,18 @@ IDs remain independently installable until a maintainer opts into pairing.
 
 ## Switch consumers separately
 
-1. Reconcile outstanding plugin PRs, rerun parity checks and review workflows
+1. Leave pending contributions open and port them separately after cutover.
+   Rerun parity checks and review workflows
    and client API changes. Preserve both Git parents when integrating this branch.
-2. Update website submissions for the unified manifest and component paths.
+2. Deploy the website submission changes after the Hub publishes `hub.json`.
+   Pause submissions during the switch so no new branches use the old layout.
    Keep the server-only root catalogue and release tags for existing installers.
 3. Configure the client signing key in the destination repository under the
    existing trusted public key. Protect publishing and workflow edits. Set
    `UNIFIED_CLIENT_RELEASES=enabled` only when ready. The client job publishes
    signed releases and the browser mirror only from the destination main branch.
 4. Verify a signed snapshot using the actual TSPS client before changing its
-   download origin. Update browse filtering and the website index consumer.
+   download origin. The client and host use the old mirror on a 404 only.
    Keep the old mirror available for old clients and rollback. Never rewrite it.
 5. Coordinate server releases that require new clients with client availability.
    The manifests emit Hub IDs. Exact version negotiation, historical downloads

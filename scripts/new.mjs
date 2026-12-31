@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { join } from "node:path";
-import { catalogues, readPlugins, writeServerIndex } from "./catalogues.mjs";
+import { catalogues, readPlugins, writeIndexes } from "./catalogues.mjs";
 
 const rl = createInterface({ input: process.stdin, output: process.stdout });
 const ask = async (label, fallback) => (await rl.question(label + " [" + fallback + "] ")).trim() || fallback;
@@ -30,6 +30,7 @@ try {
     const existing = readPlugins();
     if (p.client) assert(!existing.clients.plugins.some(c => c.directory === id || c.configKey === p.client.configKey), "Client directory or key already in use");
     if (p.server) assert(![...existing.manifests.values()].some(m => m.name.toLowerCase() === base.toLowerCase()), "Server name already in use");
+    if (p.server) p.server.order = existing.servers.plugins.length;
     mkdirSync(dir);
     const save = (file, text) => writeFileSync(join(dir, file), text + "\n", { flag: "wx" });
     save("plugin.json", JSON.stringify(p, null, 2));
@@ -55,7 +56,7 @@ export class ${p.client.entry} extends Plugin {
     };
 }`);
     }
-    if (p.server) writeServerIndex(readPlugins());
+    writeIndexes(readPlugins());
     console.log("Created " + dir);
 } finally {
     rl.close();

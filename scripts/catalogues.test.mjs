@@ -33,7 +33,8 @@ test("reject conflicting IDs, aliases, versions and unsafe directories", () => {
     ].map(client => [{ ...p, client }])]) assert.throws(() => catalogues(rows));
 });
 
-test("the compatibility server catalogue is generated from the current manifests", () => {
+test("both published catalogues are generated from the current manifests", () => {
+    assert.deepEqual(readPlugins().website, JSON.parse(readFileSync("hub.json")));
     assert.deepEqual(readPlugins().servers, JSON.parse(readFileSync("catalogue.json")));
 });
 

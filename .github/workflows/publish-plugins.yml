@@ -3,10 +3,10 @@ name: Publish plugin releases
 on:
   pull_request:
     branches: [main]
-    paths: [catalogue.json, 'plugins/**', 'scripts/**', 'package*.json', .github/workflows/publish-plugins.yml]
+    paths: [hub.json, catalogue.json, 'plugins/**', 'scripts/**', 'package*.json', .github/workflows/publish-plugins.yml]
   push:
     branches: [main]
-    paths: [catalogue.json, 'plugins/**', 'scripts/**', 'package*.json', .github/workflows/publish-plugins.yml]
+    paths: [hub.json, catalogue.json, 'plugins/**', 'scripts/**', 'package*.json', .github/workflows/publish-plugins.yml]
   workflow_dispatch:
 
 permissions:

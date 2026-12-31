@@ -85,8 +85,8 @@ override client author, description and version. Required pairs share the versio
 
 `plugin:catalogue` generates the website index in `dist/catalogue.json`, the
 standalone browser list in `dist/client-catalogue.json` and the server list in
-`dist/server-catalogue.json`. Commit the generated root `catalogue.json` while
-existing server consumers still read it. Only distribute built ZIPs and the client
+`dist/server-catalogue.json`. Commit both generated indexes. The website reads `hub.json` and server installers
+read the server-only `catalogue.json`. Only distribute built ZIPs and the client
 release output. The temporary `*-source` directories are build inputs.
 
 See [migration and release checks](MIGRATION.md) before enabling publishing.

@@ -50,8 +50,8 @@ export function catalogues(plugins) {
             if (mode === "required") manifest.requiredClientPlugins = [...new Set([...required, id])];
             manifests.set(id, manifest);
         }
-        website.push({ id, name, author, version, description, category, screenshot, server: !!server,
-            client: mode ? { mode, version: client.version ?? version } : undefined });
+        website.push({ id, name, author, version, description, ...(category && { category }), ...(screenshot && { screenshot }), server: !!server,
+            ...(mode && { client: { mode, version: client.version ?? version } }) });
     }
     for (const { id, name, author, version, description, client, server } of plugins.filter(p => p.client).sort(orderBy("client"))) {
         const { order, mode = server ? "required" : "standalone", ...metadata } = client;
@@ -82,7 +82,8 @@ export function readPlugins() {
     return catalogues(plugins);
 }
 
-export function writeServerIndex(data) {
+export function writeIndexes(data) {
+    writeFileSync("hub.json", JSON.stringify(data.website, null, 4) + "\n");
     writeFileSync("catalogue.json", JSON.stringify(data.servers, null, 4) + "\n");
 }
 
@@ -120,6 +121,9 @@ export function prepare(side = "both") {
 
 if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const data = prepare(process.argv[2]);
-    if (process.argv.includes("--write")) writeServerIndex(data);
-    else if (!process.argv.includes("--stage")) assert.deepEqual(JSON.parse(readFileSync("catalogue.json")), data.servers, "Run yarn plugin:catalogue");
+    if (process.argv.includes("--write")) writeIndexes(data);
+    else if (!process.argv.includes("--stage")) {
+        assert.deepEqual(JSON.parse(readFileSync("catalogue.json")), data.servers, "Run yarn plugin:catalogue");
+        assert.deepEqual(JSON.parse(readFileSync("hub.json")), data.website, "Run yarn plugin:catalogue");
+    }
 }
