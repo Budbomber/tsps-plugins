@@ -64,6 +64,8 @@ The packager checks static category declarations on the exported server plugin.
 If the CommonJS export has a non-nullish `default`, the check uses that object,
 as the server loader does. Use literal metadata or top-level constant aliases
 so the packager can check the category and export offline settings.
+Put metadata in the export object or assign it through `module.exports` or
+`exports`. The check does not follow writes through a separate constant name.
 
 ```json
 {

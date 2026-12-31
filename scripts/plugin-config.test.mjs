@@ -14,6 +14,7 @@ for (const [name, source] of [
   ["the implicit exports object", 'exports.register = function() {}; exports.category = "Items";'],
   ["a default overriding a matching wrapper", 'module.exports = { category: "NPCs", default: { category: "Items" } };'],
   ["a final write to the selected default", 'const key = "category"; exports.default = { category: "NPCs" }; module["exports"]["default"][key] = "Items";'],
+  ["a conflicting write through a reattached alias", 'module.exports = { category: "NPCs" }; exports = module.exports; exports.category = "Items";'],
 ]) test("rejects a conflicting category in " + name, () => {
   const result = inspect(source);
   assert.equal(result.status, 1);
@@ -44,6 +45,7 @@ for (const [name, source] of [
   ["ignores a conflicting wrapper assignment", `module.exports = { default: { category: "NPCs", config: ${settings} } }; module.exports.category = "Items";`],
   ["uses only the default's config", `module.exports = { category: "Items", config: {}, default: { category: "NPCs", config: ${settings} } };`],
   ["does not apply writes through a detached exports alias", `module.exports = { category: "NPCs", config: ${settings} }; exports.category = "Items"; exports.config = {};`],
+  ["applies a matching write through a reattached alias", `module.exports = { category: "Items", config: ${settings} }; exports = module.exports; exports.category = "NPCs";`],
   ["sees changes through the original exports object after it is selected again", `const initial = exports; module.exports = { category: "Items" }; exports.category = "NPCs"; exports.config = ${settings}; module.exports = initial;`],
   ["ignores the earlier effective write", `module.exports.category = "Items"; module.exports.category = "NPCs"; module.exports.config = ${settings};`],
   ["uses the root for a nullish default", `const nothing = null; module.exports = { default: nothing, category: "NPCs", config: ${settings} };`],
@@ -57,7 +59,7 @@ for (const [name, source] of [
   assert.deepEqual(JSON.parse(result.stdout), expected);
 });
 
-test("a reassigned exports binding is unavailable for further writes", () => {
+test("reassigning exports to a distinct object leaves the exported root alone", () => {
   const result = inspect('exports.category = "NPCs"; exports = {}; exports.category = "Items";');
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout), null);

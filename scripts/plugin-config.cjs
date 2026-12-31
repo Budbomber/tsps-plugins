@@ -92,7 +92,7 @@ for (const statement of program.body) {
   if (assignment?.type !== "AssignmentExpression" || assignment.operator !== "=") continue;
   const target = assignment.left;
   if (isRoot(target)) root = exportValue(assignment.right);
-  else if (isAlias(target)) exportsAlias = UNKNOWN;
+  else if (isAlias(target)) exportsAlias = exportValue(assignment.right);
   else if (target.type === "MemberExpression") {
     put(assignmentTarget(target.object), member(target), assignment.right);
   }
