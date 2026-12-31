@@ -1,6 +1,7 @@
 "use strict";
 // What a fight will be like, before it is fought: damage a tick, ticks a kill, damage taken a kill, by the game's own formulas (Wiki: Damage
 // per second/Melee, /Ranged, /Magic; Accuracy) from what a player can look up: its levels, what it wears and the monster's stat block.
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const D = require("../../../../living-player/src/Duel.LivingPlayer.js");
@@ -81,11 +82,11 @@ test("a trip must hold ten kills by the estimate; a monster whose hardest hit is
 
 test("judgeFor: reads the worn items, the monster's facts and the spell's hardest hit through the SDK; no view where the SDK has none", () => {
     const items = { 1: scimitar, 2: body, 3: { equipSlot: 3, attackSpeed: 5, weaponInterface: "STAFF", bonuses: [] } }, facts = [{ ...giant, combatLevel: 28 }];
-    const world = { item: id => items[id] ?? null, monsters: () => facts, methods: () => [{ kind: "cast", name: "Wind Bolt", maxHit: 9 }, { kind: "cast", name: "Fire Bolt" }] };
-    const wearing = (...ids) => ({ getEquipment: () => ids.map(id => ({ id, name: "x" })) }), m = { name: "Hill Giant", level: 28 };
+    const world = fakeSdk({ item: id => items[id] ?? null, monsters: () => facts, methods: () => [{ kind: "cast", name: "Wind Bolt", maxHit: 9 }, { kind: "cast", name: "Fire Bolt" }] });
+    const wearing = (...ids) => (fakeSdk({ getEquipment: () => ids.map(id => ({ id, name: "x" })) })), m = { name: "Hill Giant", level: 28 };
     const view = D.judgeFor({ sdk: wearing(1, 2), world, levels, food: 12, foods: ["Trout", "Lobster"] })(m);
     assert.deepEqual(view, D.judge({ levels, worn: [scimitar, body], style: "melee", food: 12, heal: 12, monstersOf: () => facts })(m));
     assert.ok(D.judgeFor({ sdk: wearing(3), world, levels, style: "magic", spell: "Wind Bolt", food: 12 })(m).perTick > 0);
     assert.equal(D.judgeFor({ sdk: wearing(3), world, levels, style: "magic", spell: "Fire Bolt", food: 12 })(m), null);
-    assert.equal(D.judgeFor({ sdk: wearing(1), world: { ...world, monsters: () => [{ name: "Hill Giant", combatLevel: 28, maxHit: 4 }] }, levels })(m), null, "an older SDK");
+    assert.equal(D.judgeFor({ sdk: wearing(1), world: fakeSdk({ ...world, monsters: () => [{ name: "Hill Giant", combatLevel: 28, maxHit: 4 }] }), levels })(m), null, "an older SDK");
 });

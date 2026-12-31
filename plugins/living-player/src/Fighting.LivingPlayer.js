@@ -593,14 +593,14 @@ function provision(step, { here = null, inventory, itemId, persona, rules, banke
 // A walk to melee contact and a clear shot are different tests.
 function attackable(sdk, targets, manual = false) {
     if (!targets.length) return null;
-    const me = sdk.self(), from = sdk.location(me);
-    const reach = manual ? { style: "magic", distance: 10 } : sdk.attackReach(me);
+    const me = sdk.client.read.self(), from = sdk.client.read.location(me);
+    const reach = manual ? { style: "magic", distance: 10 } : sdk.client.queries.attackReach(me);
     const near = targets.filter(n => (n.z ?? 0) === (from.z ?? 0) && (n.hitpoints ?? 1) > 0)
         .sort((a, b) => a.distance - b.distance).slice(0, 12);
     if (reach.style !== "melee") return near.find(n => Math.max(Math.abs(n.x - from.x), Math.abs(n.y - from.y)) <= reach.distance
-        && sdk.projectileClear(me, from, n)) ?? null;
-    const handles = new Map(sdk.npcsNear(me, 16).map(h => [sdk.index(h), h]));
-    return near.find(n => handles.has(n.index) && sdk.canReachEntity(me, handles.get(n.index))) ?? null;
+        && sdk.client.queries.projectileClear(me, from, n)) ?? null;
+    const handles = new Map(sdk.client.read.npcsNear(me, 16).map(h => [sdk.client.read.index(h), h]));
+    return near.find(n => handles.has(n.index) && sdk.client.queries.canReachEntity(me, handles.get(n.index))) ?? null;
 }
 
 /**
@@ -635,12 +635,12 @@ function aside({ monster, me, blocked = () => false }) {
  */
 const SOUND = /^\*.+\*$/, FRESH = 2, BLOW = 4;
 async function sidestep({ sdk, seen, size = 1, state = {} }) {
-    if (!seen || !SOUND.test(String(seen.chat ?? "")) || seen.chatTick === state.heard || !(sdk.tick() - seen.chatTick <= FRESH)) return false;
+    if (!seen || !SOUND.test(String(seen.chat ?? "")) || seen.chatTick === state.heard || !(sdk.client.read.tick() - seen.chatTick <= FRESH)) return false;
     state.heard = seen.chatTick;
-    const me = sdk.self(), to = aside({ monster: { x: seen.x, y: seen.y, size }, me: sdk.location(me), blocked: t => sdk.tileBlocked?.(me, t) === true });
+    const me = sdk.client.read.self(), to = aside({ monster: { x: seen.x, y: seen.y, size }, me: sdk.client.read.location(me), blocked: t => sdk.client.queries.tileBlocked?.(me, t) === true });
     if (!to) return false;
-    sdk.write.walk(to.x, to.y, true);
-    while (sdk.tick() <= seen.chatTick + BLOW) await sdk.waitForTicks(1);
+    sdk.client.write.walk(to.x, to.y, true);
+    while (sdk.client.read.tick() <= seen.chatTick + BLOW) await sdk.client.actions.waitForTicks(1);
     state.dodged = (state.dodged ?? 0) + 1;
     return true;
 }
@@ -654,15 +654,15 @@ const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, 
 function hands({ sdk, step }) {
     const row = PURSUERS[step?.quest], on = Boolean(row?.step.test(String(step.why ?? "")));
     return async () => {
-        const coming = () => on && (sdk.getGraphics?.({ sinceTick: sdk.tick() - PURSUED + 1 }) ?? []).some(g => row.graphics.includes(g.id));
+        const coming = () => on && (sdk.client.read.getGraphics?.({ sinceTick: sdk.client.read.tick() - PURSUED + 1 }) ?? []).some(g => row.graphics.includes(g.id));
         let moved = false;
-        for (const end = sdk.tick() + PURSUED_MOST; sdk.tick() < end && coming(); moved = true) {
-            const at = sdk.location(sdk.self()), marks = (sdk.getNearbyLocs?.({ radius: 5 }) ?? []).filter(l => l.id === row.marks);
-            const free = SIDES.map(([dx, dy]) => ({ x: at.x + dx, y: at.y + dy, z: at.z ?? 0 })).filter(t => sdk.tileBlocked?.(sdk.self(), t) !== true);
+        for (const end = sdk.client.read.tick() + PURSUED_MOST; sdk.client.read.tick() < end && coming(); moved = true) {
+            const at = sdk.client.read.location(sdk.client.read.self()), marks = (sdk.client.read.getNearbyLocs?.({ radius: 5 }) ?? []).filter(l => l.id === row.marks);
+            const free = SIDES.map(([dx, dy]) => ({ x: at.x + dx, y: at.y + dy, z: at.z ?? 0 })).filter(t => sdk.client.queries.tileBlocked?.(sdk.client.read.self(), t) !== true);
             const to = free.find(t => !marks.some(m => m.x === t.x && m.y === t.y)) ?? free[0];
             if (!to) return moved;
-            sdk.write.walk(to.x, to.y, false);
-            await sdk.waitForTicks(1);
+            sdk.client.write.walk(to.x, to.y, false);
+            await sdk.client.actions.waitForTicks(1);
         }
         return moved;
     };
@@ -686,28 +686,28 @@ function specials({ sdk, step }) {
     const row = specialsOf(step);
     return async () => {
         if (!row) return false;
-        const self = sdk.self(), here = () => sdk.location(self), far = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)), same = (a, b) => a.x === b.x && a.y === b.y;
-        const npc = id => id == null ? null : (sdk.getNearbyNpcs?.({ radius: 15 }) ?? []).find(n => n.id === id || n.shownId === id), sun = () => npc(row.safe);
-        const marked = id => (sdk.getGraphics?.({ sinceTick: sdk.tick() - row.falls }) ?? []).filter(g => id != null && g.id === id), falling = () => marked(row.shadow), under = at => { const boss = npc(row.boss); return Boolean(boss) && same(boss, at); };
-        const spikes = row.spikes ? (sdk.getNearbyLocs?.({ radius: 8 }) ?? []).filter(l => row.spikes.includes(l.id)) : [], after = spikes.filter(l => l.id === row.follows);
+        const self = sdk.client.read.self(), here = () => sdk.client.read.location(self), far = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)), same = (a, b) => a.x === b.x && a.y === b.y;
+        const npc = id => id == null ? null : (sdk.client.read.getNearbyNpcs?.({ radius: 15 }) ?? []).find(n => n.id === id || n.shownId === id), sun = () => npc(row.safe);
+        const marked = id => (sdk.client.read.getGraphics?.({ sinceTick: sdk.client.read.tick() - row.falls }) ?? []).filter(g => id != null && g.id === id), falling = () => marked(row.shadow), under = at => { const boss = npc(row.boss); return Boolean(boss) && same(boss, at); };
+        const spikes = row.spikes ? (sdk.client.read.getNearbyLocs?.({ radius: 8 }) ?? []).filter(l => row.spikes.includes(l.id)) : [], after = spikes.filter(l => l.id === row.follows);
         const go = async tiles => {
-            const at = here(), to = tiles.filter(t => sdk.tileBlocked?.(self, t) !== true && !under(t) && !spikes.some(l => same(l, t)) && !falling().some(g => same(g, t))).sort((a, b) => far(a, at) - far(b, at))[0];
-            if (to && !same(to, at)) sdk.write.walk(to.x, to.y, true);
-            await sdk.waitForTicks(1);
+            const at = here(), to = tiles.filter(t => sdk.client.queries.tileBlocked?.(self, t) !== true && !under(t) && !spikes.some(l => same(l, t)) && !falling().some(g => same(g, t))).sort((a, b) => far(a, at) - far(b, at))[0];
+            if (to && !same(to, at)) sdk.client.write.walk(to.x, to.y, true);
+            await sdk.client.actions.waitForTicks(1);
         };
-        const start = sdk.tick();
+        const start = sdk.client.read.tick();
         let spot = sun();
-        for (; spot && sdk.tick() - start < SAFE_MOST; spot = sun()) await go([0, 1].flatMap(dx => [0, 1].map(dy => ({ x: spot.x + dx, y: spot.y + dy, z: here().z ?? 0 }))));
-        if (sdk.tick() > start) return true;
+        for (; spot && sdk.client.read.tick() - start < SAFE_MOST; spot = sun()) await go([0, 1].flatMap(dx => [0, 1].map(dy => ({ x: spot.x + dx, y: spot.y + dy, z: here().z ?? 0 }))));
+        if (sdk.client.read.tick() > start) return true;
         if (after.some(l => far(l, here()) <= 1) || spikes.some(l => same(l, here()))) {
             const at = here();
             for (let i = 0; i < 2 && (same(at, here()) || after.some(l => far(l, here()) < FOLLOWED)); i++) await go(Array.from({ length: 81 }, (_, i) => ({ x: at.x + (i % 9) - 4, y: at.y + Math.floor(i / 9) - 4, z: at.z ?? 0 })).filter(t => !same(t, at) && after.every(l => far(l, t) >= FOLLOWED)));
             return true;
         }
         if (!falling().some(g => far(g, here()) <= 1)) return false;
-        while (falling().length && sdk.tick() - start < SAFE_MOST) {
+        while (falling().length && sdk.client.read.tick() - start < SAFE_MOST) {
             const at = here(), spared = marked(row.spared);
-            if (!under(at) && !falling().some(g => same(g, at))) { await sdk.waitForTicks(1); continue; }
+            if (!under(at) && !falling().some(g => same(g, at))) { await sdk.client.actions.waitForTicks(1); continue; }
             await go(spared.length ? spared.map(g => ({ x: g.x, y: g.y, z: at.z ?? 0 })) : Array.from({ length: 49 }, (_, i) => ({ x: at.x + (i % 7) - 3, y: at.y + Math.floor(i / 7) - 3, z: at.z ?? 0 })));
         }
         return true;
@@ -720,10 +720,10 @@ const PRAYER_LEVEL = { "Protect from Magic": 37, "Protect from Missiles": 40, "P
 function formPrayer({ sdk, step }) {
     const row = FORMS[step?.quest];
     if (!row?.step.test(String(step.why ?? ""))) return null;
-    const shape = n => row.shapes[n.id] ?? row.shapes[n.shownId], boss = (sdk.getNearbyNpcs?.({ radius: 15 }) ?? []).find(shape);
+    const shape = n => row.shapes[n.id] ?? row.shapes[n.shownId], boss = (sdk.client.read.getNearbyNpcs?.({ radius: 15 }) ?? []).find(shape);
     if (!boss) return null;
-    const cast = boss.animation === row.casts.anim && sdk.tick() <= (boss.animationTick ?? -Infinity) + row.casts.lands, prayer = cast ? row.casts.prayer : shape(boss);
-    return (sdk.getSkill?.("prayer")?.baseLevel ?? 1) >= PRAYER_LEVEL[prayer] ? prayer : null;
+    const cast = boss.animation === row.casts.anim && sdk.client.read.tick() <= (boss.animationTick ?? -Infinity) + row.casts.lands, prayer = cast ? row.casts.prayer : shape(boss);
+    return (sdk.client.read.getSkill?.("prayer")?.baseLevel ?? 1) >= PRAYER_LEVEL[prayer] ? prayer : null;
 }
 // "Stomp out any of the fires he spawns" (Sins of the Father's Damien): each that burns takes a fifth of the damage done to him.
 const STAMPS = /\b(?:stomp|stamp)(?:ing)? out\b[^.]*\bfires?\b/i, STAMP_TRIES = 3;
@@ -731,7 +731,7 @@ function stampOut({ sdk, actions, step }) {
     const tried = new Map(), at = l => l.x + "," + l.y, stamp = l => (l.options ?? []).find(o => /^stamp[- ]?out$/i.test(o ?? ""));
     return async () => {
         if (!actions || !STAMPS.test(String(step?.why ?? ""))) return false;
-        const fire = (sdk.getNearbyLocs?.({ radius: 15 }) ?? []).filter(l => stamp(l) && (tried.get(at(l)) ?? 0) < STAMP_TRIES).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))[0];
+        const fire = (sdk.client.read.getNearbyLocs?.({ radius: 15 }) ?? []).filter(l => stamp(l) && (tried.get(at(l)) ?? 0) < STAMP_TRIES).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))[0];
         if (!fire) return false;
         const done = await actions.interactLoc(fire, stamp(fire), { timeoutTicks: 8 });
         if (done?.success) tried.delete(at(fire)); else tried.set(at(fire), (tried.get(at(fire)) ?? 0) + 1);
@@ -755,14 +755,14 @@ const standsBy = step => Boolean(burstOf(step));
 const HOLDS = { a_night_at_the_theatre: { step: /^Fight Hespori\b/i, held: /\bentangles you in some vines\b/i, free: /\bbreak free of the vines\b/i, most: 10 } };
 const holdOf = step => { const row = HOLDS[step?.quest]; return row?.step.test(String(step.why ?? "")) ? row : null; };
 function pullFree({ sdk, step }) {
-    const row = holdOf(step), said = () => (row ? sdk.getChat?.({ limit: 10 }) ?? [] : []);
+    const row = holdOf(step), said = () => (row ? sdk.client.read.getChat?.({ limit: 10 }) ?? [] : []);
     let done = null; // the serial of the hold it has pulled at
     return async () => {
         const held = said().filter(m => row.held.test(m.text ?? "")).at(-1);
-        if (!held || held.serial === done || sdk.tick() > (held.tick ?? 0) + row.most) return false;
+        if (!held || held.serial === done || sdk.client.read.tick() > (held.tick ?? 0) + row.most) return false;
         done = held.serial;
-        const at = sdk.location(sdk.self()), to = SIDES.map(([dx, dy]) => ({ x: at.x + dx, y: at.y + dy, z: at.z ?? 0 })).find(t => sdk.tileBlocked?.(sdk.self(), t) !== true) ?? at;
-        while (sdk.tick() <= held.tick + row.most && !said().some(m => m.serial > held.serial && row.free.test(m.text ?? ""))) { sdk.write.walk(to.x, to.y, false); await sdk.waitForTicks(1); }
+        const at = sdk.client.read.location(sdk.client.read.self()), to = SIDES.map(([dx, dy]) => ({ x: at.x + dx, y: at.y + dy, z: at.z ?? 0 })).find(t => sdk.client.queries.tileBlocked?.(sdk.client.read.self(), t) !== true) ?? at;
+        while (sdk.client.read.tick() <= held.tick + row.most && !said().some(m => m.serial > held.serial && row.free.test(m.text ?? ""))) { sdk.client.write.walk(to.x, to.y, false); await sdk.client.actions.waitForTicks(1); }
         return true;
     };
 }
@@ -775,16 +775,16 @@ function offBurst({ sdk, step }) {
     const row = burstOf(step);
     let over = null; // the tick of the one it has run from
     return async () => {
-        const him = row ? (sdk.getNearbyNpcs?.({ radius: 15 }) ?? []).find(n => n.id === row.boss) : null, cast = him?.animation === row?.anim ? him?.animationTick : null;
-        if (cast == null || cast === over || sdk.tick() > cast + row.lands) return false;
+        const him = row ? (sdk.client.read.getNearbyNpcs?.({ radius: 15 }) ?? []).find(n => n.id === row.boss) : null, cast = him?.animation === row?.anim ? him?.animationTick : null;
+        if (cast == null || cast === over || sdk.client.read.tick() > cast + row.lands) return false;
         over = cast;
-        const self = sdk.self(), here = () => sdk.location(self), clear = t => Math.abs(t.x - him.x) + Math.abs(t.y - him.y) > row.reach;
-        for (; sdk.tick() <= cast + row.lands; await sdk.waitForTicks(1)) {
+        const self = sdk.client.read.self(), here = () => sdk.client.read.location(self), clear = t => Math.abs(t.x - him.x) + Math.abs(t.y - him.y) > row.reach;
+        for (; sdk.client.read.tick() <= cast + row.lands; await sdk.client.actions.waitForTicks(1)) {
             const at = here(), far = t => Math.max(Math.abs(t.x - at.x), Math.abs(t.y - at.y)), wide = BURST_RUN * 2 + 1;
             if (clear(at)) continue;
             const to = Array.from({ length: wide * wide }, (_, i) => ({ x: at.x + (i % wide) - BURST_RUN, y: at.y + Math.floor(i / wide) - BURST_RUN, z: at.z ?? 0 }))
-                .filter(t => clear(t) && sdk.tileBlocked?.(self, t) !== true).sort((a, b) => far(a) - far(b))[0];
-            if (to) sdk.write.walk(to.x, to.y, true);
+                .filter(t => clear(t) && sdk.client.queries.tileBlocked?.(self, t) !== true).sort((a, b) => far(a) - far(b))[0];
+            if (to) sdk.client.write.walk(to.x, to.y, true);
         }
         return true;
     };
@@ -802,9 +802,9 @@ async function openWith({ sdk, foe, most, click, refused }) {
     for (let t = OPENING; ; t++) {
         const no = refused();
         if (no) return { ...first, success: false, reason: /reach/i.test(no) ? "cant_reach" : "refused", message: no };
-        const seen = (sdk.getNearbyNpcs?.({ radius: 20 }) ?? []).find(n => n.index === foe.index), on = sdk.getPlayer?.()?.targetIndex;
-        if (t >= most || !seen || (seen.hitpoints ?? 0) < (foe.hitpoints ?? 0) || (on !== undefined && on !== foe.index) || sdk.getDialog?.()) return first;
-        await sdk.waitForTicks(1);
+        const seen = (sdk.client.read.getNearbyNpcs?.({ radius: 20 }) ?? []).find(n => n.index === foe.index), on = sdk.client.read.getPlayer?.()?.targetIndex;
+        if (t >= most || !seen || (seen.hitpoints ?? 0) < (foe.hitpoints ?? 0) || (on !== undefined && on !== foe.index) || sdk.client.read.getDialog?.()) return first;
+        await sdk.client.actions.waitForTicks(1);
     }
 }
 /** How long such a fight is watched without a break, in ticks (0: as any other). */
@@ -813,7 +813,7 @@ function watchFor(step) { return firstWait(step) < 30 || STAMPS.test(String(step
 function nextToStrike({ sdk, step, attackers = [] }) {
     const row = specialsOf(step);
     if (!row || attackers.length < 2) return attackers;
-    const last = (sdk.getProjectiles?.({ sinceTick: sdk.tick() - STRIKES }) ?? []).map(p => Object.keys(row.shots).find(id => row.shots[id].includes(p.id))).filter(Boolean).at(-1);
+    const last = (sdk.client.read.getProjectiles?.({ sinceTick: sdk.client.read.tick() - STRIKES }) ?? []).map(p => Object.keys(row.shots).find(id => row.shots[id].includes(p.id))).filter(Boolean).at(-1);
     const next = last ? attackers.filter(a => a.id !== Number(last)) : [];
     return next.length ? next : attackers;
 }
@@ -833,9 +833,9 @@ function moonOf(step) {
 async function moonMet({ sdk, step, most = 12 }) {
     const moon = toMoon(step) ? /^Use the statue and kill the (blue|blood|eclipse) moon\b/i.exec(step.why)?.[1]?.toLowerCase() : null;
     for (let t = 0; moon && t < most; t++) {
-        const it = (sdk.getNearbyNpcs?.({ radius: 25 }) ?? []).find(n => n.id === MOONS[moon].npc);
+        const it = (sdk.client.read.getNearbyNpcs?.({ radius: 25 }) ?? []).find(n => n.id === MOONS[moon].npc);
         if (it) return { moon, centre: { x: it.x + 2, y: it.y + 2 }, style: MOONS[moon].style };
-        await sdk.waitForTicks(1);
+        await sdk.client.actions.waitForTicks(1);
     }
     return null;
 }
@@ -875,17 +875,17 @@ function moonMove({ npcs = [], locs = [], me, armed = true, lit: sign = null, ce
 }
 /** One round after another until the Moon is dead ("gone"), it is out of there, or it is hurt with nothing to eat. `eat()`: one bite, whether there was one. */
 async function moonFight({ sdk, actions, moon, centre, eat = async () => false, most = 1000 }) {
-    const struck = new Set(), end = sdk.tick() + most, dead = () => sdk.getVarbit?.(MOONS[moon].dead) === 1;
-    for (let quiet = 0; sdk.tick() < end;) {
-        const t0 = sdk.tick(), here = sdk.location(sdk.self()), hp = sdk.getPlayer?.() ?? {}, share = (hp.hitpoints ?? 1) / (hp.maxHitpoints || 1);
-        if (sdk.getDialog?.()) return "words";
+    const struck = new Set(), end = sdk.client.read.tick() + most, dead = () => sdk.client.read.getVarbit?.(MOONS[moon].dead) === 1;
+    for (let quiet = 0; sdk.client.read.tick() < end;) {
+        const t0 = sdk.client.read.tick(), here = sdk.client.read.location(sdk.client.read.self()), hp = sdk.client.read.getPlayer?.() ?? {}, share = (hp.hitpoints ?? 1) / (hp.maxHitpoints || 1);
+        if (sdk.client.read.getDialog?.()) return "words";
         if (!here || dead() || Math.max(Math.abs(here.x - centre.x), Math.abs(here.y - centre.y)) > MOON_LEFT) return "gone";
-        const npcs = sdk.getNearbyNpcs?.({ radius: 20 }) ?? [], locs = sdk.getNearbyLocs?.({ radius: 30 }) ?? [];
-        const move = moonMove({ npcs, locs, me: here, centre, struck, lit: sdk.getVarbit?.(MOON_PIECES.lit) ?? null, armed: (sdk.getEquipment?.() ?? []).some(i => i?.id > 0 && i.slot === 3), blocked: t => sdk.tileBlocked?.(sdk.self(), t) === true });
+        const npcs = sdk.client.read.getNearbyNpcs?.({ radius: 20 }) ?? [], locs = sdk.client.read.getNearbyLocs?.({ radius: 30 }) ?? [];
+        const move = moonMove({ npcs, locs, me: here, centre, struck, lit: sdk.client.read.getVarbit?.(MOON_PIECES.lit) ?? null, armed: (sdk.client.read.getEquipment?.() ?? []).some(i => i?.id > 0 && i.slot === 3), blocked: t => sdk.client.queries.tileBlocked?.(sdk.client.read.self(), t) === true });
         quiet = npcs.length || move ? 0 : quiet + 1;
         if (quiet > MOON_REST) return "gone";
         // Out of the fire first; a bite costs no step.
-        if (move?.walk) sdk.write.walk(move.walk.x, move.walk.y, true);
+        if (move?.walk) sdk.client.write.walk(move.walk.x, move.walk.y, true);
         if (share < 0.6 && !(await eat()) && share < 0.5) {
             const out = locs.find(l => (l.options ?? []).includes("Quick-escape"));
             if (out) await actions.interactLoc(out, "Quick-escape", { timeoutTicks: 10 });
@@ -893,7 +893,7 @@ async function moonFight({ sdk, actions, moon, centre, eat = async () => false, 
         }
         if (move?.light) await actions.interactLoc(move.light, "Light", { timeoutTicks: 10 });
         else if (move?.attack && hp.targetIndex !== move.attack.index) { await actions.attack(move.attack, { timeoutTicks: 3 }); if (move.attack.id === MOON_PIECES.clone) struck.add(move.attack.index); }
-        if (sdk.tick() === t0) await sdk.waitForTicks(1);
+        if (sdk.client.read.tick() === t0) await sdk.client.actions.waitForTicks(1);
     }
     return "still there";
 }
@@ -912,13 +912,13 @@ function penned({ world, done }) {
 async function letOut({ sdk, actions, name }) {
     const p = PENNED[lower(name)];
     if (!p) return false;
-    const there = () => (sdk.getNearbyNpcs?.({ radius: 25 }) ?? []).some(n => lower(n.name) === lower(name) && (n.hitpoints ?? 1) > 0 && (n.options ?? []).some(o => /^attack$/i.test(o)));
-    const gate = (sdk.getNearbyLocs?.({ radius: 25 }) ?? []).find(l => (l.options ?? []).includes(p.option));
+    const there = () => (sdk.client.read.getNearbyNpcs?.({ radius: 25 }) ?? []).some(n => lower(n.name) === lower(name) && (n.hitpoints ?? 1) > 0 && (n.options ?? []).some(o => /^attack$/i.test(o)));
+    const gate = (sdk.client.read.getNearbyLocs?.({ radius: 25 }) ?? []).find(l => (l.options ?? []).includes(p.option));
     if (!there() && gate) await actions.interactLoc(gate, p.option, { timeoutTicks: 20 });
     for (let t = 0; t < BACK && !there(); t++) {
-        const yes = (sdk.getDialog?.()?.options ?? []).findIndex(o => /^yes\.?$/i.test(String(o?.text ?? o)));
-        if (yes >= 0) sdk.clickDialog(yes);
-        await sdk.waitForTicks(1);
+        const yes = (sdk.client.read.getDialog?.()?.options ?? []).findIndex(o => /^yes\.?$/i.test(String(o?.text ?? o)));
+        if (yes >= 0) sdk.client.write.clickDialog(yes);
+        await sdk.client.actions.waitForTicks(1);
     }
     return there();
 }
@@ -926,13 +926,13 @@ async function letOut({ sdk, actions, name }) {
 // Keep an existing firing position only for a free target at the intended site.
 function departure(sdk, step) {
     const manual = step.style === "magic" && !!step.spell;
-    const actual = manual ? "magic" : sdk.attackReach(sdk.self()).style;
-    if (step.style && actual !== step.style && !(actual === "magic" && sdk.autocastSpell?.(sdk.self()))) {
+    const actual = manual ? "magic" : sdk.client.queries.attackReach(sdk.client.read.self()).style;
+    if (step.style && actual !== step.style && !(actual === "magic" && sdk.client.read.autocastSpell?.(sdk.client.read.self()))) {
         return { restock: "planned " + step.style + " but equipped for " + actual };
     }
     if (actual === "melee" || (step.style && actual !== step.style)) return { walk: true };
-    const at = step.area, mine = sdk.getPlayer()?.index;
-    const targets = sdk.getNearbyNpcs({ radius: 15 }).filter(n => lower(n.name) === lower(step.target)
+    const at = step.area, mine = sdk.client.read.getPlayer()?.index;
+    const targets = sdk.client.read.getNearbyNpcs({ radius: 15 }).filter(n => lower(n.name) === lower(step.target)
         && (n.z ?? 0) === (at.z ?? 0) && Math.max(Math.abs(n.x - at.x), Math.abs(n.y - at.y)) <= 6
         && (n.interactingIndex == null || n.interactingIndex < 0 || n.interactingIndex === mine)
         && n.options?.some(o => /^attack$/i.test(o)));

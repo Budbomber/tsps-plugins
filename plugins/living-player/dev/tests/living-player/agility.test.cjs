@@ -1,10 +1,10 @@
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert");
 const Agility = require("../../../../living-player/src/Agility.LivingPlayer.js");
 const Registry = require("../../../../living-player/src/Registry.LivingPlayer.js");
 const World = require("../../../../living-player/src/World.LivingPlayer.js");
 const Places = require("../../../../living-player/src/Places.LivingPlayer.js");
-const { adapt } = require("../../../../living-player/src/Sdk.LivingPlayer.js");
 
 // The SDK's rows and courses as the probe read them live (2026-12-18): `lap` methods with `at.course`, courses with ordered obstacle ids.
 const lap = (name, course, level) => ({ name, kind: "lap", skill: "agility", level, xp: null, tools: [], inputs: [], outputs: [], at: { course } });
@@ -67,18 +67,9 @@ test("it runs the hardest course its level allows that it can reach; a pin, the 
     assert.equal(ask({ level: 25, places, now: 3 }).course, "draynor");
 });
 
-test("sdk.write.x is the raw click even where an action of that name exists (write.interactLoc(x, y, id) vs actions.interactLoc(pattern))", () => {
-    const calls = [];
-    const raw = { read: {}, actions: { interactLoc: () => calls.push("action") }, write: { interactLoc: (...a) => calls.push(["write", ...a]) } };
-    const { sdk } = adapt({ sdk: raw });
-    sdk.write.interactLoc(3103, 3279, 11404, 1);
-    sdk.interactLoc(/wall/, "Climb");
-    assert.deepEqual(calls, [["write", 3103, 3279, 11404, 1], "action"]);
-});
-
 test("the plugin runs a lap step with the raw click and the moved-and-still wait", () => {
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
-    assert.match(src, /step\.do === "lap"[\s\S]{0,600}Agility\.runLaps\(step[\s\S]{0,700}sdk\.write\.interactLoc\(loc\.x, loc\.y, loc\.id, 1\)/);
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /step\.do === "lap"[\s\S]{0,600}Agility\.runLaps\(step[\s\S]{0,700}sdk\.client\.write\.interactLoc\(loc\.x, loc\.y, loc\.id, 1\)/);
     assert.match(src, /lapping \? Agility\.next\(/);
 });
 
@@ -122,7 +113,7 @@ test("one failed lap after good ones does not bench the course; two in a row do 
 test("a course start the index could not answer is asked again; a found one is kept (World.of courseStart)", () => {
     const World = require("../../../../living-player/src/World.LivingPlayer.js");
     let calls = 0;
-    const sdk = { self: () => ({ id: 1 }), nearestIndexedObject: () => { calls++; if (calls === 1) throw new Error("not ready"); return { x: 3273, y: 3195, z: 0 }; } };
+    const sdk = fakeSdk({ self: () => ({ id: 1 }), nearestIndexedObject: () => { calls++; if (calls === 1) throw new Error("not ready"); return { x: 3273, y: 3195, z: 0 }; } });
     const world = World.of(sdk);
     const course = { key: "alkharid", obstacles: [{ index: 1, objects: [11633] }] };
     assert.strictEqual(world.courseStart(course), null);
@@ -144,14 +135,14 @@ test("on a course's roof the lap is finished before anything else (live: Fresh 4
     // Another course chosen from up here is reached by finishing this one (live 2026-12-23: seven bots on Draynor's and Shayzien's
     // roofs, "No route from (3094, 3255, 3)" to Al Kharid's).
     assert.strictEqual(Agility.finishFirst({ do: "lap", course: "another" }, { courses: COURSES, here: roof, nearby })?.course, s.course);
-    assert.doesNotMatch(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /> 0 && step\?\.do !== "lap"\) \{\s+const finish = Agility/);
+    assert.doesNotMatch(require("./fixtures/source.cjs").source(), /> 0 && step\?\.do !== "lap"\) \{\s+const finish = Agility/);
     // The plugin puts it in front of the step it chose.
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const finish = \(here\?\.z \?\? 0\) > 0 \? Agility\.finishFirst\(step, \{ courses: world\.courses\(\), here, nearby: /);
 });
 
 test("the plugin: stuck finishing a course from mid-way (two failed tries), it casts Home Teleport instead of trying again", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(Places\.streak\(places, finish\.k\) >= 2 && !inDeathsOffice\(sdk\)\) step = \{ do: "home"/);
     // And when agility is what it chose: its own resume lap that failed twice from the roof (Tamsin, Varrock clothes line).
     assert.match(src, /else if \(step\?\.do === "lap" && step\.resumeAt != null && \(here\?\.z \?\? 0\) > 0 && Places\.streak\(places, step\.k\) >= 2 && !inDeathsOffice\(sdk\)\)\s+step = \{ do: "home"/);
@@ -169,11 +160,11 @@ test("stuck at an obstacle it had just crossed, it goes on to the next one in vi
 
 test("a lap stuck beside an obstacle it has crossed clicks the one ahead", async () => {
     const at = { x: 3210, y: 3414, z: 3 }, log = [];
-    const r = await Agility.runLaps({ obstacles: [[14412], [14413], [14414]], resumeAt: 1, laps: 1 }, {
+    const r = await Agility.runLaps({ obstacles: [[14412], [14413], [14414]], resumeAt: 1, laps: 1 }, fakeSdk({
         pos: () => ({ ...at }), near: () => [{ id: 14413, x: 3213, y: 3414, z: 3 }, { id: 14414, x: 3200, y: 3416, z: 3 }], xp: () => 0, serial: () => 0, said: () => [],
         wait: async () => {}, moving: () => false, stop: () => false, walk: async () => { throw new Error("a roof has no walk back"); },
         click: loc => { log.push(loc.id); if (loc.id === 14414) at.x = 3199; },
-    });
+    }));
     assert.deepEqual(log, [14413, 14414]);
     assert.equal(r.laps, 1);
 });
@@ -188,7 +179,7 @@ test("no course is out of reach for its distance: a near one first, else the far
 // taken for the obstacle done, and "lost at obstacle 4" four times.
 function course({ fenced }) {
     const at = { x: 2554, y: 3554, z: 0 }, log = [], state = { xp: 0, serial: 0, said: [] };
-    return { log, state, io: {
+    return { log, state, io: fakeSdk({
         pos: () => ({ ...at }), near: () => [{ id: 1, x: 2551, y: 3550, z: 0 }, { id: 2, x: 2550, y: 3546, z: 0 }], xp: () => state.xp, serial: () => state.serial,
         wait: async () => {}, moving: () => false, stop: () => false,
         said: since => state.said.filter(m => m.serial > since).map(m => m.text),
@@ -198,7 +189,7 @@ function course({ fenced }) {
             if (fenced && at.x > 2552) { at.y = at.y === 3554 ? 3541 : 3554; state.said.push({ serial: ++state.serial, text: "I can't reach that!" }); return; }
             at.x -= 1; at.y = loc.id === 1 ? 3549 : 3546; state.xp += 10;
         },
-    } };
+    }) };
 }
 
 test("an obstacle the game says it cannot reach is not done: it walks to the course's own start and laps", async () => {
@@ -246,7 +237,7 @@ test("a floor with stairs down it can walk to is a house, not a course's roof", 
     assert.strictEqual(first(stairs, () => false)?.do, "lap", "the house next door's");
     assert.strictEqual(first({ ...stairs, options: ["Climb-up"] }, () => true)?.do, "lap");
     assert.strictEqual(first({ ...stairs, z: 2 }, () => true)?.do, "lap");
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Agility\.finishFirst\(step, \{[^\n]*walksTo: /);
 });
 
@@ -256,7 +247,7 @@ function upstairs(at, { floors }) {
     const log = [], state = { xp: 0, serial: 0, said: [] };
     const locs = [{ id: 1, x: 2538, y: 3545, z: 0, name: "Obstacle net", options: ["Climb-over"] }, { id: 2, x: 2535, y: 3547, z: 1, name: "Balancing ledge", options: ["Walk-across"] },
         ...(floors ? [{ id: 9, x: 2532, y: 3545, z: 1, name: "Ladder", options: ["Climb-down"] }] : []), { id: 3, x: 2536, y: 3553, z: 0, name: "Crumbling wall", options: ["Climb-over"] }];
-    return { log, io: {
+    return { log, io: fakeSdk({
         pos: () => ({ ...at }), near: () => locs.filter(l => l.z === at.z), xp: () => state.xp, serial: () => state.serial, wait: async () => {}, moving: () => false, stop: () => false,
         said: since => state.said.filter(m => m.serial > since).map(m => m.text), walk: async margin => { log.push("walk " + margin); Object.assign(at, { x: 2540, y: 3545, z: 0 }); return "ok"; },
         click: loc => {
@@ -265,7 +256,7 @@ function upstairs(at, { floors }) {
             Object.assign(at, loc.id === 1 ? { x: 2537, y: 3546, z: 1 } : loc.id === 2 ? { x: 2532, y: 3547 } : loc.id === 9 ? { x: 2532, y: 3546, z: 0 } : { x: 2538, y: 3553 });
             if (loc.id !== 9) state.xp += 10;
         },
-    } };
+    }) };
 }
 test("the next obstacle a floor down: by the ladder there, and the lap goes on", async () => {
     const c = upstairs({ x: 2541, y: 3545, z: 0 }, { floors: true });

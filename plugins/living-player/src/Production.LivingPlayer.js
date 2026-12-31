@@ -34,7 +34,7 @@ const sets = (m, poss) => Math.min(...m.method.inputs.map(i => Math.floor(carrie
 const { nearFirst, byFloor, floorCost } = require("./World.LivingPlayer");
 /**
  * The nearest placed station for a method (null for a combine, or when the map has none within reach it has not avoided). A station the
- * game refuses until a quest is done (`quests`, sdk.read.objectSites: Cam Torum's Forge, Doric's anvil) is skipped until `questDone` says each is.
+ * game refuses until a quest is done (`quests`, sdk.client.read.objectSites: Cam Torum's Forge, Doric's anvil) is skipped until `questDone` says each is.
  */
 function stationFor(world, m, here, places, now, questDone = () => true, reach = Infinity) {
     const locs = m.method.at?.locs ?? [];

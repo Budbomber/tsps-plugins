@@ -2,6 +2,7 @@
 
 // Every kind of Quest Helper step, played from what the bridge sends (owner, 2026-12-22: "blanket do the quests"). The texts and
 // requirements are Quest Helper's own; the live ones are the steps the 50-bot run of 22 Dec was held on.
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const H = require("../../../../living-player/src/Helper.LivingPlayer.js");
@@ -199,21 +200,21 @@ test("the new steps are judged like the others: the helper moving on is progress
 });
 
 // The clicks themselves, through the plugin's own code (LivingPlayer.plugin.js playWords) on a fake client.
-const plugin = require("../../../../living-player/src/LivingPlayer.plugin.js");
+const plugin = require("./fixtures/source.cjs").player();
 function client({ inv = [], npcs = [], locs = [], ground = [], menu = null, onUse = () => {}, emotes = null, aboard = null, boards = false, helm = true, sail = () => true, says = null } = {}) {
     const log = [];
     let on = aboard;
     let items = inv;
     const chat = [{ type: "game", text: "You cannot board your boat as it is capsized. (an hour ago)", serial: 1 }];
-    const sdk = {
+    const sdk = fakeSdk({
         ...(says ? { getChat: ({ limit = 100 } = {}) => chat.slice(-limit) } : {}),
         getInventory: () => items, getNearbyNpcs: () => npcs, getNearbyLocs: () => locs, getGroundItems: () => ground, getCreationMenu: () => menu, getDialog: () => null,
         useItem: (slot, option) => log.push(["item", slot, option]), clickComponent: (id, n) => log.push(["widget", id, n]),
         clickComponentWithOption: (id, n, slot, item) => log.push(["widget", id, n, slot, item]), waitForTicks: async () => {},
         ...(emotes ? { emotes: () => emotes, emote: index => log.push(["emote", index]) } : {}), self: () => 1, aboard: () => on === true,
-    };
+    });
     const ok = { success: true };
-    const actions = {
+    const actions = fakeSdk({
         useItemOnItem: async (a, b) => { log.push(["combine", a.name, b.name]); items = onUse(items) ?? items; return ok; },
         makeFromMenu: async what => { log.push(["make", what]); return ok; },
         interactNpc: async (n, o) => { log.push(["npc", n.name, o]); return ok; }, interactLoc: async (l, o) => {
@@ -224,7 +225,7 @@ function client({ inv = [], npcs = [], locs = [], ground = [], menu = null, onUs
         },
         sailTo: async (x, y, tolerance) => { log.push(["sail", x, y, tolerance]); return sail(tolerance) ? ok : { success: false, reason: "cant_reach", message: "No way over open water" }; },
         pickupItem: async g => { log.push(["take", g.name]); return ok; },
-    };
+    });
     const run = async (step, more = {}) => { const result = {}; await plugin.playWords({ ...more, sdk, actions, step, result, through: async click => click, talkOn: async () => { log.push(["talk"]); } }); return { log, result }; };
     return { run, log };
 }
@@ -260,13 +261,12 @@ test("playing it: an item's own option, an interface's highlighted parts, and wh
 });
 
 test("an inventory item's options come from the item's own data when the SDK lists none (test bed 2026-12-22: Hunter said \"shows no Lay option\", lamps clicked option 1)", () => {
-    const { adapt } = require("../../../../living-player/src/Sdk.LivingPlayer.js");
+    const { bagItems } = require("../../../../living-player/src/Bag.LivingPlayer.js");
     let asked = 0;
-    const raw = { client: { read: { getInventory: () => [{ slot: 0, id: 10006, name: "Bird snare", count: 1 }, { slot: 1, id: 7, name: "Odd", options: ["Own"] }] }, queries: {}, actions: {}, write: {} },
+    const sdk = { client: { read: { getInventory: () => [{ slot: 0, id: 10006, name: "Bird snare", count: 1 }, { slot: 1, id: 7, name: "Odd", options: ["Own"] }] }, queries: {}, actions: {}, write: {} },
         data: { cache: {}, server: {}, db: { item: id => { asked++; return { id, actions: ["Lay", null, null, null, "Drop"] }; } } } };
-    const { sdk } = adapt({ sdk: raw, actions: {} });
-    assert.deepEqual(sdk.getInventory().map(i => i.options), [["Lay", null, null, null, "Drop"], ["Own"]]);
-    sdk.getInventory();
+    assert.deepEqual(bagItems(sdk).map(i => i.options), [["Lay", null, null, null, "Drop"], ["Own"]]);
+    bagItems(sdk);
     assert.equal(asked, 1, "looked up once an item");
 });
 
@@ -391,12 +391,12 @@ test("playing it: aboard it takes the helm and sails there; ashore it boards by 
 test("a step to sail with no boat in view goes to where a first boat is moored and boards it there", async () => {
     const step = { do: "qh-sail", at: { x: 3013, y: 2998, z: 0 }, why: "Sail to the crate." }, plank = { id: 59831, name: "Gangplank", options: ["Board", "Examine"], x: 3070, y: 2987, distance: 1 };
     const locs = [], c = client({ aboard: false, locs, boards: true }), walks = [];
-    const went = await c.run(step, { dock: { x: 3069, y: 2987, z: 0 }, walk: async (at, near) => { walks.push([at.x, at.y, near]); locs.push(plank); return "ok"; } });
+    const went = await c.run(step, fakeSdk({ dock: { x: 3069, y: 2987, z: 0 }, walk: async (at, near) => { walks.push([at.x, at.y, near]); locs.push(plank); return "ok"; } }));
     assert.deepEqual(walks, [[3069, 2987, 3]]);
     assert.deepEqual(went.log.map(l => l[0] + " " + l[1]), ["loc Gangplank", "loc Helm", "sail 3013", "loc Helm", "talk undefined"]);
-    const lost = await client({ aboard: false }).run(step, { dock: { x: 3069, y: 2987, z: 0 }, walk: async () => "failed: The way to (3069, 2987, 0) needs: COINS=1700" });
+    const lost = await client({ aboard: false }).run(step, fakeSdk({ dock: { x: 3069, y: 2987, z: 0 }, walk: async () => "failed: The way to (3069, 2987, 0) needs: COINS=1700" }));
     assert.match(lost.result.click.message, /^not aboard a boat, .*its dock: The way to .* COINS=1700/);
-    assert.match(pluginSource(), /first: sdk\.sailingDock\?\.\(\) \?\? null, planks: .*recover: .*walk: /);
+    assert.match(pluginSource(), /first: sdk\.data\.server\.sailingDock\?\.\(\) \?\? null, planks: .*recover: .*walk: /);
 });
 
 // Live 2026-12-26 (Crab Quest, The Red Reef): the raft gone down, "lost at sea" at the plank and never asked back, so no other voyage.
@@ -514,9 +514,9 @@ test("\"Use the key to open the gate\" uses the key it holds on the gate", () =>
 });
 
 test("a bag item is clicked by its option's words, as a client sends it (Read, Drink, Dig: quests listen for the word, not the number)", async () => {
-    const { playWords } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { playWords } = require("./fixtures/source.cjs").player();
     const sent = [];
-    const sdk = { getInventory: () => [{ slot: 3, id: 2886, name: "Battered book", options: [null, "Read", null, null, "Drop"] }], useItem: (...a) => sent.push(a), waitForTicks: async () => {} };
+    const sdk = fakeSdk({ getInventory: () => [{ slot: 3, id: 2886, name: "Battered book", options: [null, "Read", null, null, "Drop"] }], useItem: (...a) => sent.push(a), waitForTicks: async () => {} });
     await playWords({ sdk, actions: {}, step: { do: "qh-item", verb: "read", ids: [2886], item: "Battered book", why: "Read the battered book." }, result: {}, talkOn: async () => {} });
     assert.deepEqual(sent, [[3, "Read"]]);
 });
@@ -596,11 +596,11 @@ test("a fare the planner says is in the bank is a fare to fetch (Tribal Totem: '
 function talking(script, { varbits = {} } = {}) {
     let i = 0, wait = 0; const clicked = [];
     const now = () => (i < script.length && typeof script[i] !== "number" ? script[i] : null);
-    return { clicked, left: () => script.length - i, sdk: {
+    return { clicked, left: () => script.length - i, sdk: fakeSdk({
         getDialog: now, getChat: () => [], getVarbit: id => (typeof varbits === "function" ? varbits(i, id) : varbits[id] ?? 0),
         continueDialog: () => { i += 1; }, clickDialog: n => { clicked.push(script[i].options[n]); i += 1; },
         waitForTicks: async n => { for (let t = 0; t < n; t++) if (typeof script[i] === "number" && ++wait >= script[i]) { i += 1; wait = 0; } },
-    } };
+    }) };
 }
 const say = (text, speaker = "Sid") => ({ kind: "npc", speaker, text });
 
@@ -615,7 +615,7 @@ test("the thing named on the very tile a step points at comes before a longer na
 
 test("told that everything it wears must come off, it all comes off (Hopespear's Will's goblin potion, drunk 77 times)", async () => {
     const worn = [{ id: 1, name: "Helm of Neitiznot", slot: 0 }, { id: 2, name: "Abyssal whip", slot: 3 }, { id: -1 }, { id: 3, name: "Dragon boots", slot: 10 }], off = [];
-    const sdk = { getEquipment: () => worn }, actions = { unequipItem: async i => { off.push(i.name); return { success: true }; } };
+    const sdk = fakeSdk({ getEquipment: () => worn }), actions = fakeSdk({ unequipItem: async i => { off.push(i.name); return { success: true }; } });
     const said = "You must unequip all of your items before transforming into a goblin so that they don't get damaged.";
     assert.deepEqual(await Q.freeHands({ sdk, actions, said }), ["Helm of Neitiznot", "Abyssal whip", "Dragon boots"]);
     off.length = 0;
@@ -628,7 +628,7 @@ test("told that everything it wears must come off, it all comes off (Hopespear's
 test("asked whether it is ready by a talk on the way, it says not yet while the boxes of bandages stand there untouched", async () => {
     const options = ["Can you remind me what this trial involves?", "No, I'm not quite ready yet.", "Yes! I'm ready."];
     const ask = async ({ held = 0, boxes = true, text = "Climb up the staircase in the tower to the first challenge." } = {}) => { let open = true; const said = [];
-        const sdk = { getInventory: () => Array(held).fill({ name: "Bandages" }), getNearbyLocs: () => (boxes ? [{ name: "Medical box", options: ["Take-from", "Take-many"], x: 1, y: 1 }] : []), getDialog: () => (open ? { options } : null), clickDialog: i => { said.push(options[i]); open = false; }, waitForTicks: async () => {}, isInterfaceOpen: () => false };
+        const sdk = fakeSdk({ getInventory: () => Array(held).fill({ name: "Bandages" }), getNearbyLocs: () => (boxes ? [{ name: "Medical box", options: ["Take-from", "Take-many"], x: 1, y: 1 }] : []), getDialog: () => (open ? { options } : null), clickDialog: i => { said.push(options[i]); open = false; }, waitForTicks: async () => {}, isInterfaceOpen: () => false });
         await Q.readScene({ sdk, actions: {}, prefer: ["Yes! I'm ready."], quiet: 1, most: 3, text }); return said; };
     assert.deepEqual(await ask(), ["No, I'm not quite ready yet."]);
     assert.deepEqual(await ask({ held: 10 }), ["Yes! I'm ready."]);
@@ -638,7 +638,7 @@ test("asked whether it is ready by a talk on the way, it says not yet while the 
 
 test("what must come off comes off with a full bag too: one piece of spare food goes for each", async () => {
     const client = foods => { let bag = [...Array(foods).fill("Shark"), ...Array(28 - foods).fill("Rune")].map((name, slot) => ({ name, slot, options: name === "Shark" ? ["Eat", "Drop"] : ["Drop"] })), on = [{ id: 1, name: "Bandos chestplate", slot: 4 }, { id: 2, name: "Bandos tassets", slot: 7 }];
-        const did = []; return { did, sdk: { getInventory: () => bag, getEquipment: () => on, waitForTicks: async () => {}, useItem: (slot, option) => { did.push(option); bag = bag.filter(b => b.slot !== slot); } },
+        const did = []; return { did, sdk: fakeSdk({ getInventory: () => bag, getEquipment: () => on, waitForTicks: async () => {}, useItem: (slot, option) => { did.push(option); bag = bag.filter(b => b.slot !== slot); } }),
             actions: { unequipItem: async i => { if (bag.length >= 28) return { success: false }; on = on.filter(o => o !== i); bag = [...bag, { name: i.name, slot: 40 + i.id, options: ["Wear", "Drop"] }]; return { success: true }; } } }; };
     const said = "You must unequip all of your items before transforming into a goblin so that they don't get damaged.";
     const full = client(23);
@@ -661,7 +661,7 @@ test("the jester's act: each trick the king calls for is pressed once on the pan
     const orders = ["Talk, fool", "Dance, fool", "Pie in your face", "Dance, fool", "Jig, you fool"], GAP = 16, OPENS = 2, ENDS = OPENS + orders.length * GAP, THANKS = ENDS + 10;
     let tick = 0, step = 0; const pressed = [];
     const open = () => step > 0 && tick >= 1 && tick < ENDS, at = () => Math.floor((tick - OPENS) / GAP);
-    const sdk = {
+    const sdk = fakeSdk({
         getDialog: () => (step === 0 ? say("Amuse me.", "Mawnis Burowgar") : step === 1 && tick >= THANKS ? say("Splendid!", "Mawnis Burowgar") : null),
         getChat: () => [], getVarbit: () => 0, continueDialog: () => { step += 1; }, location: () => ({ x: 6500, y: 90, z: 0 }), self: () => ({}),
         getInterfaces: () => (open() ? [{ groupId: 506 }] : []),
@@ -670,7 +670,7 @@ test("the jester's act: each trick the king calls for is pressed once on the pan
         getNearbyNpcs: () => [{ name: "Guard", chat: "Ha ha!", chatTick: tick }, { name: "Mawnis Burowgar", chat: tick >= OPENS && (tick - OPENS) % GAP < 5 ? orders[at()] : null, chatTick: OPENS + at() * GAP }],
         clickComponent: uid => { pressed.push([at(), tricks[uid & 0xffff], (tick - OPENS) % GAP]); },
         waitForTicks: async n => { if (step > 0) tick += n; },
-    };
+    });
     assert.equal(await Q.readScene({ sdk, most: 40, quiet: Q.TALK_QUIET }), 2 + orders.length);
     assert.deepEqual(pressed.map(p => p[1]), ["Talk to puppet", "Dance", "Pie", "Dance", "Jig"]);
     assert.ok(pressed.every(p => p[2] < 10), "within the ten ticks the king waits");
@@ -679,8 +679,8 @@ test("the jester's act: each trick the king calls for is pressed once on the pan
 
 test("without such a panel a talk that is over is left as quickly as before, whatever is said around it", async () => {
     let i = 0, waited = 0;
-    const sdk = { getDialog: () => (i ? null : say("Hello.")), getChat: () => [], getVarbit: () => 0, continueDialog: () => { i = 1; }, waitForTicks: async n => { waited += n; },
-        getInterfaces: () => [{ groupId: 149 }], interfaceComponents: () => [{ id: 1, uid: 1, text: "Dance" }], getNearbyNpcs: () => [{ chat: "Dance, fool", chatTick: 1 }], clickComponent: () => assert.fail("nothing to press") };
+    const sdk = fakeSdk({ getDialog: () => (i ? null : say("Hello.")), getChat: () => [], getVarbit: () => 0, continueDialog: () => { i = 1; }, waitForTicks: async n => { waited += n; },
+        getInterfaces: () => [{ groupId: 149 }], interfaceComponents: () => [{ id: 1, uid: 1, text: "Dance" }], getNearbyNpcs: () => [{ chat: "Dance, fool", chatTick: 1 }], clickComponent: () => assert.fail("nothing to press") });
     assert.equal(await Q.readScene({ sdk, quiet: 4 }), 1);
     assert.ok(waited <= 6);
 });
@@ -837,8 +837,8 @@ test("the check after healing lets the same stranded quest fight go on (Merlin's
     // Nor out of the quest's own copy of a place, which has no bank and would start over (A Soul's Bane's rage room, wave 41).
     assert.equal(shortAfterHealing(mordred, { have: 0, want: 8, copied: true }), null);
     assert.equal(shortAfterHealing({ do: "fight" }, { have: 0, want: 8, copied: true }), "food after healing (0/8)");
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
-    assert.match(src, /Food\.shortAfterHealing\(step, \{ here: [^\n]*have: [^\n]*copied: Questing\.ownBattle\(step\) \|\| \(sdk\.location\(sdk\.self\(\)\)\?\.x \?\? 0\) >= Questing\.INSTANCE_X/);
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /Food\.shortAfterHealing\(step, \{ here: [^\n]*have: [^\n]*copied: Questing\.ownBattle\(step\) \|\| \(sdk\.client\.read\.location\(sdk\.client\.read\.self\(\)\)\?\.x \?\? 0\) >= Questing\.INSTANCE_X/);
     assert.equal(shortAfterHealing({ do: "qh-loc" }, { have: 0, want: 16 }), null);
 });
 
@@ -856,7 +856,7 @@ test("no route from an upper floor to a step on another one: the ladder in view 
 
 test("an item someone else just took is waited for where it lies (Ernest's fish food, three players on one spawn)", async () => {
     let tick = 0;
-    const sdk = { waitForTicks: async n => { tick += n; }, getGroundItems: () => (tick >= 30 ? [{ id: 272, x: 1, y: 1 }] : []) };
+    const sdk = fakeSdk({ waitForTicks: async n => { tick += n; }, getGroundItems: () => (tick >= 30 ? [{ id: 272, x: 1, y: 1 }] : []) });
     const find = list => list.find(i => i.id === 272) ?? null;
     assert.equal((await Q.groundItem({ sdk, find }))?.id, 272);
     assert.ok(tick >= 30 && tick < 40);
@@ -871,7 +871,7 @@ test("someone the words want out of the room is waited out (The Knight's Sword: 
     assert.equal(W.absent("Search the cupboard."), null);
     let tick = 0;
     const cupboard = { x: 2984, y: 3336, z: 2 };
-    const sdk = { waitForTicks: async n => { tick += n; }, getNearbyNpcs: () => [{ name: "Sir Vyvin", x: tick < 40 ? 2986 : 2984, y: tick < 40 ? 3335 : 3343, z: 2 }] };
+    const sdk = fakeSdk({ waitForTicks: async n => { tick += n; }, getNearbyNpcs: () => [{ name: "Sir Vyvin", x: tick < 40 ? 2986 : 2984, y: tick < 40 ? 3335 : 3343, z: 2 }] });
     assert.equal(await Q.waitGone({ sdk, name: "sir vyvin", loc: cupboard }), true);
     assert.ok(tick >= 40 && tick < 50);
     tick = -5000;
@@ -929,7 +929,7 @@ test("an item whose accepted kinds include one that stacks still fills the bag (
 test("what an item used on someone or something says is read to its end, and what a click hands over counts (Rantz's arrows, Tribal Totem's label, Clock Tower's black cog)", async () => {
     // Used on Rantz: the box opens, and only reading it on takes the arrows.
     let open = false, taken = false;
-    const sdk = { getDialog: () => (open ? { text: "Rantz takes six ogre arrows off you." } : null), getInventory: () => (taken ? [{ id: 21, name: "Black cog" }] : []) };
+    const sdk = fakeSdk({ getDialog: () => (open ? { text: "Rantz takes six ogre arrows off you." } : null), getInventory: () => (taken ? [{ id: 21, name: "Black cog" }] : []) });
     const talkOn = async () => { if (open) { open = false; taken = true; } };
     const through = async (click, again) => (click?.success === false ? { ...click, doors: true } : click);
     const used = await Q.clickAndTalk({ sdk, act: async () => { open = true; return { success: true }; }, through, talkOn });
@@ -947,14 +947,14 @@ test("what an item used on someone or something says is read to its end, and wha
 test("an item on the ground the step only looks at is clicked by the step's own word, not taken (Fallen From Grace: the large hat's one option is Investigate)", async () => {
     const hat = { id: 34044, name: "Large hat", x: 2556, y: 2198, z: 0 }, sent = [];
     let ticks = 0, open = false, read = 0;
-    const sdk = { pickup: (...a) => sent.push(a), getDialog: () => (open ? { text: "That looks like a hat." } : null), waitForTicks: async n => { ticks += n; if (ticks >= 4 && sent.length && !read) open = true; } };
+    const sdk = fakeSdk({ pickup: (...a) => sent.push(a), getDialog: () => (open ? { text: "That looks like a hat." } : null), waitForTicks: async n => { ticks += n; if (ticks >= 4 && sent.length && !read) open = true; } });
     const talkOn = async () => { open = false; read += 1; };
     const seen = await Q.lookAt({ sdk, item: hat, text: "Investigate the large hat on a basalt column in the south west of the island.", talkOn });
     assert.deepEqual([seen.success, sent, read], [true, [[2556, 2198, 34044, "Investigate"]], 1]);
     // A step that takes it is no look, and one that says nothing back is left to the taking.
     assert.equal(await Q.lookAt({ sdk, item: hat, text: "Pick up the large hat.", talkOn }), null);
-    assert.equal(await Q.lookAt({ sdk: { ...sdk, getDialog: () => null }, item: hat, text: "Investigate the large hat.", talkOn }), null);
-    assert.equal(await Q.lookAt({ sdk: { ...sdk, pickup: () => { throw new Error("hidden"); } }, item: hat, text: "Inspect the large hat.", talkOn }), null);
+    assert.equal(await Q.lookAt({ sdk: fakeSdk({ ...sdk, getDialog: () => null }), item: hat, text: "Investigate the large hat.", talkOn }), null);
+    assert.equal(await Q.lookAt({ sdk: fakeSdk({ ...sdk, pickup: () => { throw new Error("hidden"); } }), item: hat, text: "Inspect the large hat.", talkOn }), null);
 });
 
 test("a step with no words uses what it lights up: on the object (Dwarf Cannon's toolkit), or by the item's own option (Jungle Potion's grimy herb)", () => {
@@ -1026,8 +1026,8 @@ test("getting ready for a quest does not fill the bag, and what it got ready wit
 
 test("a menu that asks how many is answered with one, never continued for ever (22 Dec: Rantz's chest, 900 lines)", async () => {
     let open = true, ticks = 0; const made = [];
-    const sdk = { getDialog: () => (open ? { kind: "statement", text: "How many would you like to take?" } : null), getCreationMenu: () => (open ? { title: "How many would you like to take?", items: [{ index: 0, id: 2871, name: "Ogre bellows" }] } : null),
-        makeItem: (item, n) => { made.push([item, n]); open = false; }, continueDialog: () => {}, getChat: () => [], waitForTicks: async n => { ticks += n; } };
+    const sdk = fakeSdk({ getDialog: () => (open ? { kind: "statement", text: "How many would you like to take?" } : null), getCreationMenu: () => (open ? { title: "How many would you like to take?", items: [{ index: 0, id: 2871, name: "Ogre bellows" }] } : null),
+        makeItem: (item, n) => { made.push([item, n]); open = false; }, continueDialog: () => {}, getChat: () => [], waitForTicks: async n => { ticks += n; } });
     await Q.readScene({ sdk, result: {}, most: 40, quiet: 4 });
     assert.deepEqual([made, ticks < 20], [[[0, 1]], true]);
 });
@@ -1037,8 +1037,8 @@ test("a make menu that opens in a talk is answered with what the step's words na
     const rows = ["Unfired pot", "Unfired pie dish", "Unfired bowl", "Unfired plant pot", "Unfired pot lid"].map((name, n) => ({ index: n + 1, name }));
     const asked = async text => {
         let open = true; const made = [];
-        const sdk = { getDialog: () => (open ? { kind: "statement", text: "How many do you wish to make?" } : null), getCreationMenu: () => (open ? { items: rows } : null),
-            makeItem: (item, n) => { made.push([item, n]); open = false; }, continueDialog: () => {}, getChat: () => [], waitForTicks: async () => {} };
+        const sdk = fakeSdk({ getDialog: () => (open ? { kind: "statement", text: "How many do you wish to make?" } : null), getCreationMenu: () => (open ? { items: rows } : null),
+            makeItem: (item, n) => { made.push([item, n]); open = false; }, continueDialog: () => {}, getChat: () => [], waitForTicks: async () => {} });
         await Q.readScene({ sdk, result: {}, most: 40, quiet: 4, text });
         return made;
     };
@@ -1050,7 +1050,7 @@ test("a make menu that opens in a talk is answered with what the step's words na
 
 test("a line that stays however often it is continued is left after a while", async () => {
     let ticks = 0;
-    const sdk = { getDialog: () => ({ kind: "statement", text: "..." }), continueDialog: () => {}, getChat: () => [], waitForTicks: async n => { ticks += n; } };
+    const sdk = fakeSdk({ getDialog: () => ({ kind: "statement", text: "..." }), continueDialog: () => {}, getChat: () => [], waitForTicks: async n => { ticks += n; } });
     await Q.readScene({ sdk, result: {}, most: 40, quiet: 4 });
     assert.ok(ticks <= Q.SAME_LINE_MOST + 4, "left after " + ticks);
 });
@@ -1065,7 +1065,7 @@ test("\"use A on B, then use C on the D which emerges\": the second half, once t
 test("the second half of a use step is played as soon as its target shows, and left when it never does", async () => {
     const text = "Use the cheese on the mouse hole in the south room, then use the magnet on the mouse which emerges.";
     let ticks = 0; const used = [];
-    const world = (npcAt, bag) => ({ sdk: { getInventory: () => bag, getNearbyNpcs: () => (ticks >= npcAt ? [{ name: "Mouse", index: 4, x: 1, y: 1 }] : []), getNearbyLocs: () => [{ name: "Mouse hole", x: 2, y: 2 }], waitForTicks: async n => { ticks += n; } },
+    const world = (npcAt, bag) => ({ sdk: fakeSdk({ getInventory: () => bag, getNearbyNpcs: () => (ticks >= npcAt ? [{ name: "Mouse", index: 4, x: 1, y: 1 }] : []), getNearbyLocs: () => [{ name: "Mouse hole", x: 2, y: 2 }], waitForTicks: async n => { ticks += n; } }),
         actions: { useItemOnNpc: async (item, npc) => { used.push([String(item), npc.name]); return { success: true }; } }, text });
     assert.equal(await Q.secondUse(world(6, [{ name: "Magnet", id: 2410 }])), "magnet on Mouse");
     assert.equal(used.length, 1);
@@ -1073,7 +1073,7 @@ test("the second half of a use step is played as soon as its target shows, and l
     assert.equal(await Q.secondUse(world(1e9, [{ name: "Magnet", id: 2410 }])), null, "no mouse came");
     assert.equal(await Q.secondUse(world(0, [])), null, "no magnet");
     assert.equal(used.length, 1);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Questing\.secondUse\(\{ sdk, actions, text: step\.why, talkOn \}\)/, "played by the runner");
 });
 
@@ -1153,7 +1153,7 @@ test("room for a gift never puts away what the quest needs or handed over (22 De
     assert.deepEqual(spare.items, ["Logs"]);
     const later = Q.roomForGift(step, [...Array(24).fill("Pure essence"), ...bag.slice(24)], { bank: true }, makeRoom, { all: new Map([...bones, ["pure essence", 50]]), step: bones, handout: new Set(["silverlight key"]) });
     assert.deepEqual([later.items, later.yields], [["Pure essence"], true], "with nothing else, what the step does not use");
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /roomForGift\(step, inv\.map\(i => i\.name\), policy, Fighting\.makeRoom, \{ \.\.\.helperItems, handout, here, bankless: /);
 });
 
@@ -1179,7 +1179,7 @@ test("a step made for a quest's step is that quest's: its coins stay in the bag,
     assert.deepEqual(Q.forQuest({ do: "bank", items: ["Bones"] }, from), { do: "bank", items: ["Bones"], quest: "gd", questName: "Goblin Diplomacy", entry: "e" });
     assert.deepEqual(Q.forQuest({ do: "bank" }, { do: "fish" }), { do: "bank" });
     assert.ok(Q.purseFor({ do: "fight", quest: "gd" }) > 0, "a goblin killed for its mail: 2,909 coins banked and taken out again");
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /helperItems = \{ all: Helper\.holding\(asked\?\.result/);
     assert.match(src, /owed: life\?\.foodOwed/);
     assert.match(src, /foodOwed: Fighting\.foodOwedAfter\(life\?\.foodOwed, step\.step, Date\.now\(\)\)/);
@@ -1220,12 +1220,12 @@ test("a letter lock is turned to the word the step gives, the short way round, t
     names.push({ uid: uid(58), name: "enter" }, { uid: uid(59), name: "tribalenter" }, { uid: uid(61), name: "tribalenter2" });
     const lock = (open = true) => {
         const at = [...letters], log = [];
-        return { at, log, sdk: { getInterfaces: () => (open ? [{ groupId: 162 }, { groupId: G }] : [{ groupId: 162 }]), interfaceComponents: g => (g === G ? names : []), varbit: n => ["totemquest_combodoor_code1", "totemquest_combodoor_code2", "totemquest_combodoor_code3", "totemquest_combodoor_code4"].indexOf(n) + 1 || null,
+        return { at, log, sdk: fakeSdk({ getInterfaces: () => (open ? [{ groupId: 162 }, { groupId: G }] : [{ groupId: 162 }]), interfaceComponents: g => (g === G ? names : []), varbit: n => ["totemquest_combodoor_code1", "totemquest_combodoor_code2", "totemquest_combodoor_code3", "totemquest_combodoor_code4"].indexOf(n) + 1 || null,
             getVarbit: id => at[id - 1], waitForTicks: async () => {}, clickComponent: id => {
                 if (id === uid(59)) { log.push("enter " + at.map(n => String.fromCharCode(64 + n)).join("")); open = false; return; }
                 if (id === uid(58)) return; // the label round the button does nothing (live 2026-12-23: "entered KURT" for ever)
                 const n = id - uid(60), d = n % 2 ? 1 : -1, i = Math.floor(n / 2); log.push(i + (d > 0 ? "+" : "-")); at[i] = ((at[i] - 1 + d + 26) % 26) + 1;
-            } } };
+            } }) };
     };
     const a = lock();
     assert.equal((await Q.turnLock({ sdk: a.sdk, text: "Click the highlighted arrows to move the slots to the solution 'KURT'." })).success, true);
@@ -1242,13 +1242,13 @@ function pipes({ open = true, placed = [], opens = true, z = 2 } = {}) {
     const parts = [{ uid: uid(9), name: "tol_pipe_piece02" }, { uid: uid(10), name: "tol_pipe_piece01" }, { uid: uid(15), name: "tol_pipe_rotate_button" }];
     const text = "Calibrate the pipe machine. Select pipe pieces on the right side of the UI to see where to put them.";
     const step = { do: "qh-words", quest: "tower_of_life", why: text, helper: { kind: "PuzzleStep", text } };
-    const sdk = { getInterfaces: () => (open ? [{ groupId: 162 }, { groupId: G }] : [{ groupId: 162 }]), interfaceComponents: g => (g === G ? parts : []), waitForTicks: async () => {}, self: () => 1, location: () => here,
+    const sdk = fakeSdk({ getInterfaces: () => (open ? [{ groupId: 162 }, { groupId: G }] : [{ groupId: 162 }]), interfaceComponents: g => (g === G ? parts : []), waitForTicks: async () => {}, self: () => 1, location: () => here,
         getInventory: () => [], getDialog: () => null, getNearbyNpcs: () => [], getGroundItems: () => [], getNearbyLocs: () => (here.x > 2600 && here.z === z ? [{ name: "Pipe machine", id: 21943, x: at.x, y: at.y, options: ["Fix", "Examine"] }, { name: "Crate", id: 1, x: 2651, y: 3216, options: ["Search"] }] : []),
         clickComponent: id => {
             const part = parts.find(p => p.uid === id).name; log.push(part);
             if (/piece/.test(part)) { if (!placed.includes(part)) hand = part; } else { placed.push(hand); hand = null; }
-        } };
-    const actions = { interactLoc: async (l, o) => { log.push([l.name, o]); open = opens; return { success: true }; }, walkTo: async (x, y, r, o) => { log.push(["walk", x, y, o.z]); here = { x, y: y + 1, z: o.z }; return { success: true }; } };
+        } });
+    const actions = fakeSdk({ interactLoc: async (l, o) => { log.push([l.name, o]); open = opens; return { success: true }; }, walkTo: async (x, y, r, o) => { log.push(["walk", x, y, o.z]); here = { x, y: y + 1, z: o.z }; return { success: true }; } });
     const again = async () => (open && hand ? { ...step, do: "qh-widget", clicks: [{ id: uid(15), child: -1, itemId: -1 }] } : step);
     const run = async (worked = at) => { const result = {}; await plugin.playWords({ sdk, actions, step, result, through: async c => c, talkOn: async () => {}, again, worked }); return result; };
     return { run, log, far: () => { here = { x: 2500, y: 3000, z: 0 }; } };
@@ -1284,10 +1284,10 @@ test("the guide lights a button of a window that is shut: what it opens from is 
     const G = 189, log = [], at = { x: 2390, y: 9826, z: 0 }, lit = { id: G * 65536 + 39, child: -1, itemId: -1 };
     let open = false, done = false;
     const step = { do: "qh-widget", quest: "the_eyes_of_glouphrie", why: "Click the submit button.", clicks: [lit], helper: { kind: "WidgetStep", text: "Click the submit button." } };
-    const sdk = { getInterfaces: () => (open ? [{ groupId: G }] : []), isInterfaceOpen: g => open && g === G, interfaceComponents: () => [], waitForTicks: async () => {}, self: () => 1, location: () => ({ x: 2410, y: 9819, z: 0 }),
+    const sdk = fakeSdk({ getInterfaces: () => (open ? [{ groupId: G }] : []), isInterfaceOpen: g => open && g === G, interfaceComponents: () => [], waitForTicks: async () => {}, self: () => 1, location: () => ({ x: 2410, y: 9819, z: 0 }),
         getInventory: () => [], getDialog: () => null, getNearbyNpcs: () => [], getNearbyLocs: () => [{ name: "Oaknock's Machine", id: 17282, x: at.x, y: at.y, options: ["Operate", "Examine"] }],
-        clickComponent: id => { log.push(id & 65535); if (open) done = true; } };
-    const actions = { interactLoc: async (l, o) => { log.push([l.name, o]); open = true; return { success: true }; }, walkTo: async () => ({ success: true }) };
+        clickComponent: id => { log.push(id & 65535); if (open) done = true; } });
+    const actions = fakeSdk({ interactLoc: async (l, o) => { log.push([l.name, o]); open = true; return { success: true }; }, walkTo: async () => ({ success: true }) });
     const again = async () => (done ? { do: "qh-npc", why: "Talk to Brimstail." } : step);
     const play = async worked => { const result = {}; await plugin.playWords({ sdk, actions, step, result, through: async c => c, talkOn: async () => {}, again, worked }); return result; };
     await play(at);
@@ -1305,9 +1305,9 @@ test("a window whose own Close button only the player's client answers is closed
     let open = true;
     const play = async why => {
         const step = { do: "qh-widget", quest: "the_blood_moon_rises", why, clicks: [lit], helper: { kind: "WidgetStep", text: why } }, result = {};
-        const sdk = { getInterfaces: () => (open ? [{ groupId: G }] : []), isInterfaceOpen: g => open && g === G, interfaceComponents: () => [], waitForTicks: async () => {}, self: () => 1, location: () => ({ x: 2347, y: 7372, z: 0 }),
-            getInventory: () => [], getDialog: () => null, getNearbyNpcs: () => [], getNearbyLocs: () => [], clickComponent: id => { log.push(id & 65535); } };
-        const actions = { closeInterface: async () => { log.push("close"); open = false; return { success: true }; }, walkTo: async () => ({ success: true }) };
+        const sdk = fakeSdk({ getInterfaces: () => (open ? [{ groupId: G }] : []), isInterfaceOpen: g => open && g === G, interfaceComponents: () => [], waitForTicks: async () => {}, self: () => 1, location: () => ({ x: 2347, y: 7372, z: 0 }),
+            getInventory: () => [], getDialog: () => null, getNearbyNpcs: () => [], getNearbyLocs: () => [], clickComponent: id => { log.push(id & 65535); } });
+        const actions = fakeSdk({ closeInterface: async () => { log.push("close"); open = false; return { success: true }; }, walkTo: async () => ({ success: true }) });
         await plugin.playWords({ sdk, actions, step, result, through: async c => c, talkOn: async () => {}, again: async () => (open ? step : { do: "qh-loc", why: "Go on." }), worked: null });
         return result;
     };
@@ -1320,7 +1320,7 @@ test("a window whose own Close button only the player's client answers is closed
 
 test("a lit label with no button told of near it: the part named as its button is clicked (Hopespear's Will's Confirm)", () => {
     const at = n => (739 << 16) | n, parts = [{ uid: at(31), name: "confirm", text: "Confirm" }, { uid: at(30), name: "confirm_button" }, { uid: at(12), name: "selection_1" }];
-    const sdk = { getWidgetState: () => ({ flags: null }), interfaceComponents: g => (g === 739 ? parts : []) };
+    const sdk = fakeSdk({ getWidgetState: () => ({ flags: null }), interfaceComponents: g => (g === 739 ? parts : []) });
     assert.equal(Q.buttonOf(sdk, at(31)), at(30));
     assert.equal(Q.buttonOf(sdk, at(30)), at(30));
     assert.equal(Q.buttonOf(sdk, at(12)), at(12));
@@ -1369,21 +1369,21 @@ test("the lock's word is read from the door's own step too (Tribal Totem)", () =
 
 test("a spell to cast on something on the ground is cast on it (Spirits of the Elid's key)", async () => {
     const log = [];
-    const sdk = { getGroundItems: () => [{ id: 1, name: "Bones", x: 1, y: 1 }, { id: 6792, name: "Ancestral key", x: 3432, y: 2928 }], spellOnTarget: (...a) => log.push(a), waitForTicks: async () => {}, getInventory: () => (log.length ? [{ id: 6792 }] : []) };
+    const sdk = fakeSdk({ getGroundItems: () => [{ id: 1, name: "Bones", x: 1, y: 1 }, { id: 6792, name: "Ancestral key", x: 3432, y: 2928 }], spellOnTarget: (...a) => log.push(a), waitForTicks: async () => {}, getInventory: () => (log.length ? [{ id: 6792 }] : []) });
     const text = "Cast the Telekinetic Grab spell on the ancestral key on the table.";
     assert.equal((await Q.castStep({ sdk, text })).success, true);
     assert.deepEqual(log, [["Telekinetic Grab", { kind: "ground", id: 6792, x: 3432, y: 2928 }]]);
     assert.equal(await Q.castStep({ sdk, text: "Open the chest." }), null);
     // The shrine's wall is in the way from the east: it goes round to a side the table is in sight of, as the live player stood west of it.
     let at = "east", cast = 0; const walks = [], chat = [];
-    const walled = { ...sdk, getChat: () => chat, getInventory: () => (at === "3430,2928" && cast ? [{ id: 6792 }] : []), spellOnTarget: () => { cast += 1; if (at !== "3430,2928") chat.push({ serial: chat.length + 1, text: "I can't reach that!" }); } };
-    const actions = { walkTo: async (x, y, near) => { walks.push([x, y, near]); at = x + "," + y; return { success: true }; } };
+    const walled = fakeSdk({ ...sdk, getChat: () => chat, getInventory: () => (at === "3430,2928" && cast ? [{ id: 6792 }] : []), spellOnTarget: () => { cast += 1; if (at !== "3430,2928") chat.push({ serial: chat.length + 1, text: "I can't reach that!" }); } });
+    const actions = fakeSdk({ walkTo: async (x, y, near) => { walks.push([x, y, near]); at = x + "," + y; return { success: true }; } });
     assert.equal((await Q.castStep({ sdk: walled, actions, text })).success, true);
     assert.deepEqual([walks, cast], [[[3430, 2928, 0]], 2]);
-    at = "gone"; chat.length = 0; const blocked = { ...walled, getInventory: () => [], spellOnTarget: () => { chat.push({ serial: chat.length + 1, text: "I can't reach that!" }); } };
+    at = "gone"; chat.length = 0; const blocked = fakeSdk({ ...walled, getInventory: () => [], spellOnTarget: () => { chat.push({ serial: chat.length + 1, text: "I can't reach that!" }); } });
     assert.equal((await Q.castStep({ sdk: blocked, actions, text, most: 2 })).success, false, "from no side");
     assert.match(pluginSource(), /Questing\.castStep\(\{ sdk, actions, text: step\.why \}\)/);
-    assert.equal((await Q.castStep({ sdk: { ...sdk, getGroundItems: () => [] }, text, most: 2 })).success, false, "nothing there");
+    assert.equal((await Q.castStep({ sdk: fakeSdk({ ...sdk, getGroundItems: () => [] }), text, most: 2 })).success, false, "nothing there");
 });
 
 test("a way the words tell: who carries it there, by their name and town (Client of Kourend: Veos)", () => {
@@ -1432,8 +1432,8 @@ const flock = ({ x, y, fence = () => false, shut = () => false, deaf = false, me
     let run = null;
     const tick = () => { game.ticks++; if (run && run.left > 0 && open(...run.step)) { run.left--; sheep.x += run.step[0]; sheep.y += run.step[1]; } else run = null; meddle?.(game); };
     const wait = async n => { for (let i = 0; i < n; i++) tick(); };
-    game.sdk = { self: () => 1, location: () => ({ ...me }), waitForTicks: wait, getNearbyNpcs: () => (game.penned ? [] : [{ ...sheep }]), tileBlocked: (_, t) => shut(t.x, t.y), write: { walk: (x, y) => { me.x = x; me.y = y; } } };
-    game.actions = { walkTo: async (x, y) => { me.x = x - 1; me.y = y; return { success: true }; }, interactNpc: async (npc, option) => {
+    game.sdk = fakeSdk({ self: () => 1, location: () => ({ ...me }), waitForTicks: wait, getNearbyNpcs: () => (game.penned ? [] : [{ ...sheep }]), tileBlocked: (_, t) => shut(t.x, t.y), write: { walk: (x, y) => { me.x = x; me.y = y; } } });
+    game.actions = fakeSdk({ walkTo: async (x, y) => { me.x = x - 1; me.y = y; return { success: true }; }, interactNpc: async (npc, option) => {
         assert.equal(option, "Prod"); game.prods++; await wait(1);
         if (deaf) return { success: true };
         if (Math.max(Math.abs(sheep.x - gate.x), Math.abs(sheep.y - gate.y)) <= 2) { game.penned = true; return { success: true }; }
@@ -1441,7 +1441,7 @@ const flock = ({ x, y, fence = () => false, shut = () => false, deaf = false, me
         const step = [Math.sign(sheep.x - me.x), Math.sign(sheep.y - me.y)];
         run = open(...step) ? { step, left: 4 } : { step: [[1, 0], [0, -1], [0, 1], [-1, 0]].find(([dx, dy]) => open(dx, dy)), left: 1 };
         return { success: true };
-    } };
+    } });
     return game;
 };
 
@@ -1470,7 +1470,7 @@ test("fences it cannot see are learnt and gone round, and what another player's 
 
 test("a book it was sent to pick up and read is read, once it is in the bag (Witch's House: the diary taken again and again)", async () => {
     const text = "Pick up the witch's diary from the table and read it to ensure the door stays unlocked.", clicks = [];
-    const sdk = inv => ({ getInventory: () => inv, useItem: (slot, option) => clicks.push([slot, option]), waitForTicks: async () => {}, getDialog: () => null });
+    const sdk = inv => (fakeSdk({ getInventory: () => inv, useItem: (slot, option) => clicks.push([slot, option]), waitForTicks: async () => {}, getDialog: () => null }));
     assert.equal(await Q.readTaken({ sdk: sdk(bag([590, "Tinderbox"], [2408, "Diary", ["Read", null, "Drop"]])), text, ids: [2408] }), "Diary");
     assert.deepEqual(clicks, [[1, "Read"]]);
     assert.equal(await Q.readTaken({ sdk: sdk(bag([590, "Tinderbox"])), text, ids: [2408] }), null, "not in the bag yet: it is picked up first");
@@ -1512,7 +1512,7 @@ test("a line that says it waits is waited on longer than another", async () => {
     const { readScene, TALK_QUIET } = require("../../../../living-player/src/Questing.LivingPlayer");
     const talk = async (words, pause) => {
         let tick = 0, shownAt = 0; const lines = [words, "The winner is..."]; const heard = [];
-        const sdk = { getDialog: () => (lines.length && tick >= shownAt ? { text: lines[0] } : null), continueDialog: () => { heard.push(lines.shift()); shownAt = tick + pause; }, waitForTicks: async () => { tick += 1; } };
+        const sdk = fakeSdk({ getDialog: () => (lines.length && tick >= shownAt ? { text: lines[0] } : null), continueDialog: () => { heard.push(lines.shift()); shownAt = tick + pause; }, waitForTicks: async () => { tick += 1; } });
         await readScene({ sdk, quiet: TALK_QUIET });
         return { heard: heard.length, ticks: tick };
     };
@@ -1535,7 +1535,7 @@ test("a \"use X on Y\" step that points at the stairs on the way there climbs th
 test("a click that is still walking when its wait ends is clicked again, until it is there (Waterfall: the ladder four tiles off, the other side of the gnomes' hedge maze)", async () => {
     const play = async spots => { // the place it stands at after each click: { x, y, z, done? }
         let at = { x: 2529, y: 3151, z: 0 }, clicks = 0;
-        const sdk = { self: () => "me", location: () => at, getDialog: () => null };
+        const sdk = fakeSdk({ self: () => "me", location: () => at, getDialog: () => null });
         const click = await Q.walkedTo({ sdk, act: async () => { const next = spots[Math.min(clicks, spots.length - 1)]; clicks += 1; at = next; return { success: true, result: next.done ? "idle" : "timeout" }; } });
         return { clicks, result: click.result };
     };
@@ -1549,7 +1549,7 @@ test("a click that is still walking when its wait ends is clicked again, until i
 test("a click that took it through and ended without standing idle is not made again (Desert Treasure I: Fareed on it inside his gate, out again with the second click)", async () => {
     const play = async (from, spots) => {
         let at = { ...from, z: 0 }, clicks = 0;
-        const sdk = { self: () => "me", location: () => at, getDialog: () => null };
+        const sdk = fakeSdk({ self: () => "me", location: () => at, getDialog: () => null });
         await Q.walkedTo({ sdk, act: async () => { at = { ...spots[Math.min(clicks++, spots.length - 1)], z: 0 }; return { success: true, result: "timeout", loc: { x: 3305, y: 9376, z: 0 } }; } });
         return clicks;
     };
@@ -1590,11 +1590,11 @@ test("a ladder a few tiles off that cannot be reached: the room's own door is tr
 
 test("a fight that someone breaks into with words is left to hear them (Merlin's Crystal: Morgan Le Faye pleads for Sir Mordred, struck down again and again)", async () => {
     let t = 0;
-    const sdk = { getNearbyNpcs: () => (t < 9 ? [{ index: 7 }] : []), getDialog: () => (t >= 5 && t < 9 ? { text: "STOP! Please... spare my son." } : null), waitForTicks: async n => { t += n; } };
+    const sdk = fakeSdk({ getNearbyNpcs: () => (t < 9 ? [{ index: 7 }] : []), getDialog: () => (t >= 5 && t < 9 ? { text: "STOP! Please... spare my son." } : null), waitForTicks: async n => { t += n; } });
     assert.equal(await Q.fightOut({ sdk, index: 7 }), "words"); assert.equal(t, 5);
-    t = 0; const quiet = { ...sdk, getDialog: () => null };
+    t = 0; const quiet = fakeSdk({ ...sdk, getDialog: () => null });
     assert.equal(await Q.fightOut({ sdk: quiet, index: 7 }), "gone"); assert.equal(t, 9);
-    const long = { ...sdk, getNearbyNpcs: () => [{ index: 7 }], getDialog: () => null }; t = 0;
+    const long = fakeSdk({ ...sdk, getNearbyNpcs: () => [{ index: 7 }], getDialog: () => null }); t = 0;
     assert.equal(await Q.fightOut({ sdk: long, index: 7, most: 60 }), "still there"); assert.equal(t, 60);
 });
 
@@ -1659,8 +1659,8 @@ test("a step that names a number is done that often, though the helper moves on 
     assert.equal(W.stillToMake(text, [toad, toad, toad]), 0);
     assert.equal(W.stillToMake("Talk to the 3 guards.", []), 0, "no making in it");
     assert.equal(W.stillToMake("Collect 8000 coins from Hring Hring in south west Jatizso.", []), 0, "more than a bag holds is a payment, not a count of clicks");
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
-    assert.match(src, /Words\.stillToMake\(step\.why, sdk\.getInventory\(\)\) > 0/);
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /Words\.stillToMake\(step\.why, bagItems\(sdk\)\) > 0/);
 });
 
 // Live 2026-12-23: Tribal Totem climbed the trapped stairs without looking first, fell into the sewer and went round again, all three.
@@ -1694,7 +1694,7 @@ test("an item the bag rules do not know is still something the quest made; only 
     const step = { do: "qh-combine", quest: "goblin_diplomacy" };
     assert.deepEqual(Q.madeBy(step, ["Goblin mail", "Blue dye"], ["Goblin mail", "Blue goblin mail", "Ashes", "Bones"], I.rubbish), ["Blue goblin mail"]);
     assert.deepEqual(Q.madeBy(step, [], ["Killer's print", "Bloated toad", "Vial"], I.rubbish), ["Killer's print", "Bloated toad"]);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Questing\.madeBy\(step, .*Inventory\.rubbish\)/);
 });
 
@@ -1735,7 +1735,7 @@ test("an item that did nothing on a door gives way to the door's own option at e
     assert.equal(of(0, ["Use"], require("../../../../living-player/src/Helper.LivingPlayer.js").optionFor(anvil, ["Use"], { strict: true })), true);
     assert.equal(of(1, ["Use"], "Use"), false, "its own option has its turn");
     assert.equal(of(0, ["Open"], "Open"), false, "an option the words ask for");
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Words\.usesOn\(\{ asked, use: step\.use, options: loc\.options \?\? \[\], tries \}\)/);
 });
 
@@ -1745,15 +1745,15 @@ test("a ladder it cannot get to gives way to the next nearest, until one takes i
     const near = ladder(3021, 5), right = ladder(3022, 8), far = ladder(3015, 15);
     const run = async (works, locs = [far, near, right]) => {
         const clicked = []; let z = 1;
-        const sdk = { getNearbyLocs: () => locs, self: () => 1, location: () => ({ x: 3030, y: 3510, z }), waitForTicks: async () => {} };
-        const actions = { interactLoc: async l => { clicked.push(l.x); if (l === works) z = 0; return { success: l === works }; } };
+        const sdk = fakeSdk({ getNearbyLocs: () => locs, self: () => 1, location: () => ({ x: 3030, y: 3510, z }), waitForTicks: async () => {} });
+        const actions = fakeSdk({ interactLoc: async l => { clicked.push(l.x); if (l === works) z = 0; return { success: l === works }; } });
         return { clicked, took: await Q.takeStairs({ sdk, actions, floor: "Climb-down" }) };
     };
     assert.deepEqual(await run(right), { clicked: [3021, 3022], took: "Climb-down 3022,3510" });
     assert.deepEqual(await run(near), { clicked: [3021], took: "Climb-down 3021,3510" });
     assert.deepEqual(await run(null), { clicked: [3021, 3022, 3015], took: null }, "none: said, each tried once");
     assert.equal((await run(near, [])).took, null);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Questing\.takeStairs\(\{ sdk, actions, floor \}\)/);
 });
 
@@ -1761,8 +1761,8 @@ test("a ladder it cannot get to gives way to the next nearest, until one takes i
 test("no bank in reach from upstairs: down the stairs in view first, then looked for again", async () => {
     const run = async ({ z, stairs = true, bankOn = 0 }) => {
         const at = { x: 3275, y: 3503, z }, asked = [];
-        const sdk = { getNearbyLocs: () => (stairs ? [{ name: "Staircase", options: ["Climb-down"], x: 3285, y: 3493, z: at.z, distance: 10 }] : []), self: () => 1, location: () => ({ ...at }), waitForTicks: async () => {} };
-        const actions = { interactLoc: async () => { at.z -= 1; return { success: true }; } };
+        const sdk = fakeSdk({ getNearbyLocs: () => (stairs ? [{ name: "Staircase", options: ["Climb-down"], x: 3285, y: 3493, z: at.z, distance: 10 }] : []), self: () => 1, location: () => ({ ...at }), waitForTicks: async () => {} });
+        const actions = fakeSdk({ interactLoc: async () => { at.z -= 1; return { success: true }; } });
         const got = await Q.fromBelow({ sdk, actions, find: async here => { asked.push(here.z); return here.z === bankOn ? { x: 1 } : null; } });
         return [Boolean(got.found), got.climbed, asked];
     };
@@ -1771,7 +1771,7 @@ test("no bank in reach from upstairs: down the stairs in view first, then looked
     assert.deepEqual(await run({ z: 1, bankOn: 1 }), [true, null, [1]], "one in reach: no stairs");
     assert.deepEqual(await run({ z: 0, bankOn: 9 }), [false, null, [0]], "on the ground: as before");
     assert.deepEqual(await run({ z: 1, stairs: false }), [false, null, [1]]);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Questing\.fromBelow\(\{ sdk, actions, find: async at => \{ missed = \[\]; return await nearestBank\(world, plan, at,/);
 });
 
@@ -1787,8 +1787,8 @@ test("aboard a boat, a step on an object with no tile of its own is played there
 test("the way out it chose is clicked, not another of the name, from wherever it is in view (Fight Arena, wave 12)", async () => {
     const door = (x, y, options) => ({ id: 1, name: "Door", options, x, y, z: 0 });
     const locs = [door(2600, 10, ["Open"]), door(2612, 20, ["Open", "Escape"])], clicks = [];
-    const sdk = { getNearbyLocs: ({ radius }) => radius >= 20 ? locs : locs.slice(0, 1) };
-    const actions = { interactLoc: async (loc, option) => { clicks.push([loc.x, loc.y, option]); return { success: true }; } };
+    const sdk = fakeSdk({ getNearbyLocs: ({ radius }) => radius >= 20 ? locs : locs.slice(0, 1) });
+    const actions = fakeSdk({ interactLoc: async (loc, option) => { clicks.push([loc.x, loc.y, option]); return { success: true }; } });
     const exit = { name: "Door", option: "Escape", x: 2612, y: 20 };
     assert.equal((await Q.takeExit({ sdk, actions, exit })).success, true);
     assert.deepEqual(clicks, [[2612, 20, "Escape"]]);
@@ -1859,20 +1859,20 @@ test("items to use on each of several things alike, then one on another: played 
     assert.equal(W.onEach(text, inv.slice(3)), null, "none of the items held");
     const pillar = n => ({ id: 2005, name: "Pillar", options: [], x: n, y: 0, z: 0, distance: n });
     const locs = [pillar(2), pillar(1), { id: 9, name: "Statue of Glarial", options: [], x: 9, y: 9, z: 0, distance: 9 }], used = [];
-    const sdk = { getNearbyLocs: () => locs, getInventory: () => inv };
-    const actions = { useItemOnLoc: async (i, l) => { used.push(i.name + ">" + l.name + l.x); return { success: true }; } };
+    const sdk = fakeSdk({ getNearbyLocs: () => locs, getInventory: () => inv });
+    const actions = fakeSdk({ useItemOnLoc: async (i, l) => { used.push(i.name + ">" + l.name + l.x); return { success: true }; } });
     const did = await Q.useOnEach({ sdk, actions, plan });
     assert.equal(did.success, true);
     assert.equal(used.length, 7);
     assert.ok(used.slice(0, 3).every(u => u.endsWith("Pillar1")) && used.slice(3, 6).every(u => u.endsWith("Pillar2")));
     assert.equal(used.at(-1), "Glarial's amulet>Statue of Glarial9");
-    assert.equal((await Q.useOnEach({ sdk: { ...sdk, getNearbyLocs: () => [] }, actions, plan })).success, false, "none in view: said so");
+    assert.equal((await Q.useOnEach({ sdk: fakeSdk({ ...sdk, getNearbyLocs: () => [] }), actions, plan })).success, false, "none in view: said so");
     // The amulet let it in, so it is worn: off first, then on the statue (wave 26: three accounts left with every rune spent).
     const bagOnly = inv.filter(i => i.id !== 4), amulet = { id: 4, name: "Glarial's amulet", slot: 2 };
     const worn = W.onEach(text, bagOnly, [amulet]);
     assert.deepEqual([worn.then.item.name, worn.then.worn], ["Glarial's amulet", true]);
     used.length = 0; let holds = bagOnly; const off = [];
-    const again = await Q.useOnEach({ sdk: { ...sdk, getInventory: () => holds }, actions: { ...actions, unequipItem: async i => { off.push(i.name); holds = inv; return { success: true }; } }, plan: worn });
+    const again = await Q.useOnEach({ sdk: fakeSdk({ ...sdk, getInventory: () => holds }), actions: { ...actions, unequipItem: async i => { off.push(i.name); holds = inv; return { success: true }; } }, plan: worn });
     assert.deepEqual([again.success, off, used.at(-1)], [true, ["Glarial's amulet"], "Glarial's amulet>Statue of Glarial9"]);
 });
 
@@ -1890,7 +1890,7 @@ test("an object whose id is not on its tile: the one standing there that offers 
 
 test("Build on a quest's hotspot picks the piece in the window it opens (Daddy's Home, wave 30)", async () => {
     const spot = { id: 40304, name: "Carpet hotspot", options: ["Build"], x: 3239, y: 3394, z: 0 }, built = [];
-    const actions = reply => ({ buildFurniture: async (loc, slot) => { built.push([loc.x, loc.y, loc.id, slot]); return reply; } });
+    const actions = reply => (fakeSdk({ buildFurniture: async (loc, slot) => { built.push([loc.x, loc.y, loc.id, slot]); return reply; } }));
     assert.equal((await Q.buildOn({ actions: actions({ success: true, message: "Built Carpet" }), loc: spot, option: "Build" })).success, true);
     assert.deepEqual(built, [[3239, 3394, 40304, 1]]);
     // No window: the click itself was what the step wanted, or it says why not.
@@ -1909,11 +1909,10 @@ test("an NPC is known by the id the player sees, also when the step has no words
 
 test("a window's part that takes no click: the button it is drawn in, just before it, is clicked (Misthalin Mystery's diamond, wave 13)", () => {
     const at = n => (555 << 16) | n;
-    const sdk = { getWidgetState: id => ({ flags: id === at(3) || id === at(19) ? [{ from: -1, to: -1, flags: 2 }] : null }) };
+    const sdk = fakeSdk({ getWidgetState: id => ({ flags: id === at(3) || id === at(19) ? [{ from: -1, to: -1, flags: 2 }] : null }) });
     assert.equal(Q.buttonOf(sdk, at(4)), at(3));
     assert.equal(Q.buttonOf(sdk, at(19)), at(19), "one that takes a click itself");
     assert.equal(Q.buttonOf(sdk, at(12)), at(12), "none near it: as the guide says");
-    assert.equal(Q.buttonOf({}, at(4)), at(4));
     assert.equal(Q.buttonOf(sdk, (555 << 16) | 1), at(1));
 });
 
@@ -1934,8 +1933,8 @@ test("what a monster is killed for is not needed first, and is picked up (Priest
     assert.equal(kill("Kill the vampyre for good.", req("Stake", 1549)).do, "qh-get", "something it is killed with is still fetched");
     // The drop: the one with its id, near, else nothing.
     const got = [], ground = [{ id: 526, name: "Bones", x: 1, y: 1 }, { id: 2944, name: "Golden key", x: 1, y: 1 }];
-    const actions = { pickupItem: async i => { got.push(i.id); return { success: true }; } };
-    const sdk = { getGroundItems: () => ground, waitForTicks: async () => {} };
+    const actions = fakeSdk({ pickupItem: async i => { got.push(i.id); return { success: true }; } });
+    const sdk = fakeSdk({ getGroundItems: () => ground, waitForTicks: async () => {} });
     assert.equal(await Q.takeDrop({ sdk, actions, ids: [2944], most: 4 }), "Golden key");
     assert.equal(await Q.takeDrop({ sdk, actions, ids: [9], most: 4 }), null);
     assert.deepEqual(got, [2944]);
@@ -1947,8 +1946,8 @@ test("what a kill was for is taken by the words' name when the helper lists no i
     const step = kill("Kill the marked zombie rat for a key.");
     assert.equal(step.option, "Attack");
     const got = [], ground = [{ id: 526, name: "Bones", distance: 0 }, { id: 1543, name: "Key", distance: 1 }];
-    const actions = { pickupItem: async i => { got.push(i.id); return { success: true }; } };
-    const sdk = { getGroundItems: () => ground, waitForTicks: async () => {} };
+    const actions = fakeSdk({ pickupItem: async i => { got.push(i.id); return { success: true }; } });
+    const sdk = fakeSdk({ getGroundItems: () => ground, waitForTicks: async () => {} });
     assert.equal(await Q.takeDrop({ sdk, actions, ids: step.drops, spoils: step.spoils, most: 4 }), "Key");
     assert.deepEqual(got, [1543]);
     const plain = kill("Kill the marked zombie rat.");
@@ -1966,12 +1965,12 @@ test("the mad skavid is given the word that answers his greeting, whatever the m
 
 test("dairy cows are the map's, the nearest first, without those that gave no milk; a herd is tried once (wave 16: one written-down field, failed, then 140 tries)", () => {
     const cow = (x, y, distance, z = 0) => ({ name: "Dairy cow", id: 8689, x, y, z, distance });
-    const asked = [], sdk = { objectSites: q => { asked.push(q); return [cow(3252, 3275, 103), cow(3172, 3317, 46), cow(3253, 3271, 104), cow(3040, 3301, 109), cow(2923, 3285, 226), cow(2739, 3560, 410)]; } };
+    const asked = [], sdk = fakeSdk({ objectSites: q => { asked.push(q); return [cow(3252, 3275, 103), cow(3172, 3317, 46), cow(3253, 3271, 104), cow(3040, 3301, 109), cow(2923, 3285, 226), cow(2739, 3560, 410)]; } });
     const here = { x: 3149, y: 3363, z: 0 };
     assert.deepEqual(Q.dairyCows({ sdk, here }).map(c => c.x), [3172, 3252, 3040, 2923]);
     assert.ok(asked[0].name.test("Dairy cow"));
     assert.deepEqual(Q.dairyCows({ sdk, here, skip: c => c.x === 3172 }).map(c => c.x), [3252, 3040, 2923, 2739]);
-    assert.deepEqual(Q.dairyCows({ sdk: { objectSites: () => { throw new Error("no map"); } }, here }), []);
+    assert.deepEqual(Q.dairyCows({ sdk: fakeSdk({ objectSites: () => { throw new Error("no map"); } }), here }), []);
 });
 
 test("\"Right-click threaten the Kebbit\" is that option, not a talk (Eagles' Peak, wave 15)", () => {
@@ -1988,7 +1987,7 @@ test("under the map with no way to a bank it is shut in, so it plays on without 
     assert.equal(Q.shutIn(temple, shut, "The Final Dawn"), true);
     assert.equal(Q.shutIn(temple, shut, "Dragon Slayer II"), false, "another quest it might do first");
     assert.equal(Q.shutIn(temple, shut), false);
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Questing\.shutIn\(sdk\.location\(sdk\.self\(\)\), result\.walk, step\.questName\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /Questing\.shutIn\(sdk\.client\.read\.location\(sdk\.client\.read\.self\(\)\), result\.walk, step\.questName\)/);
     assert.equal(Q.shutIn(below, "failed: timeout"), false);
     assert.equal(Q.shutIn(below, "ok"), false);
 });
@@ -1999,8 +1998,8 @@ test("a quest's fight in its own copy of a place is looked for there, not left w
     assert.equal(Q.inInstance({ here, step: fight, quiet: 9, npcs: [{ id: 1060, name: "Angry bear" }] }), fight);
     // Each way in turn, back to the middle never needed, until it shows; a blocked tile is not walked to.
     let at = { ...here }; const walks = [];
-    const sdk = { self: () => 1, location: () => at, tileBlocked: (_, t) => t.x > here.x, waitForTicks: async () => {} };
-    const actions = { walkTo: async (x, y) => { walks.push([x - here.x, y - here.y]); at = { x, y, z: 0 }; return { success: true }; } };
+    const sdk = fakeSdk({ self: () => 1, location: () => at, tileBlocked: (_, t) => t.x > here.x, waitForTicks: async () => {} });
+    const actions = fakeSdk({ walkTo: async (x, y) => { walks.push([x - here.x, y - here.y]); at = { x, y, z: 0 }; return { success: true }; } });
     const unicorn = { id: 1061, name: "Angry unicorn" };
     assert.equal(await Q.lookRound({ sdk, actions, find: () => at.y > here.y ? unicorn : null }), unicorn);
     assert.ok(walks.length <= 4 && walks.every(([x]) => x <= 0));
@@ -2018,7 +2017,7 @@ test("a bait put down is watched until what it is for comes, before another is s
     assert.equal(W.waitsFor("Drop the bloated toad in the clearing south of Rantz."), null);
     assert.equal(W.waitsFor("Wait for the crops to grow."), null, "nothing that comes");
     let t = 0;
-    const sdk = { waitForTicks: async n => { t += n; }, getNearbyNpcs: () => t >= 60 ? [{ name: "Chompy bird", options: ["Attack"] }] : [{ name: "Bloated toad", options: [] }] };
+    const sdk = fakeSdk({ waitForTicks: async n => { t += n; }, getNearbyNpcs: () => t >= 60 ? [{ name: "Chompy bird", options: ["Attack"] }] : [{ name: "Bloated toad", options: [] }] });
     assert.equal(await Q.waitCome({ sdk, name: "chompy" }), true);
     assert.ok(t >= 60 && t <= 62);
     t = -1000;
@@ -2028,10 +2027,10 @@ test("a bait put down is watched until what it is for comes, before another is s
 
 test("a tab the guide cannot see open is followed by the first choice of the window's list (Sleeping Giants' mould, wave 21)", () => {
     const at = n => (718 << 16) | n, list = (from, to) => [{ from, to, flags: 2 }];
-    const sdk = { getWidgetState: id => ({ flags: id === at(12) ? list(0, 63) : id === at(9) ? list(0, 544) : id === at(5) ? list(-1, -1) : null }) };
+    const sdk = fakeSdk({ getWidgetState: id => ({ flags: id === at(12) ? list(0, 63) : id === at(9) ? list(0, 544) : id === at(5) ? list(-1, -1) : null }) });
     assert.equal(Q.listBeside(sdk, "Select the Forte tab.", at(12)), at(9));
     assert.equal(Q.listBeside(sdk, "Set the Mould.", at(12)), null);
-    assert.equal(Q.listBeside({ getWidgetState: () => ({ flags: null }) }, "Select the Forte tab.", at(12)), null);
+    assert.equal(Q.listBeside(fakeSdk({ getWidgetState: () => ({ flags: null }) }), "Select the Forte tab.", at(12)), null);
 });
 
 test("\"study the monuments to find which has a key on it. Use the Golden Key on it\": the key is tried on each (Priest in Peril, wave 24)", () => {
@@ -2057,11 +2056,11 @@ function mirrorRoom({ swirls, room = { x: [1622, 1624], y: [4828, 4831] } }) {
             } else if (!marked && tick >= due && hits < 3) { marked = swirls[n++ % swirls.length]; due = tick + 14; graphics.push({ id: 483, x: marked[0], y: marked[1], z: 0, tick }); }
         }
     };
-    const sdk = {
+    const sdk = fakeSdk({
         self: () => 1, location: () => ({ ...me, z: 0 }), tick: () => tick, waitForTicks: async k => pass(k), tileBlocked: () => false,
         getNearbyNpcs: () => [{ ...mirror }], getGraphics: () => graphics.filter(g => g.tick >= tick - 10)
-    };
-    const actions = {
+    });
+    const actions = fakeSdk({
         walkTo: async (x, y) => { assert.ok(x !== mirror.x || y !== mirror.y, "not onto the mirror"); pass(Math.max(1, Math.ceil((Math.abs(x - me.x) + Math.abs(y - me.y)) / 2))); me.x = x; me.y = y; return { success: true }; },
         interactNpc: async (npc, option) => {
             assert.equal(option, "Push");
@@ -2072,7 +2071,7 @@ function mirrorRoom({ swirls, room = { x: [1622, 1624], y: [4828, 4831] } }) {
             me.x = mirror.x; me.y = mirror.y; mirror.x = to.x; mirror.y = to.y; facing = [dx, dy];
             return { success: true };
         }
-    };
+    });
     return { sdk, actions, now: () => ({ tick, hits, mirror }) };
 }
 
@@ -2107,12 +2106,12 @@ test("the creature its weapon is for is gone: the rack's weapon for one that is 
     assert.equal(W.pairedWith("Kill the bear.", seen), null);
     const clicks = [];
     let bag = [{ name: "Anger spear" }], menu = null;
-    const sdk = {
+    const sdk = fakeSdk({
         getNearbyNpcs: () => seen, getInventory: () => bag, waitForTicks: async () => {}, getDialog: () => menu,
         getNearbyLocs: () => [{ id: 1, name: "Exit", options: ["Use"], distance: 1 }, { id: 2, name: "Weapon rack", options: ["Take-from"], distance: 5 }],
         clickDialog: i => { clicks.push(menu.options[i].text); bag = [{ name: "Anger mace" }]; menu = null; }
-    };
-    const actions = { interactLoc: async (loc, option) => { clicks.push(loc.name + " " + option); menu = { options: ["The Sword", "The Spear", "The Mace", "The Battleaxe", "None"].map(t => ({ text: t })) }; return { success: true }; } };
+    });
+    const actions = fakeSdk({ interactLoc: async (loc, option) => { clicks.push(loc.name + " " + option); menu = { options: ["The Sword", "The Spear", "The Mace", "The Battleaxe", "None"].map(t => ({ text: t })) }; return { success: true }; } });
     assert.equal(await Q.swapWeapon({ sdk, actions, text }), seen[1]);
     assert.deepEqual(clicks, ["Weapon rack Take-from", "The Mace"]);
     sdk.getNearbyLocs = () => [];
@@ -2127,7 +2126,7 @@ test("\"Pickpocket workmen\" clicks Steal-from where that is what they offer (Th
 });
 
 test("the first rows of a tab's list may be locked: each try clicks further down it (Sleeping Giants' mould, wave 26)", () => {
-    const at = n => (718 << 16) | n, sdk = { getWidgetState: id => (id === at(9) ? { flags: [{ from: 0, to: 544, flags: 2 }] } : null) };
+    const at = n => (718 << 16) | n, sdk = fakeSdk({ getWidgetState: id => (id === at(9) ? { flags: [{ from: 0, to: 544, flags: 2 }] } : null) });
     // 17 slots a row, the first five locked: row six within twenty tries, and no row skipped.
     const rows = Array.from({ length: 64 }, (_, n) => Math.floor(Q.rowSlot(sdk, at(9), n) / 17));
     assert.equal(rows[0], 0);
@@ -2197,7 +2196,7 @@ test("what the quest had it make and it has used up is made again the way it was
 test("waiting for what comes to a bait that is gone: another is put down (Big Chompy, 79 waits with two toads in the bag, wave 26)", async () => {
     const text = "Wait for a chompy to spawn. If the frog despawns, you'll need to place another one in the clearing south of Rantz.", did = [];
     const inv = bag([2871, "Ogre bellows", ["Drop"]], [2875, "Bloated toad", ["Drop"]]);
-    const sdk = npcs => ({ getInventory: () => inv, getNearbyNpcs: () => npcs, getGroundItems: () => [], useItem: (...a) => did.push(a), waitForTicks: async () => {} });
+    const sdk = npcs => (fakeSdk({ getInventory: () => inv, getNearbyNpcs: () => npcs, getGroundItems: () => [], useItem: (...a) => did.push(a), waitForTicks: async () => {} }));
     const made = ["Ogre bellows", "Ogre bellows (3)", "Bloated toad"];
     assert.equal(await Q.baitAgain({ sdk: sdk([{ name: "Bloated Toad" }]), text, made }), null, "one lies there");
     assert.equal(await Q.baitAgain({ sdk: sdk([]), text, made }), "Bloated toad");
@@ -2231,8 +2230,8 @@ test("what the words say to take off comes off first (Tourist Trap: jailed at th
     assert.deepEqual(off("UNEQUIP THE SLAVE CLOTHES and leave the camp."), ["Slave shirt"]);
     assert.deepEqual(off("Talk to Alain in Taverley with your ring of charos UNEQUIPPED."), ["Ring of charos"]);
     for (const text of ["Use the blue dye on your goblin mail. It is safe to unequip the goblin mail inside the enclave.", "Be prepared to fight Fareed. If you aren't wearing ice gloves he'll unequip your weapon.", "Talk to Ned."]) assert.deepEqual(off(text), [], text);
-    const taken = [], sdk = { getEquipment: () => worn.filter(i => !taken.includes(i.name)) };
-    const actions = { unequipItem: async i => { taken.push(i.name); return { success: i.name !== "Fire cape" }; } };
+    const taken = [], sdk = fakeSdk({ getEquipment: () => worn.filter(i => !taken.includes(i.name)) });
+    const actions = fakeSdk({ unequipItem: async i => { taken.push(i.name); return { success: i.name !== "Fire cape" }; } });
     const step = { do: "qh-loc", quest: "tt", questName: "T", why: "UNEQUIP ALL COMBAT GEAR and enter the camp.", keep: ["Slave shirt"] };
     assert.deepEqual(await Q.undress({ sdk, actions, step }), ["Helm of neitiznot", "Abyssal whip", "Dragon defender"]);
     assert.equal(await Q.undress({ sdk, actions, step: { ...step, why: "Talk to Ned." } }), null);
@@ -2242,7 +2241,7 @@ test("what the words say to take off comes off first (Tourist Trap: jailed at th
 
 test("told to free its hands, it puts its weapon and shield in the bag (Sleeping Giants' hot sword, 33 tries with a whip in hand)", async () => {
     const worn = [{ id: 1, name: "Abyssal whip", slot: 3 }, { id: 2, name: "Dragon defender", slot: 5 }, { id: 3, name: "Fire cape", slot: 1 }];
-    const off = [], actions = { unequipItem: async i => { off.push(i.name); return { success: true }; } }, sdk = { getEquipment: () => worn };
+    const off = [], actions = fakeSdk({ unequipItem: async i => { off.push(i.name); return { success: true }; } }), sdk = fakeSdk({ getEquipment: () => worn });
     for (const said of ["You must free your hands so you can hold the preform.", "You need both hands free to ride the cart.", "You will need your hands free to operate the suit."]) {
         off.length = 0;
         assert.deepEqual(await Q.freeHands({ sdk, actions, said }), ["Abyssal whip", "Dragon defender"], said);
@@ -2250,7 +2249,7 @@ test("told to free its hands, it puts its weapon and shield in the bag (Sleeping
     }
     off.length = 0;
     for (const said of ["You cannot pick up any cargo as your hands are full.", "Feel free to look around.", null]) assert.equal(await Q.freeHands({ sdk, actions, said }), null);
-    assert.equal(await Q.freeHands({ sdk: { getEquipment: () => [worn[2]] }, actions, said: "You need both hands free to ride the cart." }), null, "nothing in them");
+    assert.equal(await Q.freeHands({ sdk: fakeSdk({ getEquipment: () => [worn[2]] }), actions, said: "You need both hands free to ride the cart." }), null, "nothing in them");
     assert.deepEqual(off, []);
 });
 
@@ -2292,11 +2291,11 @@ test("\"at any furnace\": the nearest such place is walked to and the item used 
     assert.ok(asked[0].test("Anvil") && !asked[0].test("Rusted anvil"));
     assert.equal(Q.stationSite({ station: { place: "anvil" }, sites: () => [], done: () => true }), null);
     // There: the item on it, by whichever of its ids is held, and a make menu answered.
-    const plugin = require("../../../../living-player/src/LivingPlayer.plugin.js"), used = [];
+    const plugin = require("./fixtures/source.cjs").player(), used = [];
     let inv = bag([3693, "Golden fleece"]);
     const wheel = { id: 14889, name: "Spinning wheel", options: ["Spin"], x: 2, y: 2, z: 1, distance: 1 };
-    const sdk = { getInventory: () => inv, getNearbyLocs: () => [wheel], getNearbyNpcs: () => [], getGroundItems: () => [], waitForTicks: async () => { if (used.length) inv = bag([3694, "Golden wool"]); }, getCreationMenu: () => null };
-    const actions = { useItemOnLoc: async (i, l) => { used.push(i.name + ">" + l.name); return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: () => inv, getNearbyLocs: () => [wheel], getNearbyNpcs: () => [], getGroundItems: () => [], waitForTicks: async () => { if (used.length) inv = bag([3694, "Golden wool"]); }, getCreationMenu: () => null });
+    const actions = fakeSdk({ useItemOnLoc: async (i, l) => { used.push(i.name + ">" + l.name); return { success: true }; } });
     const result = {}, play = () => plugin.playWords({ sdk, actions, step: spin, result, through: async c => c, talkOn: async () => {} });
     await play();
     assert.deepEqual([used, result.click.success], [["Golden fleece>Spinning wheel"], true]);
@@ -2346,8 +2345,8 @@ test("\"when he attacks you, kill him\": fought after the talk, and at once when
     const step = { ids: [4635], why: text };
     const captain = { index: 7, id: 4635, name: "Mercenary Captain", options: ["Talk-to", "Attack"], x: 1, y: 1, z: 0, interactingIndex: -1 };
     let seen = [captain]; const did = [];
-    const sdk = { getNearbyNpcs: () => seen, getPlayer: () => ({ index: 3 }), getDialog: () => null, waitForTicks: async () => { if (did.length) seen = []; } };
-    const actions = { interactNpc: async (n, o) => { did.push(n.name + ":" + o); return { success: true }; } };
+    const sdk = fakeSdk({ getNearbyNpcs: () => seen, getPlayer: () => ({ index: 3 }), getDialog: () => null, waitForTicks: async () => { if (did.length) seen = []; } });
+    const actions = fakeSdk({ interactNpc: async (n, o) => { did.push(n.name + ":" + o); return { success: true }; } });
     assert.equal(Q.onIt({ sdk, npc: captain, step }), false, "not fighting yet: the talk first");
     assert.equal(Q.onIt({ sdk, npc: { ...captain, interactingIndex: 3 }, step }), true);
     const won = await Q.fightBack({ sdk, actions, npc: captain, step });
@@ -2377,7 +2376,7 @@ test("a machine worked by its heat: stays at it until the guide says otherwise (
     for (const t of [hammer, "Dunk the preform in the lava pool until it's at max heat.", "Cool the preform to the lower range of the yellow heat section on the waterfall.", "Use the polishing wheel whilst in the green heat range, heating it in the lava when needed."]) assert.equal(W.byHeat(t), true, t);
     for (const t of ["Dig in the north east dig spot in the Digsite until you get a talisman.", "Fix the Broken trip hammer."]) assert.equal(W.byHeat(t), false, t);
     let t = 0, asked = 0;
-    const sdk = { waitForTicks: async n => { t += n; } };
+    const sdk = fakeSdk({ waitForTicks: async n => { t += n; } });
     const again = async () => { asked++; return { helper: { text: t < 12 ? hammer : "Dunk the preform in the lava pool until it's at max heat." } }; };
     const step = { why: hammer, helper: { text: hammer } };
     assert.equal(await Q.workAt({ sdk, step, again }), 12, "leaves as soon as the step changes");
@@ -2447,8 +2446,8 @@ test("the King's scroll lost on the way is asked of him again, and with it the g
 // aq3, 2026-12-24, The Feud: knocked out in Pollnivneach, back in Lumbridge, and "Go up the stairs." with no place: 24 looks round the courtyard.
 test("a step's object that stands in one place in the world is gone to from anywhere, one of many is not", async () => {
     const all = [...Array.from({ length: 600 }, (_, i) => ({ name: "Staircase", id: 9, x: 100 + i, y: 100, z: 0 })), { name: "Staircase", id: 6244, x: 3353, y: 2968, z: 0 }, { name: "Staircase", id: 56230, x: 3204, y: 3207, z: 0 }, { name: "Staircase", id: 7, x: 3000, y: 3000, z: 0 }, { name: "Staircase", id: 7, x: 2000, y: 3000, z: 0 }], went = [];
-    const sdk = { getNearbyLocs: () => [], location: () => ({ x: 3222, y: 3218, z: 0 }), self: () => 1, locType: id => ({ id, name: "Staircase" }),
-        objectSites: ({ name, id, near, radius = Infinity }) => all.filter(s => (name instanceof RegExp ? name.test(s.name) : s.name === name) && (!id || id.includes(s.id)) && (!near || Math.max(Math.abs(s.x - near.x), Math.abs(s.y - near.y)) <= radius)).slice(0, 500) }; // no call returns more
+    const sdk = fakeSdk({ getNearbyLocs: () => [], location: () => ({ x: 3222, y: 3218, z: 0 }), self: () => 1, locType: id => ({ id, name: "Staircase" }),
+        objectSites: ({ name, id, near, radius = Infinity }) => all.filter(s => (name instanceof RegExp ? name.test(s.name) : s.name === name) && (!id || id.includes(s.id)) && (!near || Math.max(Math.abs(s.x - near.x), Math.abs(s.y - near.y)) <= radius)).slice(0, 500) }); // no call returns more
     const go = ids => Q.toPlaced({ sdk, actions: { walkTo: async (x, y) => { went.push([x, y]); return { success: true }; } }, step: { why: "Go up the stairs.", ids, at: null }, shows: H.showsAs });
     assert.equal(await go([6244]), "Staircase@3353,2968");
     assert.deepEqual(went, [[3353, 2968]]);
@@ -2519,8 +2518,8 @@ test("\"search the chests until you have ...\": the one that gave nothing is lef
     const spots = [[2710, 9850], [2719, 9838], [2738, 9835], [2300, 9800]].map(([x, y], i) => ({ id: i === 2 ? 999 : 103, x, y, z: 0 }));
     let said = "You search the chest, but find nothing.", at = { x: 2710, y: 9849, z: 0 };
     const open = new Set(["2710,9850"]), clicks = [], walks = [];
-    const sdk = { location: () => at, self: () => 1, waitForTicks: async () => {},
-        getNearbyLocs: () => spots.filter(s => Math.max(Math.abs(s.x - at.x), Math.abs(s.y - at.y)) <= 5).map(s => open.has(s.x + "," + s.y) ? { ...near, x: s.x, y: s.y } : { ...near, id: 103, name: "Closed chest", options: ["Open"], x: s.x, y: s.y }) };
+    const sdk = fakeSdk({ location: () => at, self: () => 1, waitForTicks: async () => {},
+        getNearbyLocs: () => spots.filter(s => Math.max(Math.abs(s.x - at.x), Math.abs(s.y - at.y)) <= 5).map(s => open.has(s.x + "," + s.y) ? { ...near, x: s.x, y: s.y } : { ...near, id: 103, name: "Closed chest", options: ["Open"], x: s.x, y: s.y }) });
     const run = extra => Q.searchRound({ sdk, step, loc: near, messages: [{ text: said }], sites: () => spots, walk: async s => { walks.push([s.x, s.y]); at = { x: s.x, y: s.y - 1, z: 0 }; return "ok"; },
         act: async (l, option) => { clicks.push([l.x, l.y, option]); if (option === "Open") open.add(l.x + "," + l.y); }, ...extra });
     assert.equal(await run(), 1);
@@ -2539,8 +2538,8 @@ test("somebody no tile beside is reached: spoken to from the nearest tile with a
     const kennith = { index: 7, name: "Kennith", x: 2766, y: 3288, z: 1 }, walked = [];
     let at = { x: 2768, y: 3288, z: 1 };
     const inside = t => t.y <= 3286 && t.x <= 2766;
-    const sdk = { self: () => 1, location: () => at, projectileClear: (_, from) => inside(from) };
-    const actions = { walkTo: async (x, y, near, o) => { walked.push([x, y, near, o.z]); at = { x, y, z: o.z }; return { success: true }; } };
+    const sdk = fakeSdk({ self: () => 1, location: () => at, projectileClear: (_, from) => inside(from) });
+    const actions = fakeSdk({ walkTo: async (x, y, near, o) => { walked.push([x, y, near, o.z]); at = { x, y, z: o.z }; return { success: true }; } });
     const plan = async (x, y, z, { reach }) => ({ result: reach === 0 && z === 1 && inside({ x, y }) ? "planned" : "no-route" }), result = {};
     assert.equal(await Q.overCounter({ sdk, actions, plan, target: kennith, result }), true);
     assert.deepEqual(walked, [[2766, 3286, 0, 1]], "the nearest one, walked to exactly");
@@ -2575,7 +2574,7 @@ test("a copy of its own whose monster is gone is left after three tries, once, a
     // Asked before the step was known to be in a copy, it still never fired: it is asked where that is settled.
     const inside = { x: 8199, y: 1630, z: 0 }, entry = log.fairytale_i_growing_pains;
     assert.equal(Q.seeksOut(step, inside, entry), true);
-    const src = pluginSource(), settled = src.indexOf("step = Questing.inInstance({ here, step: Questing.inCopy("), asked = src.indexOf("step = Questing.wayOut(step, life?.questLog?.[step.quest], sdk.getNearbyLocs");
+    const src = pluginSource(), settled = src.indexOf("step = Questing.inInstance({ here, step: Questing.inCopy("), asked = src.indexOf("step = Questing.wayOut(step, life?.questLog?.[step.quest], sdk.client.read.getNearbyLocs");
     assert.ok(settled > 0 && asked > settled, "after the copy is known");
     assert.equal(Q.seeksOut(step, inside, { ...entry, last: { why: "failed: No route from (8199, 1630)" } }), false, "no way there in a copy: its own door, as before");
     assert.equal(Q.seeksOut({ ...step, copy: undefined }, inside, entry), false);
@@ -2662,7 +2661,7 @@ test("no way on foot past somebody who lets it by: by them, and nobody is talked
 });
 
 test("told to empty its hands, it takes off what they hold (The Fremennik Isles: Mawnis would not watch a jester with a sword)", async () => {
-    const off = [], sdk = { getEquipment: () => [{ id: 1, name: "Iron sword", slot: 3 }, { id: 2, name: "Silly jester top", slot: 4 }] }, actions = { unequipItem: async i => { off.push(i.name); return { success: true }; } };
+    const off = [], sdk = fakeSdk({ getEquipment: () => [{ id: 1, name: "Iron sword", slot: 3 }, { id: 2, name: "Silly jester top", slot: 4 }] }), actions = fakeSdk({ unequipItem: async i => { off.push(i.name); return { success: true }; } });
     await Q.freeHands({ sdk, actions, said: "You will need to empty your hands of items before performing your tricks." });
     assert.deepEqual(off, ["Iron sword"]);
     assert.equal(await Q.freeHands({ sdk, actions, said: "The chest is empty." }), null);
@@ -2733,8 +2732,8 @@ test("a thing the words say to pick up, lying in view, is taken where it lies, n
     assert.equal(Q.toDrop({ ...step, why: "Go to the ball room." }, { ground }).do, "qh-walk");
     const talk = { ...step, do: "qh-npc" };
     assert.equal(Q.toDrop(talk, { ground }), talk);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
-    assert.match(src, /Questing\.toDrop\(step, \{ ground: sdk\.getGroundItems\?\.\(\{ radius: 15 \}\) \?\? \[\] \}\)/);
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /Questing\.toDrop\(step, \{ ground: sdk\.client\.read\.getGroundItems\?\.\(\{ radius: 15 \}\) \?\? \[\] \}\)/);
 });
 
 test("what to do once there, in a later sentence, is done there on the very tile (Fremennik Trials' lyre on the longhall stage)", () => {
@@ -2790,7 +2789,7 @@ test("in a quest's own copy, a step whose target is out of view is walked to in 
     assert.equal(Q.inCopy(step, { here, template: (x, y, z) => (x === here.x ? { x: 3015, y: 5244, z } : { x: 3000, y: 5200, z }) }), step);
     assert.equal(Q.inCopy(step, { here: { x: 3222, y: 3218, z: 0 }, template }), step);
     assert.equal(Q.inCopy(step, { here, template: () => null }), step);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /step = Questing\.inInstance\(\{ here, step: Questing\.inCopy\(step, \{ here, /);
     assert.match(src, /if \(step\.copy && \(step\.afar \|\| !inSight\(\)\)\) \{[^\n]*actions\.walkTo\(step\.at\.x, step\.at\.y/);
 });
@@ -2808,14 +2807,14 @@ test("what the game says it must wear on the way is put on, or brought (Trollhei
     assert.deepEqual(Q.toldToWear(said, [bar]), { wear: [], bring: [{ name: "Climbing boots", amount: 1 }] });
     assert.deepEqual(Q.toldToWear([{ text: "You need to wear ice gloves to handle these eels." }], [{ id: 1580, name: "Ice gloves", options: ["Wear"] }]), { wear: ["Ice gloves"], bring: [] });
     assert.deepEqual(Q.toldToWear([{ text: "You need some climbing advice." }, { text: "You climb over the wall." }], [boots]), { wear: [], bring: [] });
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Questing\.toldToWear\([\s\S]{0,700}actions\.equipItem\([\s\S]{0,300}refused\.forget\(\)[\s\S]{0,200}walkTile\(step\.at/);
 });
 
 test("a click that did nothing on a thing the map says cannot be reached is a door in the way (Troll Stronghold's stile, from inside Tenzing's hut)", async () => {
     const stile = { id: 3730, name: "Stile", x: 2817, y: 3562, z: 0 };
     let at = { x: 2820, y: 3557, z: 0 };
-    const sdk = reach => ({ self: () => 1, location: () => at, getDialog: () => null, canReachObject: () => reach });
+    const sdk = reach => (fakeSdk({ self: () => 1, location: () => at, getDialog: () => null, canReachObject: () => reach }));
     const idle = async () => ({ success: true, message: "Climb-over Stile: idle", result: "idle", loc: stile });
     assert.equal(Q.cantReach(await Q.walkedTo({ sdk: sdk(false), act: idle })), true);
     // It can be reached: a click that shows nothing worked, as before. So did one that moved the player.
@@ -2826,8 +2825,8 @@ test("a click that did nothing on a thing the map says cannot be reached is a do
 
 test("a cutscene's empty box, held for its whole length, is waited out (Making History's tour of the outpost, 57 ticks)", async () => {
     let tick = 0;
-    const sdk = { getVarbit: id => (id === 542 && tick >= 2 && tick < 57 ? 1 : 0), continueDialog: () => {}, waitForTicks: async n => { tick += n; },
-        getDialog: () => (tick < 57 ? { kind: "statement", text: "" } : tick < 58 ? { kind: "npc", speaker: "Jorral", text: "So, will you help?" } : null) };
+    const sdk = fakeSdk({ getVarbit: id => (id === 542 && tick >= 2 && tick < 57 ? 1 : 0), continueDialog: () => {}, waitForTicks: async n => { tick += n; },
+        getDialog: () => (tick < 57 ? { kind: "statement", text: "" } : tick < 58 ? { kind: "npc", speaker: "Jorral", text: "So, will you help?" } : null) });
     const result = {};
     await Q.readScene({ sdk, result, most: 40, quiet: 4 });
     assert.equal(result.said, "So, will you help?");
@@ -2844,7 +2843,7 @@ test("a thing the words say to buy, lying in view, is taken: its keeper sells it
 
 test("what the words set alight is lit where a fire can burn (Tai Bwo Wannai Trio's jogre bones in the Grand Exchange, live 2026-12-24)", async () => {
     let at = { x: 3164, y: 3487, z: 0 }; const walks = [];
-    const sdk = { self: () => 1, location: () => at }, actions = { walkTo: async (x, y, r) => { walks.push([x, y, r]); at = { x, y, z: 0 }; return { success: true }; } };
+    const sdk = fakeSdk({ self: () => 1, location: () => at }), actions = fakeSdk({ walkTo: async (x, y, r) => { walks.push([x, y, r]); at = { x, y, z: 0 }; return { success: true }; } });
     const text = "Use a tinderbox on the jogre bones to set them on fire.", clear = t => t.x <= 3152;
     assert.equal(await Q.toFireGround({ sdk, actions, text, clear }), "3152,3487");
     assert.deepEqual(walks, [[3152, 3487, 0]]);
@@ -2856,7 +2855,7 @@ test("what the words set alight is lit where a fire can burn (Tai Bwo Wannai Tri
 
 test("a book whose page arrow the guide lights is opened from the bag first (The Lost Tribe's goblin symbol book)", async () => {
     const text = "Read the entire goblin symbol book.", clicks = [{ id: (183 << 16) | 16, child: -1, itemId: -1 }], used = [];
-    const sdk = (open, bag) => ({ getInterfaces: () => (open ? [{ groupId: 183 }] : [{ groupId: 161 }]), getInventory: () => bag, useItem: (slot, option) => used.push([slot, option]), waitForTicks: async () => {} });
+    const sdk = (open, bag) => (fakeSdk({ getInterfaces: () => (open ? [{ groupId: 183 }] : [{ groupId: 161 }]), getInventory: () => bag, useItem: (slot, option) => used.push([slot, option]), waitForTicks: async () => {} }));
     const bag = [{ slot: 0, id: 1, name: "Goblin mail", options: ["Wear"] }, { slot: 3, id: 5009, name: "Goblin symbol book", options: ["Read", "Drop"] }];
     assert.equal(await Q.openBook({ sdk: sdk(false, bag), text, clicks }), "Goblin symbol book");
     assert.deepEqual(used, [[3, "Read"]]);
@@ -2869,11 +2868,11 @@ test("a book whose page arrow the guide lights is opened from the bag first (The
     assert.equal(await Q.openBook({ sdk: sdk(false, notes), text: words, clicks: [{ id: (480 << 16) | 43 }] }), "Research notes");
     assert.deepEqual(used[1], [5, "Translate"]);
     assert.equal(await Q.openBook({ sdk: sdk(false, notes), text: "Drop the lever, then see the research notes.", clicks }), null, "Drop is no way to open it");
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Questing\.openBook\(\{ sdk, text: step\.why, clicks: step\.clicks \}\)/);
 });
 
-const pluginSource = () => require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+const pluginSource = () => require("./fixtures/source.cjs").source();
 
 test("the guide's answer that only brings the same menu round again gives way to the others (Nature Spirit's ghost, asked the same thing for 900 lines)", () => {
     const menu = ["I'm wearing an amulet of ghost speak!", "How long have you been a ghost?", "What's it like being a ghost?", "Ok, thanks."], seen = new Map();
@@ -2887,8 +2886,8 @@ test("the guide's answer that only brings the same menu round again gives way to
 test("the way out of a town whose gate turned it back is the free one the gate offers (Port Phasmatys, 1,300 coins a boat out)", async () => {
     let at = { x: 3653, y: 3486, z: 0 }; const clicked = [];
     const gate = { id: 57722, name: "Energy Barrier", x: 3652, y: 3485, z: 0, orientation: 0, options: ["Pass", "Pay-toll(2-Ecto)"] };
-    const sdk = { self: () => 1, location: () => at, getNearbyLocs: () => [{ id: 1, name: "Crate", x: 3654, y: 3486, options: ["Search"] }, gate], waitForTicks: async () => {}, getDialog: () => null };
-    const actions = { interactLoc: async (l, o) => { clicked.push([l.id, o]); at = { x: 3651, y: 3486, z: 0 }; return { success: true, result: "idle" }; } };
+    const sdk = fakeSdk({ self: () => 1, location: () => at, getNearbyLocs: () => [{ id: 1, name: "Crate", x: 3654, y: 3486, options: ["Search"] }, gate], waitForTicks: async () => {}, getDialog: () => null });
+    const actions = fakeSdk({ interactLoc: async (l, o) => { clicked.push([l.id, o]); at = { x: 3651, y: 3486, z: 0 }; return { success: true, result: "idle" }; } });
     const told = [{ text: "The ghostly guards wail at you incomprehensibly, and though you cannot understand their exact words you understand their meaning - you may not pass the barriers of Port Phasmatys." }];
     assert.equal(await Q.passOut({ sdk, actions, messages: told }), "Energy Barrier");
     assert.deepEqual(clicked, [[57722, "Pass"]]);
@@ -2914,7 +2913,7 @@ test("a fight is picked with one nobody else is fighting (What Lies Below's outl
     assert.equal(H.npcFor([view[0], view[2]], step, 0, 7).index, 3, "the one on it is its own");
     assert.equal(H.npcFor(view.slice(0, 1), step, 0, 7).index, 1, "all taken: as before");
     assert.equal(H.npcFor(view, { ...step, option: "Talk-to" }, 0, 7).index, 1, "a talk is no fight");
-    assert.equal((pluginSource().match(/Helper\.npcFor\([^;]*?tries, sdk\.getPlayer\?\.\(\)\?\.index\)/g) ?? []).length >= 2, true);
+    assert.equal((pluginSource().match(/Helper\.npcFor\([^;]*?tries, sdk\.client\.read\.getPlayer\?\.\(\)\?\.index\)/g) ?? []).length >= 2, true);
 });
 
 test("what the words say to do repeatedly is done again until the guide moves on (Ghosts Ahoy's mast, whose flag shows one colour at a time)", async () => {
@@ -3025,7 +3024,7 @@ test("what a quest wants and the bag holds only as bank notes goes to the bank f
 
 test("what the game says a thing needs, and the bag holds, is used on it (Tears of Guthix: the rope for the hole to the swamp)", async () => {
     const hole = { id: 5947, name: "Dark hole", x: 3169, y: 3172, options: ["Climb-down"] }, used = [];
-    const sdk = { getInventory: () => [{ name: "Rope", slot: 0 }, { name: "Tinderbox", slot: 1 }] }, actions = { useItemOnLoc: async (item, loc) => { used.push(item.name + ">" + loc.name); return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: () => [{ name: "Rope", slot: 0 }, { name: "Tinderbox", slot: 1 }] }), actions = fakeSdk({ useItemOnLoc: async (item, loc) => { used.push(item.name + ">" + loc.name); return { success: true }; } });
     const needs = text => Q.useNeeded({ sdk, actions, loc: hole, messages: [{ text }] });
     assert.equal(await needs("There is a sheer drop below the hole. You'll need a rope to get down there."), "Rope");
     assert.equal(await needs("You need a crowbar to open this."), null);
@@ -3037,10 +3036,10 @@ test("what the game says a thing needs, and the bag holds, is used on it (Tears 
 test("its own cat is let out of the bag and sent after the rats (Ratcatchers: the cat stayed in the bag)", async () => {
     const step = { do: "qh-npc", ids: [1020], why: "Have your cat catch 8 rats." }, me = 28, did = [];
     let bag = [{ name: "Wily hellcat", slot: 0, options: ["Drop"] }, { name: "Catspeak amulet", slot: 1, options: ["Wear"] }], npcs = [{ index: 3, id: 5595, name: "Kitten", options: ["Pick-up", "Chase"], interactingIndex: 5, distance: 0 }], shown = step, t = 0;
-    const sdk = { getInventory: () => bag, getPlayer: () => ({ index: me }), getNearbyNpcs: () => npcs, waitForTicks: async n => { t += n; },
-        useItem: (slot, o) => { did.push(o + " " + bag.find(i => i.slot === slot).name); bag = bag.filter(i => i.slot !== slot); npcs = [...npcs, { index: 9, id: 5604, name: "Wily hellcat", options: ["Pick-up", "Chase"], interactingIndex: me, distance: 1 }]; } };
+    const sdk = fakeSdk({ getInventory: () => bag, getPlayer: () => ({ index: me }), getNearbyNpcs: () => npcs, waitForTicks: async n => { t += n; },
+        useItem: (slot, o) => { did.push(o + " " + bag.find(i => i.slot === slot).name); bag = bag.filter(i => i.slot !== slot); npcs = [...npcs, { index: 9, id: 5604, name: "Wily hellcat", options: ["Pick-up", "Chase"], interactingIndex: me, distance: 1 }]; } });
     let chases = 0;
-    const actions = { interactNpc: async (n, o) => { did.push(o + " " + n.name); if (++chases === 3) shown = { why: "Return to the sisters." }; return { success: true }; } };
+    const actions = fakeSdk({ interactNpc: async (n, o) => { did.push(o + " " + n.name); if (++chases === 3) shown = { why: "Return to the sisters." }; return { success: true }; } });
     const again = async () => ({ helper: { text: shown.why } });
     const out = await Q.catHunt({ sdk, actions, step: { ...step, helper: { text: step.why } }, again });
     assert.deepEqual(did, ["Drop Wily hellcat", "Chase Wily hellcat", "Chase Wily hellcat", "Chase Wily hellcat"]);
@@ -3048,7 +3047,7 @@ test("its own cat is let out of the bag and sent after the rats (Ratcatchers: th
     // A kitten rarely catches one: with a grown cat in the bag it is picked up, and the grown one goes after them.
     did.length = 0; chases = 0; shown = step; bag = [{ name: "Pet kitten", slot: 0, options: ["Drop"] }, { name: "Pet cat", slot: 1, options: ["Drop"] }];
     npcs = [{ index: 4, name: "Kitten", options: ["Pick-up", "Chase"], interactingIndex: me, distance: 1 }];
-    const picking = { interactNpc: async (n, o) => { if (o !== "Pick-up") return actions.interactNpc(n, o); did.push(o + " " + n.name); npcs = []; return { success: true }; } };
+    const picking = fakeSdk({ interactNpc: async (n, o) => { if (o !== "Pick-up") return actions.interactNpc(n, o); did.push(o + " " + n.name); npcs = []; return { success: true }; } });
     assert.equal((await Q.catHunt({ sdk, actions: picking, step: { ...step, helper: { text: step.why } }, again })).success, true);
     assert.deepEqual(did.slice(0, 3), ["Pick-up Kitten", "Drop Pet cat", "Chase Wily hellcat"]);
     npcs = []; bag = [];
@@ -3060,8 +3059,8 @@ test("its own cat is let out of the bag and sent after the rats (Ratcatchers: th
 test("an order found by trial and error is found: what answered is kept, what did not starts it over (Temple of the Eye's six energies)", async () => {
     const ids = [1, 2, 3, 4, 5, 6], order = [4, 1, 6, 3, 2, 5], chat = []; let at = 0, solved = false, clicks = 0;
     const locs = ids.map(id => ({ id, name: "Energy " + id, x: id, y: 0, z: 0, options: ["Touch"] }));
-    const sdk = { getNearbyLocs: () => [{ id: 99, name: "Rift", options: ["Exit-through"] }, ...(solved ? [] : locs)], getChat: () => chat, waitForTicks: async () => {}, getDialog: () => null };
-    const actions = { interactLoc: async l => { clicks += 1; if (order[at] === l.id) at += 1; else at = 0; chat.push({ serial: chat.length + 1, text: at ? "The energy reacts strangely to your touch." : "The energy does not respond to your touch." }); solved = at === 6; return { success: true }; } };
+    const sdk = fakeSdk({ getNearbyLocs: () => [{ id: 99, name: "Rift", options: ["Exit-through"] }, ...(solved ? [] : locs)], getChat: () => chat, waitForTicks: async () => {}, getDialog: () => null });
+    const actions = fakeSdk({ interactLoc: async l => { clicks += 1; if (order[at] === l.id) at += 1; else at = 0; chat.push({ serial: chat.length + 1, text: at ? "The energy reacts strangely to your touch." : "The energy does not respond to your touch." }); solved = at === 6; return { success: true }; } });
     const step = { do: "qh-loc", ids, why: "Work out the correct order to activate the runes through trial and error." };
     const done = await Q.trialOrder({ sdk, actions, step });
     assert.equal(solved, true);
@@ -3177,8 +3176,8 @@ test("what somebody asks to be brought is remembered until the quest moves on", 
 // aq2, 2026-12-24, Garden of Tranquillity: the ring worn for the talk before, and "No Ring of Charos(a) in the inventory" at the well, 24 times.
 test("an item worn that a step uses is taken off first; one in the bag, or not held, is left", async () => {
     let worn = [{ id: 6465, name: "Ring of Charos(a)", slot: 12 }], bag = []; const off = [];
-    const sdk = { getInventory: () => bag, getEquipment: () => worn };
-    const actions = { unequipItem: async i => { off.push(i.id); worn = []; bag = [i]; return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: () => bag, getEquipment: () => worn });
+    const actions = fakeSdk({ unequipItem: async i => { off.push(i.id); worn = []; bag = [i]; return { success: true }; } });
     const step = { do: "qh-use", item: "Ring of Charos(a)" };
     assert.equal(await Q.offToUse({ sdk, actions, step }), "Ring of Charos(a)");
     assert.equal(await Q.offToUse({ sdk, actions, step }), null, "in the bag by now");
@@ -3195,8 +3194,8 @@ test("'Use A on B then use it on C': A goes on B in the bag, and what comes of i
     assert.equal(W.readyFirst("Use the bucket on the sink, then use the magnet on the mouse which emerges."), null);
     const item = (id, name, slot) => ({ id, name, slot }), did = [];
     const bag = [item(590, "Tinderbox", 0), item(3713, "Strange object", 1)];
-    const sdk = { getInventory: () => bag, waitForTicks: async () => {} };
-    const actions = { useItemOnItem: async (a, b) => { did.push([a.id, b.id]); bag[1] = item(3714, "Lit strange object", 1); return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: () => bag, waitForTicks: async () => {} });
+    const actions = fakeSdk({ useItemOnItem: async (a, b) => { did.push([a.id, b.id]); bag[1] = item(3714, "Lit strange object", 1); return { success: true }; } });
     assert.equal((await Q.makeReady({ sdk, actions, text })).id, 3714);
     assert.deepEqual(did, [[590, 3713]]);
     // Lit on the last try and still burning: straight to the pipe.
@@ -3212,7 +3211,7 @@ test("it is through the gate only once it stands on the far side, however it wal
     const told = [{ text: "you may not pass the barriers of Port Phasmatys." }];
     const run = async path => {
         let at = path.shift(), ticks = 0;
-        const sdk = { self: () => 1, location: () => ({ x: at[0], y: at[1], z: 0 }), getNearbyLocs: () => [gate], waitForTicks: async n => { for (let i = 0; i < n; i++) { ticks += 1; at = path.shift() ?? at; } } };
+        const sdk = fakeSdk({ self: () => 1, location: () => ({ x: at[0], y: at[1], z: 0 }), getNearbyLocs: () => [gate], waitForTicks: async n => { for (let i = 0; i < n; i++) { ticks += 1; at = path.shift() ?? at; } } });
         return [await Q.passOut({ sdk, actions: { interactLoc: async () => ({ success: true }) }, messages: told }), at, ticks];
     };
     const [through, at] = await run([[3668, 3456], [3669, 3455], [3670, 3454], [3670, 3454], [3670, 3453], [3670, 3452]]);
@@ -3235,10 +3234,10 @@ test("the purse is not filled up again on the way: what is left will do until so
 test("a creature none of its weapons is for is not fought: the right weapon comes off the rack first", async () => {
     const text = "Kill animals with appropriate weapons until the Rage Metre fills. Sword - Unicorn Spear - Bear Mace - Rat Battleaxe - Goblin";
     const bear = { name: "Angry bear", index: 4, distance: 2 }, rat = { name: "Angry rat", index: 5, distance: 9 };
-    const at = (held, seen) => { let taken = 0; const bag = held.map(name => ({ name })); let menu = null; return { taken: () => taken, sdk: {
+    const at = (held, seen) => { let taken = 0; const bag = held.map(name => ({ name })); let menu = null; return { taken: () => taken, sdk: fakeSdk({
         getInventory: () => bag, getEquipment: () => [], getNearbyNpcs: () => seen, waitForTicks: async () => {}, getDialog: () => menu,
         getNearbyLocs: () => [{ name: "Weapon rack", options: ["Take-from"] }], clickDialog: i => { bag.push({ name: "Anger " + menu.options[i].toLowerCase() }); menu = null; },
-    }, actions: { interactLoc: async () => { taken += 1; menu = { options: ["Sword", "Spear", "Mace", "Battleaxe"] }; return { success: true }; } } }; };
+    }), actions: { interactLoc: async () => { taken += 1; menu = { options: ["Sword", "Spear", "Mace", "Battleaxe"] }; return { success: true }; } } }; };
     const sword = at(["Anger sword"], [bear]);
     await Q.fitWeapon({ ...sword, text });
     assert.deepEqual([sword.taken(), sword.sdk.getInventory().map(i => i.name)], [1, ["Anger sword", "Anger spear"]]);
@@ -3324,14 +3323,14 @@ test("a step with no words of its own is read off the guide's panel, as a player
 
 test("a guide that will not answer for an NPC facing another player is asked again about less of the view (Ratcatchers, 201 silent answers in one night)", async () => {
     const radii = [], silent = { success: true, result: { status: "unavailable", diagnostics: [{ code: "MISSING_STATE", method: "interactingIndex" }] } }, step = { success: true, result: { status: "active" } };
-    const actions = { questHelper: async (key, { radius }) => { radii.push([key, radius]); return radius > 5 ? silent : step; } };
+    const actions = fakeSdk({ questHelper: async (key, { radius }) => { radii.push([key, radius]); return radius > 5 ? silent : step; } });
     assert.equal(await Q.orNearer(actions, "ratcatchers", silent), step);
     assert.deepEqual(radii, [["ratcatchers", 8], ["ratcatchers", 2]]);
     radii.length = 0;
     assert.equal(await Q.orNearer(actions, "ratcatchers", step), step);
     const other = { success: true, result: { status: "unavailable", diagnostics: [] } };
     assert.equal(await Q.orNearer(actions, "ratcatchers", other), other, "silent for another reason: as it is");
-    assert.equal(await Q.orNearer({ questHelper: async () => { throw new Error("stopped"); } }, "x", silent), silent);
+    assert.equal(await Q.orNearer(fakeSdk({ questHelper: async () => { throw new Error("stopped"); } }), "x", silent), silent);
     assert.deepEqual(radii, []);
     assert.equal(pluginSource().match(/Questing\.orNearer\(actions, /g).length, 3);
 });
@@ -3373,17 +3372,17 @@ test("a perfect ruby necklace is made at any furnace from the perfect bar, by th
     assert.notEqual(smelt.do, "qh-words", "no piece to make in the words");
     const rows = [["Ruby ring", "Ring mould", 11], ["Gold necklace", "Necklace mould", 20], ["Ruby necklace", "Necklace mould", 23]].map(([name, mould, component]) => ({ name, outputs: [name], tools: [[mould]], at: { use: "Gold bar", jewellery: "gold", component } }));
     const inv = bag([2365, "'perfect' gold bar"], [1603, "Ruby"], [1597, "Necklace mould"], [1592, "Ring mould"]), made = [];
-    const sdk = { getInventory: () => inv, getNearbyLocs: () => [{ id: 24009, name: "Furnace", x: 1, y: 1, distance: 1 }], waitForTicks: async () => {} };
-    const actions = { craftJewelry: async (...a) => { made.push(a); return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: () => inv, getNearbyLocs: () => [{ id: 24009, name: "Furnace", x: 1, y: 1, distance: 1 }], waitForTicks: async () => {} });
+    const actions = fakeSdk({ craftJewelry: async (...a) => { made.push(a); return { success: true }; } });
     await Q.useStation({ sdk, actions, step, through: async c => c, rows: () => rows, named: n => W.mention(step.why, n) >= 0 });
     assert.deepEqual([made[0][0], made[0][2]], ["Ruby necklace", { component: 23 }]);
     assert.ok(made[0][1].test("'perfect' gold bar"));
 });
 
 test("a grave is dug with a free slot for what lies in it: one of its food is eaten first (Creature of Fenkenstrain's legs)", async () => {
-    const plugin = require("../../../../living-player/src/LivingPlayer.plugin.js"), used = [];
+    const plugin = require("./fixtures/source.cjs").player(), used = [];
     let inv = bag([952, "Spade", ["Dig"]], ...Array.from({ length: 27 }, () => [385, "Shark", ["Eat"]])).map((i, slot) => ({ ...i, slot }));
-    const sdk = { getInventory: () => inv, getDialog: () => null, waitForTicks: async () => {}, useItem: (slot, option) => { used.push(option); if (option === "Eat") inv = inv.filter(i => i.slot !== slot); } };
+    const sdk = fakeSdk({ getInventory: () => inv, getDialog: () => null, waitForTicks: async () => {}, useItem: (slot, option) => { used.push(option); if (option === "Eat") inv = inv.filter(i => i.slot !== slot); } });
     const dig = why => plugin.playWords({ sdk, actions: {}, step: { do: "qh-item", item: "Spade", ids: [], verb: "dig", why }, result: {}, through: async c => c, talkOn: async () => {}, edible: i => i.name === "Shark" });
     await dig("Use your spade on this tile to get legs.");
     assert.deepEqual(used, ["Eat", "Dig"]);
@@ -3399,7 +3398,7 @@ test("the glider's pilot is asked for the glider, and the place the words name i
     assert.equal(H.npcOption("Talk-to", shown, "Talk to Captain Errdo."), "Talk-to");
     const uid = id => (138 << 16) | id, clicked = [], at = { x: 2464, y: 3501, z: 3 };
     const map = [{ id: 4, uid: uid(4), name: "grandtree_button" }, { id: 15, uid: uid(15), name: "com_15", text: "Gandius" }, { id: 16, uid: uid(16), name: "karamja_button" }, { id: 24, uid: uid(24), name: "com_24", text: "Ookookolly<br>Undri" }, { id: 25, uid: uid(25), name: "apeatoll_button" }];
-    const sdk = { getInterfaces: () => [{ groupId: 90 }, { groupId: 138 }], interfaceComponents: g => (g === 138 ? map : []), clickComponent: (id, op) => { clicked.push([id & 65535, op]); at.x = 2971; }, waitForTicks: async () => {}, location: () => ({ ...at }), self: () => 1 };
+    const sdk = fakeSdk({ getInterfaces: () => [{ groupId: 90 }, { groupId: 138 }], interfaceComponents: g => (g === 138 ? map : []), clickComponent: (id, op) => { clicked.push([id & 65535, op]); at.x = 2971; }, waitForTicks: async () => {}, location: () => ({ ...at }), self: () => 1 });
     assert.equal(await Q.pickPlace({ sdk, text: "Fly with Captain Errdo to Gandius." }), "Gandius");
     assert.deepEqual(clicked, [[16, 1]]);
     assert.equal(await Q.pickPlace({ sdk, text: "Travel with the glider to escape." }), null, "no place named: the click was all");
@@ -3428,7 +3427,7 @@ test("\"While looking north, use the hammer on ...\": a step south and back nort
     assert.deepEqual([step.do, step.items.map(i => i.name)], ["qh-combine", ["Hammer", "Selected iron"]]);
     const face = async (text, shut) => {
         const at = { x: 2982, y: 3235, z: 0 }, walked = [];
-        const sdk = { self: () => 1, location: () => ({ ...at }), waitForTicks: async () => {}, write: { walk: (x, y) => { walked.push([x - 2982, y - 3235]); if (!shut(x, y)) Object.assign(at, { x, y }); } } };
+        const sdk = fakeSdk({ self: () => 1, location: () => ({ ...at }), waitForTicks: async () => {}, write: { walk: (x, y) => { walked.push([x - 2982, y - 3235]); if (!shut(x, y)) Object.assign(at, { x, y }); } } });
         const faced = await Q.lookTo({ sdk, text });
         return { faced, walked };
     };
@@ -3441,7 +3440,7 @@ test("\"While looking north, use the hammer on ...\": a step south and back nort
 test("the button the words name in the window an object opened is clicked (Haunted Mine's Start)", async () => {
     const text = "Check the Points Settings panel in the centre of the room. Click the 'Start' button in the interface.", clicked = [];
     const parts = { 90: [{ id: 1, uid: 1, name: "start" }], 144: [{ id: 273, uid: 9437457, name: "cart_start_animated" }, { id: 155, uid: 9437339, name: "start" }] };
-    const sdk = { getInterfaces: () => [{ groupId: 90, type: 1 }, { groupId: 144, type: 0 }], interfaceComponents: g => parts[g], clickComponent: (uid, op) => clicked.push([uid, op]), waitForTicks: async () => {} };
+    const sdk = fakeSdk({ getInterfaces: () => [{ groupId: 90, type: 1 }, { groupId: 144, type: 0 }], interfaceComponents: g => parts[g], clickComponent: (uid, op) => clicked.push([uid, op]), waitForTicks: async () => {} });
     assert.equal(await Q.pressButton({ sdk, text }), "start");
     assert.deepEqual(clicked, [[9437339, 1]], "in the window, not in what is always on screen");
     assert.equal(await Q.pressButton({ sdk, text: "Pull the lever." }), null);
@@ -3449,7 +3448,7 @@ test("the button the words name in the window an object opened is clicked (Haunt
 });
 
 test("a number the words give as the answer is typed when the talk asks for it (Temple of the Eye's thingummywut)", async () => {
-    const typed = [], sdk = { write: { countDialog: n => typed.push(n) }, waitForTicks: async () => {} };
+    const typed = [], sdk = fakeSdk({ write: { countDialog: n => typed.push(n) }, waitForTicks: async () => {} });
     assert.equal(await Q.sayNumber({ sdk, text: "Tell Wizard Traiborn the solution to his puzzle is: 11" }), 11);
     assert.equal(await Q.sayNumber({ sdk, text: "Talk to 5 farmers, then return to Martin in Draynor Village." }), null);
     // Live 2026-12-23, Recruitment Drive: the riddle whose answer is a number in words was asked for an hour.
@@ -3492,13 +3491,13 @@ test("\"Travel to the chaos altar\": its talisman on the ruins (What Lies Below)
     assert.deepEqual([cape.do, cape.option, cape.ids, cape.at, cape.wear], ["qh-loc", "Enter", to.ids, to.at, ["Runecraft cape"]]);
     assert.deepEqual(Q.toAltar({ step, inv: [], worn: [{ id: 5543, name: "Chaos tiara" }], rows }).wear, [], "on already");
     assert.equal(Q.toAltar({ step, inv: bag([5527, "Air tiara", ["Wear"]]), rows }), null, "another altar's");
-    assert.match(pluginSource(), /Questing\.toAltar\(\{ step: helperStep, inv, worn: sdk\.getEquipment\?\.\(\) \?\? \[\], rows: world\.methods\("runecrafting"\) \?\? \[\] \}\) \?\? helperStep/);
+    assert.match(pluginSource(), /Questing\.toAltar\(\{ step: helperStep, inv, worn: sdk\.client\.read\.getEquipment\?\.\(\) \?\? \[\], rows: world\.methods\("runecrafting"\) \?\? \[\] \}\) \?\? helperStep/);
 });
 
 test("holes that cannot be searched twice in a row are each looked in until the guide moves on (A Soul's Bane's fear reapers)", async () => {
     const hole = (id, distance) => ({ id, name: "Dark hole", distance, x: id, y: 0 }), holes = [hole(1, 1), hole(2, 9), hole(3, 4), { ...hole(9, 2), name: "Door" }], looked = [];
     const step = { ids: [1, 2, 3], why: "Look inside the Dark Holes. You cannot search the same hole over and over again.", helper: { text: "Look" } };
-    const sdk = { getNearbyLocs: () => holes };
+    const sdk = fakeSdk({ getNearbyLocs: () => holes });
     const play = until => Q.eachOnce({ sdk, step, first: holes[0], again: async () => ({ helper: { text: looked.length >= until ? "Kill the Fear Reaper." : "Look" } }), act: async l => { looked.push(l.id); } });
     assert.equal(await play(9), 2);
     assert.deepEqual(looked, [3, 2]);
@@ -3556,7 +3555,7 @@ test("a locker's window: the button of each thing it was searched for, until it 
     const run = async (text, limits) => {
         const bag = [], pressed = [], names = ["rope", "hammer", "tack", "swamp_paste"];
         const parts = names.flatMap((n, i) => [{ id: i, uid: 100 + i, name: n + "_button" }, { id: 50 + i, uid: 150 + i, name: n + "_scroll", text: n }]);
-        const sdk = { getInterfaces: () => [{ groupId: 9, type: 1 }, { groupId: 502, type: 0 }], interfaceComponents: g => g === 502 ? parts : [{ id: 1, uid: 1, name: "rope_button" }], getInventory: () => bag.map(n => ({ id: names.indexOf(n), name: n, count: 1 })), waitForTicks: async () => {}, clickComponent: uid => { const n = names[uid - 100]; pressed.push(uid); if (bag.filter(b => b === n).length < limits[n]) bag.push(n); } };
+        const sdk = fakeSdk({ getInterfaces: () => [{ groupId: 9, type: 1 }, { groupId: 502, type: 0 }], interfaceComponents: g => g === 502 ? parts : [{ id: 1, uid: 1, name: "rope_button" }], getInventory: () => bag.map(n => ({ id: names.indexOf(n), name: n, count: 1 })), waitForTicks: async () => {}, clickComponent: uid => { const n = names[uid - 100]; pressed.push(uid); if (bag.filter(b => b === n).length < limits[n]) bag.push(n); } });
         return { got: await Q.fromLocker({ sdk, text }), bag, pressed };
     };
     const ropes = await run("Search the repair locker for 4 ropes.", { rope: 9, hammer: 1, tack: 1, swamp_paste: 1 });
@@ -3570,8 +3569,8 @@ test("a locker's window: one of what the words ask one of, however it is spelt, 
     const run = async (held, room = 28) => {
         const bag = [...held], names = ["cannon_ball", "fuse", "ramrod", "cannon_canister"], as = { fuse: "Fuse", ramrod: "Ramrod", cannon_canister: "Canister", cannon_ball: "Cannon ball" };
         const parts = names.map((n, i) => ({ id: i, uid: 100 + i, name: n + "_button" }));
-        const sdk = { getInterfaces: () => [{ groupId: 501, type: 0 }], interfaceComponents: () => parts, getInventory: () => bag.map(n => ({ id: n.length, name: n, count: 1 })), waitForTicks: async () => {},
-            clickComponent: uid => { if (bag.length < room) bag.push(as[names[uid - 100]]); } };
+        const sdk = fakeSdk({ getInterfaces: () => [{ groupId: 501, type: 0 }], interfaceComponents: () => parts, getInventory: () => bag.map(n => ({ id: n.length, name: n, count: 1 })), waitForTicks: async () => {},
+            clickComponent: uid => { if (bag.length < room) bag.push(as[names[uid - 100]]); } });
         await Q.fromLocker({ sdk, text: "Search the gun locker for a ram rod, 3 fuses, and canisters." });
         return n => bag.filter(b => b === n).length;
     };
@@ -3619,7 +3618,7 @@ test("Swan Song: once Herman has asked for him, the Wise Old Man is gone to", ()
 
 test("\"After, try scanning with the commorb v2\": its Scan, once the door was tried (The Slug Menace)", async () => {
     const text = "Follow the path until you reach an imposing door, and try opening it. After, try scanning with the commorb v2.", used = [];
-    const sdk = { getInventory: () => [{ slot: 3, name: "Commorb v2", options: ["Contact", "Scan"] }], useItem: (slot, option) => used.push([slot, option]), waitForTicks: async () => {} };
+    const sdk = fakeSdk({ getInventory: () => [{ slot: 3, name: "Commorb v2", options: ["Contact", "Scan"] }], useItem: (slot, option) => used.push([slot, option]), waitForTicks: async () => {} });
     assert.equal(await Q.scanWith({ sdk, text }), "Commorb v2");
     assert.deepEqual(used, [[3, "Scan"]]);
     assert.equal(await Q.scanWith({ sdk, text: "Open the door." }), null);
@@ -3647,8 +3646,8 @@ test("a book to find that lies in a library: its keeper is asked, then a shelf i
 test("stairs on the way that ask which way: the one towards where it goes, and they are not climbed again (Taverley Dungeon's steps)", async () => {
     const run = async (from, to, { gate = false } = {}) => {
         const me = { ...from }, clicks = [], prefers = []; let asked = 0;
-        const actions = { walkTo: async () => { if (gate ? asked++ === 0 : me.z !== to.z) return { success: false, reason: "dialogue", message: "Steps asks a question: answer it, then walk on", clicked: { id: 7, x: 5, y: 5 } }; return { success: true }; } };
-        const sdk = { self: () => 1, location: () => ({ ...me }), getNearbyLoc: () => ({ options: ["Climb"] }), waitForTicks: async () => {}, write: { interactLoc: (...a) => clicks.push(a) } };
+        const actions = fakeSdk({ walkTo: async () => { if (gate ? asked++ === 0 : me.z !== to.z) return { success: false, reason: "dialogue", message: "Steps asks a question: answer it, then walk on", clicked: { id: 7, x: 5, y: 5 } }; return { success: true }; } });
+        const sdk = fakeSdk({ self: () => 1, location: () => ({ ...me }), getNearbyLoc: () => ({ options: ["Climb"] }), waitForTicks: async () => {}, write: { interactLoc: (...a) => clicks.push(a) } });
         const watch = async (most, quiet, prefer) => { prefers.push(prefer); if (!gate) me.z += /down/i.test(prefer[0] ?? "") ? -1 : 1; };
         return { walk: await Q.throughQuestion({ sdk, actions, tile: to, tolerance: 2, opts: {}, watch, result: {} }), clicks, prefers };
     };
@@ -3792,8 +3791,8 @@ test("two items that would not go together in a full bag get a free slot", () =>
 // Live 2026-12-24: "Yes." took it out of the Ferox Enclave, and the click after it back in, four times a walk (Mage Arena I).
 test("a barrier whose answer takes it through is not clicked again", async () => {
     const me = { x: 3147, y: 3639, z: 0 }, clicks = [];
-    const actions = { walkTo: async () => me.y > 3639 ? { success: true } : { success: false, reason: "dialogue", message: "Barrier asks a question: answer it, then walk on", clicked: { id: 39652, x: 3147, y: 3640 } } };
-    const sdk = { self: () => 1, location: () => ({ ...me }), getNearbyLoc: () => ({ options: ["Pass-Through"] }), waitForTicks: async () => {}, write: { interactLoc: (...a) => { clicks.push(a); me.y = me.y > 3639 ? 3639 : 3641; } } };
+    const actions = fakeSdk({ walkTo: async () => me.y > 3639 ? { success: true } : { success: false, reason: "dialogue", message: "Barrier asks a question: answer it, then walk on", clicked: { id: 39652, x: 3147, y: 3640 } } });
+    const sdk = fakeSdk({ self: () => 1, location: () => ({ ...me }), getNearbyLoc: () => ({ options: ["Pass-Through"] }), waitForTicks: async () => {}, write: { interactLoc: (...a) => { clicks.push(a); me.y = me.y > 3639 ? 3639 : 3641; } } });
     const walk = await Q.throughQuestion({ sdk, actions, tile: { x: 3105, y: 3935, z: 0 }, tolerance: 2, opts: {}, watch: async () => { me.y = 3641; }, result: {} });
     assert.deepEqual([walk, clicks], ["ok", []]);
 });
@@ -3802,8 +3801,8 @@ test("a barrier whose answer takes it through is not clicked again", async () =>
 test("somebody who takes it across asks something first: the answer that asks to go, and nothing is clicked in their place", async () => {
     const options = ["Are you sure you cannot come to the island?", "I need to return to your kingdom."], clicks = [];
     let gone = false, picked = null;
-    const actions = { walkTo: async () => (gone ? { success: true } : { success: false, reason: "dialogue", message: "Waydar asks a question: answer it, then walk on", clicked: { kind: "npc", name: "Waydar", id: 1446, x: 2899, y: 2726, option: "Travel" } }) };
-    const sdk = { self: () => 1, location: () => ({ x: 2898, y: 2727, z: 0 }), getNearbyLoc: () => null, waitForTicks: async () => {}, write: { interactLoc: (...a) => clicks.push(a) } };
+    const actions = fakeSdk({ walkTo: async () => (gone ? { success: true } : { success: false, reason: "dialogue", message: "Waydar asks a question: answer it, then walk on", clicked: { kind: "npc", name: "Waydar", id: 1446, x: 2899, y: 2726, option: "Travel" } }) });
+    const sdk = fakeSdk({ self: () => 1, location: () => ({ x: 2898, y: 2727, z: 0 }), getNearbyLoc: () => null, waitForTicks: async () => {}, write: { interactLoc: (...a) => clicks.push(a) } });
     const watch = async (most, quiet, prefer) => { picked = Q.chooseOption(options, prefer); gone = picked === 1; };
     const walk = await Q.throughQuestion({ sdk, actions, tile: { x: 2393, y: 3465, z: 0 }, tolerance: 2, opts: {}, watch, result: {} });
     assert.deepEqual([walk, picked, clicks], ["ok", 1, []]);
@@ -3837,9 +3836,9 @@ test("a sliding puzzle is solved piece by piece, and worked out again when a cli
     const board = scrambled(), ids = [...Array(24).keys()].map(i => 3904 + i * 2);
     let clicks = 0;
     const solved = () => board.every((p, i) => (i < 24 ? p === i : p === null));
-    const sdk = { getInterfaces: () => (solved() ? [] : [{ groupId: 306, type: 0 }]), interfaceComponents: () => [{ id: 4, uid: 20054020, name: "pieces" }], inv: name => (name === "reinitialisation_inv" ? 221 : 140),
+    const sdk = fakeSdk({ getInterfaces: () => (solved() ? [] : [{ groupId: 306, type: 0 }]), interfaceComponents: () => [{ id: 4, uid: 20054020, name: "pieces" }], inv: name => (name === "reinitialisation_inv" ? 221 : 140),
         getWidgetItems: id => (id === 221 ? board.map((p, slot) => (p === null ? null : { slot, id: ids[p] })).filter(Boolean) : []), waitForTicks: async () => {},
-        clickComponentWithOption: (uid, op, slot, item) => { assert.deepEqual([uid, op, item], [20054020, 1, ids[board[slot]]]); if (++clicks === 5) return; const gap = board.indexOf(null); board[gap] = board[slot]; board[slot] = null; } };
+        clickComponentWithOption: (uid, op, slot, item) => { assert.deepEqual([uid, op, item], [20054020, 1, ids[board[slot]]]); if (++clicks === 5) return; const gap = board.indexOf(null); board[gap] = board[slot]; board[slot] = null; } });
     const out = await S.play({ sdk });
     assert.ok(out.done && solved() && out.moves < 400, JSON.stringify(out));
     assert.equal(await S.play({ sdk }), null, "none open");
@@ -3882,7 +3881,7 @@ test("three pieces of dark clothing are three that can be worn together, not one
 test("a locked trapdoor that offers Pick-Lock is picked, then the step's own click goes on (The Lost Tribe's H.A.M. trapdoor)", async () => {
     const shut = { id: 5492, name: "Trapdoor", x: 3166, y: 3252, z: 0, options: ["Open", "Pick-Lock"] }, open = { ...shut, options: ["Climb-down", "Close"] };
     const locked = [{ text: "This trapdoor seems totally locked." }], clicks = [];
-    const at = (opensAt, now = 0) => ({ sdk: { getNearbyLocs: () => [now >= opensAt ? open : shut], waitForTicks: async n => { now += n; } }, actions: { interactLoc: async (l, o) => { clicks.push(o); return { success: true }; } } });
+    const at = (opensAt, now = 0) => ({ sdk: fakeSdk({ getNearbyLocs: () => [now >= opensAt ? open : shut], waitForTicks: async n => { now += n; } }), actions: { interactLoc: async (l, o) => { clicks.push(o); return { success: true }; } } });
     assert.deepEqual((await Q.pickLock({ ...at(12), loc: shut, messages: locked }))?.options, open.options);
     assert.deepEqual(clicks, ["Pick-Lock"], "one click: it keeps trying");
     assert.equal(await Q.pickLock({ ...at(1e9), loc: shut, messages: locked }), null, "not opened: the next try");
@@ -3895,7 +3894,7 @@ test("a locked trapdoor that offers Pick-Lock is picked, then the step's own cli
 
 test("a bag full of a quest's own spares is made room in, with no bank in reach (Cabin Fever's cannon parts: no room for plunder)", async () => {
     const inv = bag(...Array.from({ length: 7 }, () => [1, "Cannon barrel"]), ...Array.from({ length: 5 }, () => [2, "Canister"]), [3, "Fuse"], ...Array.from({ length: 6 }, () => [4, "Shark"]));
-    const dropped = [], sdk = { getInventory: () => inv.filter(i => !dropped.includes(i.slot)), useItem: (slot, o) => { assert.equal(o, "Drop"); dropped.push(slot); }, waitForTicks: async () => {} };
+    const dropped = [], sdk = fakeSdk({ getInventory: () => inv.filter(i => !dropped.includes(i.slot)), useItem: (slot, o) => { assert.equal(o, "Drop"); dropped.push(slot); }, waitForTicks: async () => {} });
     const full = [{ text: "You don't have enough inventory space." }], made = ["Cannon barrel", "Canister", "Fuse"];
     assert.equal(await Q.dropSpares({ sdk, step: { why: "Plunder the chest" }, made, messages: [] }), 0, "not before the game says so");
     assert.equal(await Q.dropSpares({ sdk, step: { why: "Plunder the chest", keep: ["Canister"] }, made, messages: full }), 4, "three of a kind stay, and all of what the step needs");
@@ -3906,7 +3905,7 @@ test("a bag full of a quest's own spares is made room in, with no bank in reach 
 
 test("an item lying there with the bag full of what the quest needs: a bite of its food makes the room (Rag and Bone Man I's bear ribs)", async () => {
     let inv = bag(...Array.from({ length: 20 }, () => [1, "Pot"]), [5, "Lobster", ["Eat"]], ...Array.from({ length: 7 }, () => [4, "Shark", ["Eat"]]));
-    const eaten = [], sdk = { getInventory: () => inv, useItem: (slot, o) => { assert.equal(o, "Eat"); eaten.push(inv.find(i => i.slot === slot).name); inv = inv.filter(i => i.slot !== slot); }, waitForTicks: async () => {} };
+    const eaten = [], sdk = fakeSdk({ getInventory: () => inv, useItem: (slot, o) => { assert.equal(o, "Eat"); eaten.push(inv.find(i => i.slot === slot).name); inv = inv.filter(i => i.slot !== slot); }, waitForTicks: async () => {} });
     const edible = i => i.id === 4 || i.id === 5;
     assert.equal(await Q.biteForRoom({ sdk, item: { id: 9, name: "Bear ribs" }, edible, keep: ["Lobster"] }), "Shark", "never the food the quest wants");
     assert.equal(await Q.biteForRoom({ sdk, item: { id: 9 }, edible }), null, "there is room now");
@@ -3918,7 +3917,7 @@ test("an item lying there with the bag full of what the quest needs: a bite of i
 
 test("an item lying there, a full bag and nothing to eat: one of what it gathered by the way makes the room (Legends' Quest's bullroarer)", async () => {
     let inv = bag(...Array.from({ length: 26 }, (_, n) => [10 + n, "Gem " + n]), [1511, "Logs"], [1511, "Logs"]);
-    const did = [], sdk = { getInventory: () => inv, useItem: (slot, o) => { did.push(o + " " + inv.find(i => i.slot === slot).name); inv = inv.filter(i => i.slot !== slot); }, waitForTicks: async () => {} };
+    const did = [], sdk = fakeSdk({ getInventory: () => inv, useItem: (slot, o) => { did.push(o + " " + inv.find(i => i.slot === slot).name); inv = inv.filter(i => i.slot !== slot); }, waitForTicks: async () => {} });
     const { classify } = require("../../../../living-player/src/Inventory.LivingPlayer.js");
     const loose = n => classify(n, { questItems: new Map() }) === "product", item = { id: 716, name: "Bullroarer" }, edible = () => false;
     assert.equal(await Q.biteForRoom({ sdk, item, edible, loose, keep: ["Logs"] }), null, "never what the quest wants");
@@ -3951,7 +3950,7 @@ test("a chest it emptied a while ago: the step's other things are tried, and wit
     const said = "This chest has been recently plundered.", loc = (id, x) => ({ id, name: "l" + id, x, y: 1, z: 0, distance: x, options: ["Loot"] });
     const chest = loc(1, 1), crate = loc(2, 2), barrel = loc(3, 3), step = { ids: [1, 2, 3], why: "Plunder the chest, loot the crate and ransack the barrel" };
     let waited = 0, full = new Set([3]), tried = [], last = said;
-    const sdk = { getNearbyLocs: () => [chest, crate, barrel, loc(9, 1)], waitForTicks: async t => { waited += t; } };
+    const sdk = fakeSdk({ getNearbyLocs: () => [chest, crate, barrel, loc(9, 1)], waitForTicks: async t => { waited += t; } });
     const act = async l => { tried.push(l.id); last = full.has(l.id) ? "You find a load of plunder." : said; };
     const run = messages => Q.otherThan({ sdk, step, loc: chest, messages, act, told: () => [{ text: last }] });
     assert.equal(await run([{ text: "You find three loads." }]), null, "it found something: nothing else to do");
@@ -3963,8 +3962,8 @@ test("a chest it emptied a while ago: the step's other things are tried, and wit
 
 test("a cat the step asks for is let out to walk along, not kept in the bag (A Tail of Two Cats: Unferth said nothing for half an hour)", async () => {
     let inv = bag([7, "Wily hellcat", ["Drop"]], [8, "Coins"]), npcs = []; const did = [];
-    const sdk = { getPlayer: () => ({ index: 4 }), getInventory: () => inv, getNearbyNpcs: () => npcs, waitForTicks: async () => {},
-        useItem: (slot, o) => { did.push(o + " " + inv[slot].name); inv = inv.filter(i => i.slot !== slot); npcs = [{ name: "Wily hellcat", interactingIndex: 4, options: ["Talk-to", "Chase"] }]; } };
+    const sdk = fakeSdk({ getPlayer: () => ({ index: 4 }), getInventory: () => inv, getNearbyNpcs: () => npcs, waitForTicks: async () => {},
+        useItem: (slot, o) => { did.push(o + " " + inv[slot].name); inv = inv.filter(i => i.slot !== slot); npcs = [{ name: "Wily hellcat", interactingIndex: 4, options: ["Talk-to", "Chase"] }]; } });
     const step = { do: "qh-npc", why: "Talk to Unferth in north east Burthorpe.", keep: ["Wily hellcat", "Catspeak amulet"] };
     assert.equal(await Q.catOut({ sdk, step: { ...step, keep: ["Coins"] } }), null, "a step that asks for none");
     assert.equal(await Q.catOut({ sdk, step }), "Wily hellcat");
@@ -3975,7 +3974,7 @@ test("a cat the step asks for is let out to walk along, not kept in the bag (A T
 
 test("no bank in reach and the game has no room: one of the kind it carries most of is dropped (Regicide's coal, for the oily cloth)", async () => {
     let inv = bag([1, "Rope"], [1, "Rope"], [2, "King's message"], [2, "King's message"], [2, "King's message"], ...Array.from({ length: 15 }, () => [3, "Coal"]), ...Array.from({ length: 8 }, (_, n) => [10 + n, "Tool " + n]));
-    const sdk = { getInventory: () => inv, useItem: (slot, o) => { assert.equal(o, "Drop"); inv = inv.filter(i => i.slot !== slot); }, waitForTicks: async () => {} };
+    const sdk = fakeSdk({ getInventory: () => inv, useItem: (slot, o) => { assert.equal(o, "Drop"); inv = inv.filter(i => i.slot !== slot); }, waitForTicks: async () => {} });
     const messages = [{ text: "You find some cloth but you don't don't have enough inventory room to take any." }], step = { why: "Search the abandoned equipment for an oily cloth." };
     assert.equal(await Q.dropSpares({ sdk, step, messages }), 0, "a bank is in reach: it goes there");
     assert.equal(await Q.dropSpares({ sdk, step: { ...step, keep: ["Coal"] }, messages, stranded: true, made: ["King's message"] }), 1, "never what the step needs or the quest gave");
@@ -3989,8 +3988,8 @@ test("no bank in reach and the game has no room: one of the kind it carries most
 test("an object the guide names with no place, and none in view: it walks to where the map has one (the Observatory's marked chests)", async () => {
     const sites = [{ id: 9, name: "Crate", x: 1, y: 1, z: 0, distance: 1 }, { id: 5, name: "Chest", x: 0, y: 40, z: 0, distance: 40 }, { id: 6, name: "Chest", x: 4, y: 48, z: 0, distance: 48 }];
     let query = null, seen = [{ id: 9, name: "Crate" }];
-    const walked = [], sdk = { self: () => 1, location: () => ({ x: 0, y: 0, z: 0 }), getNearbyLocs: () => seen, objectSites: q => { query = q; return sites; } };
-    const actions = { walkTo: async (x, y) => { walked.push([x, y]); return { success: true }; } };
+    const walked = [], sdk = fakeSdk({ self: () => 1, location: () => ({ x: 0, y: 0, z: 0 }), getNearbyLocs: () => seen, objectSites: q => { query = q; return sites; } });
+    const actions = fakeSdk({ walkTo: async (x, y) => { walked.push([x, y]); return { success: true }; } });
     const step = { do: "qh-loc", ids: [5, 6], at: null, why: "Search only the marked chests in the dungeon." };
     assert.equal(await Q.toPlaced({ sdk, actions, shows: H.showsAs, step, tries: 0 }), "Chest@0,40");
     assert.equal(await Q.toPlaced({ sdk, actions, shows: H.showsAs, step, tries: 1 }), "Chest@4,48", "the next one after a failed try");
@@ -4010,7 +4009,7 @@ test("somebody to locate and not in view: it goes where the map has one of that 
     assert.deepEqual(W.locates("Use the catspeak amulet (e) to locate Bob once more.")?.at(-1), "bob");
     assert.equal(W.locates("Find a way out of the cave."), null);
     const known = { bob: [{ x: 3230, y: 3203, z: 0 }, { x: 2924, y: 3565, z: 0 }] }, walked = [];
-    const sdk = { self: () => 1, location: () => ({ x: 3210, y: 3495, z: 0 }) }, actions = { walkTo: async (x, y) => { walked.push([x, y]); return { success: true }; } };
+    const sdk = fakeSdk({ self: () => 1, location: () => ({ x: 3210, y: 3495, z: 0 }) }), actions = fakeSdk({ walkTo: async (x, y) => { walked.push([x, y]); return { success: true }; } });
     const npcsNamed = names => names.flatMap(n => known[n] ?? []), text = "Use the catspeak amulet (e) again to locate Bob the Cat.";
     assert.match((await Q.toSomebody({ sdk, actions, text, npcsNamed, tries: 0 })).message, /bob/);
     await Q.toSomebody({ sdk, actions, text, npcsNamed, tries: 1 });
@@ -4023,7 +4022,7 @@ test("a ride it asked for is sat out before the guide is asked again (The Feud: 
     // Walks to the take-off tile, sits down for some ticks, flies, stands at the other end.
     const path = [...Array(5).fill([3311, 3107]), ...Array.from({ length: 40 }, (_, n) => [3312 + n, 3100 - 2 * n])];
     let t = 0;
-    const at = () => path[Math.min(t, path.length - 1)], sdk = { self: () => 1, location: () => ({ x: at()[0], y: at()[1], z: 0 }), waitForTicks: async n => { t += n; } };
+    const at = () => path[Math.min(t, path.length - 1)], sdk = fakeSdk({ self: () => 1, location: () => ({ x: at()[0], y: at()[1], z: 0 }), waitForTicks: async n => { t += n; } });
     const why = "Talk to the rug merchant and travel to Pollnivneach via magic carpet.";
     assert.equal(await Q.rideOut({ sdk, text: why }), true);
     assert.deepEqual(at(), path.at(-1)); assert.ok(t < 60, "not longer than it takes: " + t);
@@ -4047,8 +4046,8 @@ test("stand there and drink it: the potion it lit up, on that tile (Grim Tales' 
 test("a silver bar on a furnace: the product whose mould it carries, by its own button (Shadow of the Storm's sigil)", async () => {
     const rows = [{ name: "Tiara", outputs: ["Tiara"], tools: [["Tiara mould"]], at: { use: "Silver bar", jewellery: "silver", component: 28 } }, { name: "Demonic sigil", outputs: ["Demonic sigil"], tools: [["Demonic sigil mould"]], at: { use: "Silver bar", jewellery: "silver", component: 30 } }];
     const inv = bag([2355, "Silver bar"], [6747, "Demonic sigil mould"]), made = [];
-    const sdk = { getInventory: () => inv, getNearbyLocs: () => [{ id: 1, name: "Furnace", x: 1, y: 1, distance: 1 }], waitForTicks: async () => {} };
-    const actions = { useItemOnLoc: async () => { throw new Error("no make menu opens for silver"); }, craftJewelry: async (...a) => { made.push(a); return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: () => inv, getNearbyLocs: () => [{ id: 1, name: "Furnace", x: 1, y: 1, distance: 1 }], waitForTicks: async () => {} });
+    const actions = fakeSdk({ useItemOnLoc: async () => { throw new Error("no make menu opens for silver"); }, craftJewelry: async (...a) => { made.push(a); return { success: true }; } });
     const step = { station: { place: "furnace", items: [{ name: "Silver bar", ids: [2355] }] }, why: "Travel to any furnace with the sigil mould and silver bar and smelt a sigil." };
     const run = () => Q.useStation({ sdk, actions, step, through: async c => c, rows: () => rows });
     assert.equal((await run()).success, true);
@@ -4060,8 +4059,8 @@ test("a silver bar on a furnace: the product whose mould it carries, by its own 
 
 test("several ores on a furnace: of the bars the menu lists, the one of that ore, never the first (Lunar Diplomacy)", async () => {
     const inv = bag([9076, "Lunar ore"], [9076, "Lunar ore"]), made = [];
-    const sdk = { getInventory: () => inv, getNearbyLocs: () => [{ id: 1, name: "Furnace", x: 1, y: 1, distance: 1 }], waitForTicks: async () => {}, getCreationMenu: () => ({ items: ["Bronze bar", "Lunar bar", "Iron bar"].map(name => ({ name })) }) };
-    const actions = { useItemOnLoc: async () => ({ success: true }), makeFromMenu: async n => { made.push(n); return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: () => inv, getNearbyLocs: () => [{ id: 1, name: "Furnace", x: 1, y: 1, distance: 1 }], waitForTicks: async () => {}, getCreationMenu: () => ({ items: ["Bronze bar", "Lunar bar", "Iron bar"].map(name => ({ name })) }) });
+    const actions = fakeSdk({ useItemOnLoc: async () => ({ success: true }), makeFromMenu: async n => { made.push(n); return { success: true }; } });
     const step = { station: { place: "furnace", items: [{ name: "Lunar ore", ids: [9076] }] }, why: "Smelt the ore at a furnace." };
     await Q.useStation({ sdk, actions, step, through: async c => c, named: n => W.mention(step.why, n) >= 0 });
     assert.deepEqual(made, ["Lunar bar"]);
@@ -4070,8 +4069,8 @@ test("several ores on a furnace: of the bars the menu lists, the one of that ore
 test("the guide lost its place and says to open the quest journal: it does, asks again with it open, and goes by that (Nature Spirit's stones)", async () => {
     const lost = { success: true, result: { activeStep: { text: ["Cast the druidic spell next to a rotten log. If you already have, open the quest journal to re-sync your state."] } } };
     const found = { success: true, result: { activeStep: { text: ["Stand on the orange stone outside the grotto."] } } };
-    const did = [], synced = {}, sdk = { waitForTicks: async () => {} };
-    const actions = { closeInterface: async () => did.push("closed"), openQuestJournal: async n => { did.push("read " + n); return { success: true }; } }, ask = async () => { did.push("asked"); return found; };
+    const did = [], synced = {}, sdk = fakeSdk({ waitForTicks: async () => {} });
+    const actions = fakeSdk({ closeInterface: async () => did.push("closed"), openQuestJournal: async n => { did.push("read " + n); return { success: true }; } }), ask = async () => { did.push("asked"); return found; };
     const run = (over = {}) => Q.resync({ sdk, actions, asked: lost, name: "Nature Spirit", ask, synced, now: 1000, ...over });
     assert.equal(await run(), found);
     assert.deepEqual(did, ["read Nature Spirit", "asked", "closed"], "closed again: an open journal is in the way");
@@ -4089,7 +4088,7 @@ test("the guide lost its place and says to open the quest journal: it does, asks
 
 test("\"Please check both the jugs to continue\": it checks each jug it carries, so the guide knows what they hold (The Forsaken Tower, live 2026-12-23)", async () => {
     const inv = [{ slot: 0, id: 22763, name: "8-gallon jug", options: ["Check", "Drop"] }, { slot: 1, id: 995, name: "Coins", options: [] }, { slot: 2, id: 22764, name: "5-gallon jug", options: ["Check", "Drop"] }];
-    const clicks = [], sdk = { getInventory: () => inv, getEquipment: () => [], getNearbyNpcs: () => [], getNearbyLocs: () => [], getGroundItems: () => [], useItem: (slot, option) => clicks.push([slot, option]), waitForTicks: async () => {}, location: () => ({ x: 1377, y: 3827, z: 0 }), self: () => 0 };
+    const clicks = [], sdk = fakeSdk({ getInventory: () => inv, getEquipment: () => [], getNearbyNpcs: () => [], getNearbyLocs: () => [], getGroundItems: () => [], useItem: (slot, option) => clicks.push([slot, option]), waitForTicks: async () => {}, location: () => ({ x: 1377, y: 3827, z: 0 }), self: () => 0 });
     const result = {}; let talks = 0;
     await plugin.playWords({ sdk, actions: {}, step: { do: "qh-words", why: "Please check both the jugs to continue." }, result, through: async c => c, talkOn: async () => { talks++; } });
     assert.deepEqual(clicks, [[0, "Check"], [2, "Check"]]);
@@ -4122,7 +4121,7 @@ test("a menu the click opens is answered with what the words name, and left alon
     const menu = { title: "What animal would you like to carve?", items: ["Buffalo", "Jaguar", "Eagle"].map((name, index) => ({ index, name })) };
     const play = async (text, open = menu) => {
         const made = [];
-        const got = await Q.fromMenu({ sdk: { getCreationMenu: () => open }, actions: { makeFromMenu: async (n, amount) => { made.push([n, amount]); return { success: true }; } }, text });
+        const got = await Q.fromMenu({ sdk: fakeSdk({ getCreationMenu: () => open }), actions: { makeFromMenu: async (n, amount) => { made.push([n, amount]); return { success: true }; } }, text });
         return [got, made];
     };
     assert.deepEqual(await play("Carve a Jaguar into the totem base."), ["Jaguar", [["Jaguar", 1]]]);
@@ -4142,8 +4141,8 @@ test("a wall that is knocked at is a way across, as one that is pushed (the hidd
 // Bats round the Odd Old Man (Rag and Bone Man II, wave n9: "Someone else is fighting that." over and over).
 const batWorld = ({ bats, multi = false, other = [] }) => {
     const w = { tick: 0, me: { x: 3367, y: 3486, z: 0 } };
-    w.sdk = { getPlayer: () => ({ index: 7 }), self: () => "me", location: () => w.me, waitForTicks: async n => { w.tick += n; }, inMulti: () => multi,
-        npcsNear: () => [...bats(w), ...other].map(n => n.index), index: h => h, getNearbyNpcs: () => [...bats(w), ...other] };
+    w.sdk = fakeSdk({ getPlayer: () => ({ index: 7 }), self: () => "me", location: () => w.me, waitForTicks: async n => { w.tick += n; }, inMulti: () => multi,
+        npcsNear: () => [...bats(w), ...other].map(n => n.index), index: h => h, getNearbyNpcs: () => [...bats(w), ...other] });
     return w;
 };
 const bat = (index, interactingIndex, x = 3368) => ({ id: 2827, name: "Bat", index, x, y: 3486, z: 0, hitpoints: 8, options: ["Attack"], interactingIndex });
@@ -4187,7 +4186,7 @@ test("with every one taken it goes to the nearest other place they live that it 
 // Live 2026-12-24, Mourning's End Part I: "no NPC 9013 in view" 15 times at the guide's end of the Arandar pass; TSPS has its mourner at the other end.
 test("a kill with none of them where the guide points goes where the map has that name", async () => {
     const w = { me: { x: 2384, y: 3324, z: 0 } }, step = { ...batStep, quest: "mournings_end_part_i", ids: [9013], at: { x: 2385, y: 3326, z: 0 }, why: "Kill a mourner travelling through the Arandar pass." };
-    const sdk = { self: () => "me", location: () => w.me, waitForTicks: async () => {}, getNearbyNpcs: () => (w.me.x === 2299 ? [{ id: 9013, name: "Mourner", x: 2300, y: 3328, options: ["Attack"], hitpoints: 19 }] : []) };
+    const sdk = fakeSdk({ self: () => "me", location: () => w.me, waitForTicks: async () => {}, getNearbyNpcs: () => (w.me.x === 2299 ? [{ id: 9013, name: "Mourner", x: 2300, y: 3328, options: ["Attack"], hitpoints: 19 }] : []) });
     const asked = [], more = { sdk, step, shows: H.showsAs, names: ["mourner", "goblin"], sites: name => { asked.push(name); return [{ x: 2299, y: 3328, z: 0 }]; }, walk: async at => { w.me = at; return "ok"; } };
     assert.equal(await Q.huntNamed({ ...more, fails: 0 }), null, "looked for here first");
     assert.deepEqual(await Q.huntNamed({ ...more, fails: 1 }), { x: 2299, y: 3328, z: 0 });
@@ -4328,10 +4327,10 @@ test("once the game says Harold got his drink the step is to gamble with him, wh
 test("the dice window: the stake typed, Roll and Continue clicked only while they show, until it closes", async () => {
     const G = 99, parts = [["death_gamble_roll", 1], ["death_gamble_roll_button", 2], ["death_gamble_continue", 3], ["death_gamble_continue_button", 4], ["death_gamble_result", 5]].map(([name, id]) => ({ id, uid: (G << 16) | id, name }));
     let tick = 0, open = false, phase = "harold"; const typed = [], clicked = [], talks = [];
-    const sdk = { write: { countDialog: n => { typed.push(n); } }, waitForTicks: async n => { tick += n; if (open && phase === "harold" && tick > 12) phase = "roll"; if (phase === "rolling" && tick > 20) phase = "result"; },
+    const sdk = fakeSdk({ write: { countDialog: n => { typed.push(n); } }, waitForTicks: async n => { tick += n; if (open && phase === "harold" && tick > 12) phase = "roll"; if (phase === "rolling" && tick > 20) phase = "result"; },
         getInterfaces: () => open ? [{ groupId: G, type: 0 }] : [], interfaceComponents: g => g === G ? parts : [],
         isWidgetHidden: uid => (uid & 0xffff) === 1 ? phase !== "roll" : (uid & 0xffff) === 3 ? phase !== "result" : false,
-        clickComponent: uid => { clicked.push(uid & 0xffff); if (phase === "roll") phase = "rolling"; else if (phase === "result") open = false; } };
+        clickComponent: uid => { clicked.push(uid & 0xffff); if (phase === "roll") phase = "rolling"; else if (phase === "result") open = false; } });
     const talkOn = async () => { talks.push(tick); if (typed.length && talks.length === 1) open = true; };
     const text = "Gamble with Harold (101 coins to immediately bankrupt him).";
     assert.equal(await Q.playDice({ sdk, text, talkOn }), "played");
@@ -4340,7 +4339,7 @@ test("the dice window: the stake typed, Roll and Continue clicked only while the
     assert.equal(await Q.playDice({ sdk, text: "Talk to Harold.", talkOn }), null);
     // No window came (he would not play): said so, no endless wait.
     typed.length = 0; talks.length = 5;
-    assert.equal(await Q.playDice({ sdk: { ...sdk, getInterfaces: () => [] }, text, talkOn }), "no dice");
+    assert.equal(await Q.playDice({ sdk: fakeSdk({ ...sdk, getInterfaces: () => [] }), text, talkOn }), "no dice");
     assert.match(pluginSource(), /result\.dice = await Questing\.playDice\(\{ sdk, text: step\.why, talkOn \}\)/);
 });
 
@@ -4362,7 +4361,7 @@ test("what is bought to be used on somebody is used on them, as often as the wor
     const step = H.stepFor(result, { questKey: "the_feud", nameOf: id => (id === 1917 ? "Beer" : null), has: () => true });
     assert.deepEqual([step.do, step.item, step.kind, step.ids], ["qh-use", "Beer", "npc", [3534]]);
     let beers = 3, given = 0; const give = async () => { beers -= 1; given += 1; return { success: true }; };
-    const sdk = { getInventory: () => Array.from({ length: beers }, () => ({ id: 1917, name: "Beer" })) };
+    const sdk = fakeSdk({ getInventory: () => Array.from({ length: beers }, () => ({ id: 1917, name: "Beer" })) });
     await Q.giveEach({ sdk, step, give }); assert.equal(given, 3);
     beers = 2; given = 0; await Q.giveEach({ sdk, step, give }); assert.equal(given, 2, "no more than it has");
     beers = 3; given = 0; await Q.giveEach({ sdk, step: { ...step, why: "Use the beer on Drunken Ali." }, give }); assert.equal(given, 1);
@@ -4438,7 +4437,7 @@ test("a right-click use in the words is a use, whatever stands before it (The Di
 
 test("a quest's fight gives way too: it steps aside at the shout and clicks the monster again (The Ides of Milk's bull)", async () => {
     let t = 0; const asides = [], again = [];
-    const sdk = { getDialog: () => null, waitForTicks: async n => { t += n; }, getNearbyNpcs: () => t >= 20 ? [] : [{ index: 7, chat: t === 5 ? "*snorts*" : null, chatTick: t }] };
+    const sdk = fakeSdk({ getDialog: () => null, waitForTicks: async n => { t += n; }, getNearbyNpcs: () => t >= 20 ? [] : [{ index: 7, chat: t === 5 ? "*snorts*" : null, chatTick: t }] });
     const end = await Q.fightOut({ sdk, index: 7, sidestep: async n => { if (!n.chat) return false; asides.push(t); t += 5; return true; }, again: async n => { again.push(n.index); } });
     assert.equal(end, "gone"); assert.deepEqual(asides, [5]); assert.deepEqual(again, [7]);
 });
@@ -4496,8 +4495,8 @@ test("a letter lock is turned to the word the guide gives, the short way round, 
     const start = [0, 0, 0, 0], letters = [...start], clicks = [];
     let open = true;
     const L = 285 << 16;
-    const sdk = { isInterfaceOpen: g => g === 285 && open, waitForTicks: async () => {}, getWidgetText: uid => String.fromCharCode(65 + letters[(uid & 0xffff) - 43]),
-        clickComponent: uid => { const c = uid & 0xffff; clicks.push(c); if (c === 56) { open = false; return; } const d = (c - 47) >> 1; letters[d] = (letters[d] + (c % 2 ? 25 : 1)) % 26; } };
+    const sdk = fakeSdk({ isInterfaceOpen: g => g === 285 && open, waitForTicks: async () => {}, getWidgetText: uid => String.fromCharCode(65 + letters[(uid & 0xffff) - 43]),
+        clickComponent: uid => { const c = uid & 0xffff; clicks.push(c); if (c === 56) { open = false; return; } const d = (c - 47) >> 1; letters[d] = (letters[d] + (c % 2 ? 25 : 1)) % 26; } });
     const text = "Click the highlighted arrows to move the slots to the solution. The answer is FISH.";
     const got = await Q.letterLock({ sdk, text });
     assert.equal(got.success, true);
@@ -4508,13 +4507,13 @@ test("a letter lock is turned to the word the guide gives, the short way round, 
     assert.equal(await Q.letterLock({ sdk, text }), null, "shut: the door is opened first");
     open = true;
     assert.equal(await Q.letterLock({ sdk, text: "Click the arrows." }), null);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const turned = await Questing\.letterLock\(\{ sdk, text: step\.why \}\);/);
 });
 
 // Live 2026-12-23: "Stand on the orange stone" was called done one tile beside it, 14 times each.
 test("a tile to stand on is walked onto, not next to", () => {
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /<= \(tolerance === 0 \? 0 : Math\.max\(1, tolerance\)\)\) return "ok";/);
 });
 
@@ -4527,8 +4526,8 @@ test("a walk that ended near its tile in vain goes onto the very tile the next t
 
 test("the ones in view searched in vain: it walks to one of them the map has elsewhere (the Observatory's third marked chest)", async () => {
     const sites = [{ id: 5, name: "Chest", x: 0, y: 5, z: 0 }, { id: 6, name: "Chest", x: 9, y: 5, z: 0 }, { id: 7, name: "Chest", x: 40, y: 5, z: 0 }];
-    const walked = [], sdk = { self: () => 1, location: () => ({ x: 0, y: 0, z: 0 }), getNearbyLocs: () => sites.slice(0, 2), objectSites: () => sites };
-    const actions = { walkTo: async (x, y) => { walked.push([x, y]); return { success: true }; } };
+    const walked = [], sdk = fakeSdk({ self: () => 1, location: () => ({ x: 0, y: 0, z: 0 }), getNearbyLocs: () => sites.slice(0, 2), objectSites: () => sites });
+    const actions = fakeSdk({ walkTo: async (x, y) => { walked.push([x, y]); return { success: true }; } });
     const step = { do: "qh-loc", ids: [5, 6, 7], at: null, why: "Search only the marked chests in the dungeon." };
     const go = tries => Q.toPlaced({ sdk, actions, shows: H.showsAs, step, tries });
     assert.deepEqual([await go(0), await go(1), await go(2), await go(3)], [null, null, "Chest@40,5", null]);
@@ -4560,7 +4559,7 @@ test("already in the last cave of The Depths of Despair, whatever the guide says
     assert.deepEqual([play(9, below).do, play(9, below).ids], ["qh-loc", [31703]]);
     assert.deepEqual(play(8, { x: 1650, y: 3450, z: 0 }).ids, [31690], "above ground it goes in");
     assert.deepEqual(play(4, below).ids, [31690]);
-    assert.match(pluginSource(), /Helper\.toldOn\(answer\.result, key, life\?\.questLog\?\.\[key\], here, id => sdk\.getVarbit\?\.\(id\), \{/);
+    assert.match(pluginSource(), /Helper\.toldOn\(answer\.result, key, life\?\.questLog\?\.\[key\], here, id => sdk\.client\.read\.getVarbit\?\.\(id\), \{/);
 });
 
 // Live 2026-12-23, Sleeping Giants: the trip hammer was clicked again and again ("Your attempt to overwork the preform ...") and never heated.
@@ -4584,15 +4583,15 @@ test("a preform is worked by its heat bar: heated or cooled into the tool's own 
         v[13948] += dt; };
     const press = (l, option) => { clicks.push(option + " " + l.name); const kind = option.split("-")[0]; walk = doing?.at === l.name ? 0 : 5;
         doing = /preform/.test(option) ? { at: l.name, heat: /Heat|Dunk/.test(kind) ? 1 : -1, ramp: /Dunk|Quench/.test(kind) ? RAMP.slice(10) : [0, ...RAMP], step: 0 } : { at: l.name, name: l.name }; };
-    const sdk = { getVarbit: id => v[id] ?? 0, getNearbyLocs: () => locs, getEquipment: () => [{ id: 27010, name: "Preform", slot: 3 }], waitForTicks: async n => { for (let i = 0; i < n; i++) one(); },
-        write: { interactLoc: (x, y, id, option) => press(locs.find(l => l.id === id), option) } };
+    const sdk = fakeSdk({ getVarbit: id => v[id] ?? 0, getNearbyLocs: () => locs, getEquipment: () => [{ id: 27010, name: "Preform", slot: 3 }], waitForTicks: async n => { for (let i = 0; i < n; i++) one(); },
+        write: { interactLoc: (x, y, id, option) => press(locs.find(l => l.id === id), option) } });
     const text = "Use the trip hammer while the heat bar is in the red, and re-heat it in the lava whenever it's close to yellow.";
     const got = await Q.forge({ sdk, text });
     assert.deepEqual([got.success, v[13949], spoilt], [true, 1000, 0], JSON.stringify([got, v, clicks]));
     assert.equal(clicks[0], "Dunk-preform Lava pool");
     assert.ok(clicks.every((c, i) => c !== clicks[i - 1] || /preform/.test(c)), "never the same tool twice in a row: that is overworking it");
     assert.equal(await Q.forge({ sdk, text: "Talk to Kovac." }), null);
-    assert.equal(await Q.forge({ sdk: { ...sdk, getEquipment: () => [] }, text }), null, "no preform in hand: the guide's click");
+    assert.equal(await Q.forge({ sdk: fakeSdk({ ...sdk, getEquipment: () => [] }), text }), null, "no preform in hand: the guide's click");
     assert.match(pluginSource(), /\?\? await Questing\.forge\(\{ sdk, text: step\.why \}\)/);
 });
 
@@ -4655,7 +4654,7 @@ test("a fight its words want won with a thing in the bag: that is wielded first"
     assert.equal(W.fightsWith(words, [shark]), null, "worn already, or not held");
     assert.equal(W.fightsWith("Kill the troll with a shark in hand.", [shark]), null, "nothing to wield");
     assert.equal(W.fightsWith("Kill the guard. Excalibur is no help.", [sword]), null);
-    assert.match(pluginSource(), /Words\.fightsWith\(step\.why, sdk\.getInventory\(\)\)/);
+    assert.match(pluginSource(), /Words\.fightsWith\(step\.why, bagItems\(sdk\)\)/);
 });
 
 // Live 2026-12-23, Temple of Ikov: past the bridge "no route" for an hour: the planner knows no way over its gap, which a click beyond it is.
@@ -4663,8 +4662,8 @@ test("Ikov's bridge is crossed by a click on its far bank, either way, and only 
     const no = "failed: No route from (2662, 9807, 0) to (2637, 9819, 0)", lever = { quest: "temple_of_ikov", at: { x: 2637, y: 9819, z: 0 } };
     const run = async (step, start, { light = true, walk = no } = {}) => {
         let me = { ...start }; const did = [];
-        const sdk = { self: () => 1, location: () => me, waitForTicks: async () => {}, write: { walk: (x, y) => { did.push(["click", x, y]); if (light) me = { x, y, z: 0 }; } } };
-        const actions = { walkTo: async (x, y, near) => { did.push(["walk", x, y, near]); me = { x, y, z: 0 }; return { success: true }; } };
+        const sdk = fakeSdk({ self: () => 1, location: () => me, waitForTicks: async () => {}, write: { walk: (x, y) => { did.push(["click", x, y]); if (light) me = { x, y, z: 0 }; } } });
+        const actions = fakeSdk({ walkTo: async (x, y, near) => { did.push(["walk", x, y, near]); me = { x, y, z: 0 }; return { success: true }; } });
         return { over: await Q.overBridge({ sdk, actions, step, walk }), did };
     };
     assert.deepEqual(await run(lever, { x: 2662, y: 9807, z: 0 }), { over: true, did: [["walk", 2651, 9828, 0], ["click", 2647, 9828]] });
@@ -4714,7 +4713,7 @@ test("what an NPC gave is asked for again: the click that brings them first, and
 
 // Live 2026-12-23, The Depths of Despair: the map's list had no Galana, though she stood two tiles off.
 test("the shelf's keeper is asked where they stand in view", () => {
-    assert.match(pluginSource(), /Questing\.toShelf\([\s\S]{0,260}where: name => \(sdk\.getNearbyNpcs\?\.\(\{ radius: 20 \}\) \?\? \[\]\)\.find\(n => n\.name === name\) \?\? world\.npcsNamed\(/);
+    assert.match(pluginSource(), /Questing\.toShelf\([\s\S]{0,260}where: name => \(sdk\.client\.read\.getNearbyNpcs\?\.\(\{ radius: 20 \}\) \?\? \[\]\)\.find\(n => n\.name === name\) \?\? world\.npcsNamed\(/);
 });
 
 // Live 2026-12-23, Temple of Ikov: four bots beside the ice chests left to buy throwing axes; the guide's list calls the arrows "Sufficient Arrows".
@@ -4738,8 +4737,8 @@ test("a pocket picked while somebody has its owner's attention: the talk, then t
     assert.deepEqual([step.do, step.option, step.rob], ["qh-npc", "Talk-to", "distract"]);
     const urchin = { index: 1, name: "Street urchin", options: ["Talk-to"], x: 10, y: 10 }, clicks = [];
     const near = { index: 2, name: "Villager", options: ["Talk-to", "Pickpocket"], x: 12, y: 10 }, far = { ...near, index: 3, x: 18, y: 10 };
-    const sdk = { getNearbyNpcs: () => [urchin, far, near], waitForTicks: async () => {}, location: () => ({ x: 11, y: 10, z: 0 }), self: () => ({}) };
-    const actions = { interactNpc: async (n, o) => { clicks.push(o + n.index); return { success: true }; } };
+    const sdk = fakeSdk({ getNearbyNpcs: () => [urchin, far, near], waitForTicks: async () => {}, location: () => ({ x: 11, y: 10, z: 0 }), self: () => ({}) });
+    const actions = fakeSdk({ interactNpc: async (n, o) => { clicks.push(o + n.index); return { success: true }; } });
     assert.equal((await Q.rob({ sdk, actions, npc: urchin, step, talkOn: async () => clicks.push("talk") })).success, true);
     assert.deepEqual(clicks, ["Talk-to1", "talk", "Pickpocket2"]);
 });
@@ -4751,10 +4750,10 @@ test("one knocked out is taken out of everybody's sight first, and robbed while 
     const it = { index: 2, name: "Villager", options, x: 11, y: 10, z: 0, chat: null, chatTick: null }, other = { ...it, index: 3, x: 14, y: 10 };
     let tick = 0, follows = false, blows = 0;
     // A wall: from x <= 5 nobody at x >= 11 sees it.
-    const sdk = { getNearbyNpcs: () => [it, other], self: () => ({}), location: () => ({ ...me }), tick: () => tick, tileBlocked: () => false,
+    const sdk = fakeSdk({ getNearbyNpcs: () => [it, other], self: () => ({}), location: () => ({ ...me }), tick: () => tick, tileBlocked: () => false,
         projectileClear: (h, from, to) => !(Math.min(from.x, to.x) <= 5 && Math.max(from.x, to.x) >= 11),
-        waitForTicks: async n => { tick += n; if (follows) { it.x = me.x + 1; it.y = me.y; } } };
-    const actions = {
+        waitForTicks: async n => { tick += n; if (follows) { it.x = me.x + 1; it.y = me.y; } } });
+    const actions = fakeSdk({
         walkTo: async (x, y) => { me.x = x; me.y = y; return { success: true }; },
         interactNpc: async (n, o) => {
             clicks.push(o + n.index);
@@ -4762,7 +4761,7 @@ test("one knocked out is taken out of everybody's sight first, and robbed while 
             if (o === "Knock-Out") { assert.ok(me.x <= 5, "out of sight"); if (++blows === 2) { it.chat = "Zzzzzz"; it.chatTick = tick + 1; } }
             return { success: true };
         },
-    };
+    });
     const done = await Q.rob({ sdk, actions, npc: it, step, talkOn: async () => {} });
     assert.equal(done.success, true, done.message);
     assert.deepEqual(clicks, ["Lure2", "Knock-Out2", "Knock-Out2", "Pickpocket2"], "a blow that glances off is struck again");
@@ -4773,14 +4772,14 @@ test("a lured villager is led off as soon as its talk closes, not once it has st
     const me = { x: 10, y: 10, z: 0 }, options = ["Lure", "Knock-Out", "Pickpocket"];
     const it = { index: 2, name: "Villager", options, x: 11, y: 10, z: 0, chat: null, chatTick: null }, other = { ...it, index: 3, x: 14, y: 10 };
     let tick = 0, until = -1, said = 0;
-    const sdk = { getNearbyNpcs: () => [it, other], self: () => ({}), location: () => ({ ...me }), tick: () => tick, tileBlocked: () => false,
+    const sdk = fakeSdk({ getNearbyNpcs: () => [it, other], self: () => ({}), location: () => ({ ...me }), tick: () => tick, tileBlocked: () => false,
         getDialog: () => (said ? { text: "It's a surprise! Follow me." } : null), continueDialog: () => { if (--said === 0) until = tick + 25; },
         projectileClear: (h, from, to) => !(Math.min(from.x, to.x) <= 5 && Math.max(from.x, to.x) >= 11),
-        waitForTicks: async n => { for (; n > 0; n--) { tick += 1; if (tick <= until) { it.x = me.x + 1; it.y = me.y; } } } };
-    const actions = {
+        waitForTicks: async n => { for (; n > 0; n--) { tick += 1; if (tick <= until) { it.x = me.x + 1; it.y = me.y; } } } });
+    const actions = fakeSdk({
         walkTo: async (x, y) => { for (let n = Math.abs(me.x - x); n > 0; n--) { me.x += Math.sign(x - me.x); await sdk.waitForTicks(1); } me.y = y; return { success: true }; },
         interactNpc: async (n, o) => { if (Math.abs(me.x - n.x) > 1) await actions.walkTo(n.x - 1, n.y); if (o === "Lure") said = 3; if (o === "Knock-Out") { it.chat = "Zzzzzz"; it.chatTick = tick + 1; } return { success: true }; },
-    };
+    });
     const talkOn = async () => { while (sdk.getDialog()) { sdk.continueDialog(); await sdk.waitForTicks(1); } await sdk.waitForTicks(32); };
     const done = await Q.rob({ sdk, actions, npc: it, step: feudStep(KNOCK_OUT), talkOn });
     assert.equal(done.success, true, done.message);
@@ -4788,8 +4787,8 @@ test("a lured villager is led off as soon as its talk closes, not once it has st
 
 test("with nobody to see it, it is knocked out where it stands; with nowhere out of sight, it says so", async () => {
     const it = { index: 2, name: "Villager", options: ["Lure", "Knock-Out", "Pickpocket"], x: 11, y: 10, z: 0 }, clicks = [];
-    const sdk = seen => ({ getNearbyNpcs: () => seen, self: () => ({}), location: () => ({ x: 10, y: 10, z: 0 }), tick: () => 1, tileBlocked: () => false, projectileClear: () => true, waitForTicks: async () => {} });
-    const actions = { walkTo: async () => ({ success: true }), interactNpc: async (n, o) => { clicks.push(o); if (o === "Knock-Out") { it.chat = "Zzzzzz"; it.chatTick = 2; } return { success: true }; } };
+    const sdk = seen => (fakeSdk({ getNearbyNpcs: () => seen, self: () => ({}), location: () => ({ x: 10, y: 10, z: 0 }), tick: () => 1, tileBlocked: () => false, projectileClear: () => true, waitForTicks: async () => {} }));
+    const actions = fakeSdk({ walkTo: async () => ({ success: true }), interactNpc: async (n, o) => { clicks.push(o); if (o === "Knock-Out") { it.chat = "Zzzzzz"; it.chatTick = 2; } return { success: true }; } });
     const step = feudStep(KNOCK_OUT), talkOn = async () => {};
     assert.equal((await Q.rob({ sdk: sdk([it]), actions, npc: it, step, talkOn })).success, true);
     assert.deepEqual(clicks, ["Knock-Out", "Pickpocket"]);
@@ -4841,9 +4840,9 @@ test("\"I need to get closer to use that.\": used from its other sides, the near
     const play = async (at, works, open = () => true) => {
         const me = { x: at[0], y: at[1], z: 1 }, chat = [], stood = [];
         const crane = t => t.x >= 2770 && t.x <= 2773 && t.y >= 3287 && t.y <= 3290;
-        const sdk = { self: () => 0, location: () => ({ ...me }), tileBlocked: (_, t) => crane(t) };
+        const sdk = fakeSdk({ self: () => 0, location: () => ({ ...me }), tileBlocked: (_, t) => crane(t) });
         const act = async () => { stood.push(me.x + "," + me.y); if (!works(me)) chat.push({ text: CLOSER }); };
-        const actions = { walkTo: async (x, y) => (open(x, y) ? (Object.assign(me, { x, y }), { success: true }) : { success: false }) };
+        const actions = fakeSdk({ walkTo: async (x, y) => (open(x, y) ? (Object.assign(me, { x, y }), { success: true }) : { success: false }) });
         await act();
         const got = await Q.getCloser({ sdk, actions, step: { at: { x: 2772, y: 3289, z: 1 } }, messages: () => chat, act });
         return { got, stood };
@@ -4870,8 +4869,8 @@ test("no words and two items in the bag: one is used on the other (Getting Ahead
 test("an item used on one that lies there: Sithik's cup of tea is on his table, no object (Zogre Flesh Eaters, wave 32)", async () => {
     const play = async (text, { ground = [{ id: 4838, name: "Cup of tea", x: 2593, y: 3103, distance: 2 }], works = true } = {}) => {
         const clicks = []; let bag = [{ slot: 3, id: 995, name: "Coins", amount: 5 }, { slot: 7, id: 4836, name: "Strange potion", amount: 1 }], open = false;
-        const sdk = { getInventory: () => bag, getGroundItems: () => ground, getDialog: () => open, waitForTicks: async () => {},
-            useItemOnGroundItem: (...a) => { clicks.push(a); if (works) bag = [bag[0], { slot: 7, id: 3377, name: "Sample bottle", amount: 1 }]; } };
+        const sdk = fakeSdk({ getInventory: () => bag, getGroundItems: () => ground, getDialog: () => open, waitForTicks: async () => {},
+            useItemOnGroundItem: (...a) => { clicks.push(a); if (works) bag = [bag[0], { slot: 7, id: 3377, name: "Sample bottle", amount: 1 }]; } });
         return { got: await Q.useOnLying({ sdk, text, most: 3 }), clicks };
     };
     const tea = "Use the strange potion on the cup of tea next to Sithik.";
@@ -4922,7 +4921,7 @@ test("an item to pick up in a quest's own copy of a place is picked up, not wait
     assert.equal(Q.inInstance({ here, step: real, ground: [{ id: 10178, name: "Metal feather" }] }), real, "seen on the floor");
     assert.equal(Q.inInstance({ here, step: real, ground: [{ id: 1, name: "Bones" }] }).do, "watch");
     assert.equal(Q.inInstance({ here, step: take, dialog: { text: "x" } }).do, "watch", "a talk is read first");
-    assert.match(pluginSource(), /ground: sdk\.getGroundItems\?\.\(\{ radius: 20 \}\)/);
+    assert.match(pluginSource(), /ground: sdk\.client\.read\.getGroundItems\?\.\(\{ radius: 20 \}\)/);
 });
 
 const DOOR = "Go down the ladder in the dwarven camp to the south into the Dwarven Mines.";
@@ -4999,7 +4998,7 @@ test("the hunter's talisman is followed to the Draugen, which is then fought", a
     assert.deepEqual([step.do, step.option], ["qh-npc", "Attack"]);
     const play = async ({ prey, blocked = () => false, moves = 0, item = true }) => {
         let at = { x: 2670, y: 3600, z: 0 }, serial = 0, clicks = 0; const chat = [], say = t => chat.push({ serial: ++serial, text: t });
-        const sdk = { self: () => 1, location: () => at, waitForTicks: async () => {}, getChat: () => chat.slice(-10),
+        const sdk = fakeSdk({ self: () => 1, location: () => at, waitForTicks: async () => {}, getChat: () => chat.slice(-10),
             getInventory: () => (item ? [{ slot: 4, id: 3697, name: "Hunters' talisman" }] : []),
             useItem: (slot, option) => {
                 assert.deepEqual([slot, option], [4, "Locate"]); clicks++;
@@ -5008,7 +5007,7 @@ test("the hunter's talisman is followed to the Draugen, which is then fought", a
                 if (moves-- > 0) { say("The Draugen has moved elsewhere..."); prey = { x: prey.x - 40, y: prey.y + 30 }; }
                 const w = [prey.y > at.y ? "north" : prey.y < at.y ? "south" : "", prey.x > at.x ? "east" : prey.x < at.x ? "west" : ""].filter(Boolean);
                 say("The talisman guides you " + w.join("-") + ".");
-            } };
+            } });
         const walk = async to => { if (blocked(to.x, to.y)) return "failed: No route"; at = { ...at, x: to.x, y: to.y }; return "ok"; };
         return { got: await Q.talismanHunt({ sdk, text, walk }), clicks: () => clicks };
     };
@@ -5020,7 +5019,7 @@ test("the hunter's talisman is followed to the Draugen, which is then fought", a
     assert.equal((await play({ prey: { x: 2720, y: 3640 }, blocked: (x, y) => x > 2690 && x < 2704 })).got.here, true, "round what is in the way");
     assert.equal((await play({ prey: { x: 2720, y: 3640 }, blocked: () => true })).got.here, false);
     assert.equal((await play({ prey: { x: 2720, y: 3640 }, item: false })).got, null);
-    assert.equal(await Q.talismanHunt({ sdk: {}, text: "Kill the Draugen.", walk: null }), null);
+    assert.equal(await Q.talismanHunt({ sdk: fakeSdk({}), text: "Kill the Draugen.", walk: null }), null);
     assert.match(pluginSource(), /Questing\.talismanHunt\(/);
     assert.equal(verdict(step, NONE, NONE, { led: "The talisman guides you north." }).status, STATUS.IN_PROGRESS);
 });
@@ -5030,11 +5029,11 @@ test("two talismans, one for each way, are followed to where neither pulls any m
     const text = "Use the talismans to find the correct location. More details in the sidebar.";
     const play = async ({ goal, floor = () => 0, reach = () => true, item = true }) => {
         let at = { x: 1440, y: 9615, z: 1 }, serial = 0, clicks = 0; const chat = [], walked = [];
-        const sdk = { self: () => 1, location: () => at, waitForTicks: async () => {}, getChat: () => chat.slice(-10),
+        const sdk = fakeSdk({ self: () => 1, location: () => at, waitForTicks: async () => {}, getChat: () => chat.slice(-10),
             getInventory: () => (item ? [{ slot: 2, id: 28966, name: "Infused water talisman" }, { slot: 3, id: 28967, name: "Infused earth talisman" }] : []),
             useItem: (slot, option) => { assert.equal(option, "Locate"); clicks++;
                 if (Math.max(Math.abs(at.x - goal.x), Math.abs(at.y - goal.y)) <= 1 && at.z === 0) return;
-                chat.push({ serial: ++serial, text: "The talisman pulls you " + (slot === 3 ? (goal.y >= at.y ? "north" : "south") : goal.x >= at.x ? "east" : "west") + "." }); } };
+                chat.push({ serial: ++serial, text: "The talisman pulls you " + (slot === 3 ? (goal.y >= at.y ? "north" : "south") : goal.x >= at.x ? "east" : "west") + "." }); } });
         const walk = async (to, near) => { walked.push(to); if (to.z !== floor(to) || !reach(to)) return "failed: No route"; at = { ...to }; return "ok"; };
         return { got: await Q.talismansHunt({ sdk, text, walk }), clicks, walked: walked.length };
     };
@@ -5046,7 +5045,7 @@ test("two talismans, one for each way, are followed to where neither pulls any m
     const shut = await play({ goal: { x: 1485, y: 9694 }, reach: () => false });
     assert.equal(shut.got.here, false); assert.ok(shut.walked <= 20, "searches " + shut.walked);
     assert.equal((await play({ goal: { x: 1485, y: 9694 }, item: false })).got, null);
-    assert.equal(await Q.talismansHunt({ sdk: {}, text: "Use the talisman on the altar.", walk: null }), null);
+    assert.equal(await Q.talismansHunt({ sdk: fakeSdk({}), text: "Use the talisman on the altar.", walk: null }), null);
     assert.match(pluginSource(), /await Questing\.talismansHunt\(/);
 });
 
@@ -5096,7 +5095,7 @@ test("Squawking Steve is asked for work, which starts Prying Times", () => {
 // Live 2026-12-23, Zogre Flesh Eaters: with the bad portrait still in the bag Sithik gives no other, drawn over and over.
 test("the thing the guide says to drop first is dropped (Sithik's bad portrait)", async () => {
     const dropped = [], bag = [{ id: 4817, name: "Book of portraiture" }, { id: 4815, name: "Sithik portrait" }, { id: 973, name: "Charcoal" }];
-    const play = async text => { dropped.length = 0; return Q.dropWrong({ sdk: { getInventory: () => bag, waitForTicks: async () => {} }, actions: { dropItem: async (name, n) => { dropped.push(name + n); return { success: true }; } }, text }); };
+    const play = async text => { dropped.length = 0; return Q.dropWrong({ sdk: fakeSdk({ getInventory: () => bag, waitForTicks: async () => {} }), actions: { dropItem: async (name, n) => { dropped.push(name + n); return { success: true }; } }, text }); };
     assert.equal(await play("The portrait drawn is wrong. Drop it and try drawing him again."), "Sithik portrait");
     assert.deepEqual(dropped, ["Sithik portrait1"]);
     assert.equal(await play("Search Sithik's drawers for more papyrus."), null);
@@ -5124,7 +5123,7 @@ test("a meal somebody was fed is no failure", () => {
 test("the junction box's pipes are joined as the guide marks them, in the workshop's own copy too", async () => {
     const names = ["inletam", "inletbm", "inletcm", "inlet1m", "inlet2m", "inlet3m", "connectiona_3_l", "connectionb_c_l", "connection1_2_l"];
     const uid = n => (262 << 16) | (37 + names.indexOf(n)), shown = new Set(), clicks = []; let open = true, first = null;
-    const sdk = {
+    const sdk = fakeSdk({
         getInterfaces: () => (open ? [{ groupId: 161, type: 1 }, { groupId: 262, type: 0 }] : [{ groupId: 161, type: 1 }]),
         interfaceComponents: g => (g === 262 ? names.map(n => ({ uid: uid(n), name: "elem_magicpress_pipes:" + n })) : []),
         isWidgetHidden: id => !shown.has(id), waitForTicks: async () => {},
@@ -5135,7 +5134,7 @@ test("the junction box's pipes are joined as the guide marks them, in the worksh
             const c = "connection" + pair.join("_") + "_l"; if (names.includes(c)) shown.add(uid(c));
             if (shown.size === 3) open = false;
         },
-    };
+    });
     const step = { do: "qh-words", quest: "elemental_workshop_ii", questName: "Elemental Workshop II", why: "Connect the pipes as marked.." }, here = { x: 8215, y: 1632, z: 3 };
     assert.equal(Q.pipesOpen(sdk, step.why), true);
     assert.equal(Q.inInstance({ here, step, screen: true }), step);
@@ -5181,7 +5180,7 @@ test("the talks the guide leaves out are had: Royal Trouble's reports, and Zogre
 // aq4, 2026-12-23: The Ascent of Arceuus' souls fight the tower's mages, and four of four accounts left them to those.
 test("a monster that faces another NPC is nobody's fight; one that faces another player is", async () => {
     const soul = over => ({ index: 6375, id: 8513, name: "Tormented Soul", hitpoints: 20, options: ["Attack"], interactingIndex: 6370, interactingPlayer: false, ...over });
-    const at = (npcs, me = 3) => ({ getPlayer: () => ({ index: me }), getNearbyNpcs: () => npcs, waitForTicks: async () => {}, self: () => 1, npcsNear: () => [], inMulti: () => false });
+    const at = (npcs, me = 3) => (fakeSdk({ getPlayer: () => ({ index: me }), getNearbyNpcs: () => npcs, waitForTicks: async () => {}, self: () => 1, npcsNear: () => [], inMulti: () => false }));
     const free = (npcs, me) => Q.freeTarget({ sdk: at(npcs, me), step: { ids: [8512, 8513] }, shows: (n, ids) => ids.includes(n.id), find: l => l[0] });
     assert.equal((await free([soul()])).npc?.index, 6375, "it fights a Tower Mage");
     assert.deepEqual(await free([soul({ interactingPlayer: true })]), { npc: null, taken: true }, "it fights a player");
@@ -5214,11 +5213,11 @@ test("a quiz on a screen of its own is answered with the guide's words, wherever
     assert.deepEqual(step.prefer, ["can i retake the diplomacy test?"], "a chat menu's answers stay as they were");
 
     const screens = [["Kill them both.", right[0], "Leave them to it."], ["Run away.", "Stand there.", right[1].replace("generous", "<br>generous")], ["Neither.", "Of these.", "Is known."]];
-    let at = 0; const pressed = [], sdk = {
+    let at = 0; const pressed = [], sdk = fakeSdk({
         getDialog: () => (at < screens.length ? { kind: "other" } : null), getChat: () => [], getVarbit: () => 0, location: () => ({ x: 1, y: 1, z: 0 }), self: () => ({}), getNearbyNpcs: () => [],
         getInterfaces: () => (at < screens.length ? [{ groupId: 133, type: 0 }] : []), interfaceComponents: () => [0, 1, 2, 8].map(id => ({ id, uid: (133 << 16) | id, name: "garden_quiz:" + id })), getWidgetText: uid => screens[at]?.[uid & 0xffff] ?? null,
         clickComponent: uid => { pressed.push(uid & 0xffff); at += 1; }, continueDialog: () => { pressed.push("continue"); at += 1; }, waitForTicks: async () => {},
-    };
+    });
     await Q.readScene({ sdk, quiet: 2, quiz: step.quiz });
     assert.deepEqual(pressed, [1, 2, "continue"], "one it has no answer to goes on as before");
 });
@@ -5249,8 +5248,8 @@ test("a quest's fight with one far over its level is put off, by the level its w
 test("empty hands take the best blade of the bag before a quest's fight, unless its words want them empty", async () => {
     const bag = [{ id: 1, name: "Bronze axe" }, { id: 2, name: "Bronze scimitar" }, { id: 3, name: "Shortbow" }, { id: 4, name: "Rune scimitar" }];
     const worth = { 1: 3, 2: 9, 3: 0, 4: 60 }, tried = []; let hand = [];
-    const sdk = { getInventory: () => bag, getEquipment: () => hand };
-    const actions = { equipItem: async re => { const it = bag.find(i => re.test(i.name)); tried.push(it.name); if (it.id === 4) return { success: false }; hand = [{ id: it.id, name: it.name, slot: 3 }]; return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: () => bag, getEquipment: () => hand });
+    const actions = fakeSdk({ equipItem: async re => { const it = bag.find(i => re.test(i.name)); tried.push(it.name); if (it.id === 4) return { success: false }; hand = [{ id: it.id, name: it.name, slot: 3 }]; return { success: true }; } });
     const play = text => Q.takeUpArms({ sdk, actions, text, worth: i => worth[i.id] });
     assert.equal(await play("Be prepared to fight a Moss Guardian bare-handed."), null);
     assert.equal(await play("Kill the Guardian without weapons or armour."), null);
@@ -5294,14 +5293,14 @@ test("a grid to cross by trial and error: a square that gives way is remembered,
             const c = Math.floor((2476 - x) / 2) + "," + Math.floor((y - 9673) / 2);
             if (!safe.has(c)) { w.falls.push(c); w.hp -= 15; w.me = { x: 2396, y: 9559, z: 0 }; }
         };
-        w.sdk = {
+        w.sdk = fakeSdk({
             self: () => 0, location: () => w.me, getPlayer: () => ({ hitpoints: w.hp }), waitForTicks: async () => {},
             getInventory: () => Array(w.food).fill(0).map((_, slot) => ({ slot, id: 385, name: "Shark" })),
             useItem: () => { w.food--; w.hp += 20; },
             getNearbyLocs: () => (w.me.y < 9600 ? [{ name: "Protruding rocks", id: 3365, x: 2397, y: 9560, z: 0, options: ["Climb"] }] : walls),
             write: { walk: (x, y) => { while (w.me.x !== x || w.me.y !== y) { const from = w.me; w.me = { x: from.x + Math.sign(x - from.x), y: from.y + Math.sign(y - from.y), z: 0 }; tread(); if (w.me.y < 9600) return; } } },
-        };
-        w.actions = { interactLoc: async () => { w.me = { x: 2477, y: 9677, z: 0 }; return { success: true }; } };
+        });
+        w.actions = fakeSdk({ interactLoc: async () => { w.me = { x: 2477, y: 9677, z: 0 }; return { success: true }; } });
         return w;
     };
     const text = "Cross the grid by trial and error. Keep health above 15, and remember the path for Regicide.", edible = i => i.name === "Shark";
@@ -5351,7 +5350,7 @@ test("with no food to put aside, what the quest does not need makes the room for
     assert.deepEqual(Q.foodAside(step, { bag, needed, made }), { "King's message": 1 });
     assert.deepEqual(Q.foodAside(step, { bag, made }), {}, "the needs unknown: nothing of its own goes");
     assert.deepEqual(Q.foodAside(step, { bag: bag.slice(0, 20), needed, made }), {}, "room enough");
-    assert.match(pluginSource(), /foodAside\(step, \{ bag: sdk\.getInventory\(\), needed: helperItems\?\.all/);
+    assert.match(pluginSource(), /foodAside\(step, \{ bag: bagItems\(sdk\), needed: helperItems\?\.all/);
 });
 
 // Live 2026-12-23, Tai Bwo Wannai Trio: "nothing the words name is in view", 23 times over, two raw karambwan in the bag.
@@ -5391,7 +5390,7 @@ test("a talk whose every question has been asked and comes round again is ended"
 // energy is spent, and only a long walk put it back on; a click across the room walked.
 test("run is switched back on for a step, once there is energy for it", () => {
     const Life = require("../../../../living-player/src/Life.LivingPlayer.js");
-    const world = (running, energy) => { const sent = []; return { sent, sdk: { self: () => 1, running: () => running, runEnergy: () => energy, write: { setRun: on => sent.push(on) } } }; };
+    const world = (running, energy) => { const sent = []; return { sent, sdk: fakeSdk({ self: () => 1, running: () => running, runEnergy: () => energy, write: { setRun: on => sent.push(on) } }) }; };
     for (const [running, energy, want] of [[false, 100, [true]], [false, 30, [true]], [false, 4, []], [true, 100, []]]) {
         const w = world(running, energy);
         Life.runOn(w.sdk);
@@ -5408,7 +5407,7 @@ test("the guide's words are typed into the translation prompt until the game has
     let prompt = { kind: "text", title: "Enter a possible translation for a word you've found:" }, box = null, after = null;
     const ask = () => { prompt = { kind: "text", title: "Enter a possible translation for a word you've found:" }; };
     const say = (text, then) => { box = { kind: "statement", text }; after = then; };
-    const sdk = {
+    const sdk = fakeSdk({
         getPrompt: () => prompt, getDialog: () => box, waitForTicks: async () => {}, closeModal: () => { prompt = null; },
         continueDialog: () => { box = null; const then = after; after = null; then?.(); },
         clickDialog: i => { assert.equal(i, 0); box = null; ask(); },
@@ -5419,7 +5418,7 @@ test("the guide's words are typed into the translation prompt until the game has
             known.add(word);
             say("You've discovered a new translation:<br>" + value, () => [...wants].every(w => known.has(w)) ? say("You feel that you've translated enough words to read some of the text on the stone tablet.") : (box = { kind: "options", options: ["Yes.", "No."] }));
         } },
-    };
+    });
     const step = { do: "qh-widget", quest: "the_garden_of_death", why: "Click the 'Attempt Translation' button." };
     const result = await Q.typeWords({ sdk, step });
     assert.deepEqual(typed, ["island", "water", "time", "vessel", "north"]);
@@ -5434,9 +5433,9 @@ test("the guide's words are typed into the translation prompt until the game has
 // Live 26 Dec, Desert Treasure II: "Please specify a search term.", the box left open and the golem operated again, for good.
 test("a term the guide says to search for is typed when the game asks for one", async () => {
     let prompt = null, box = { kind: "npc", text: "Please specify a search term." }, after = () => { prompt = { kind: "text", title: "Enter a term to search for:" }; }; const typed = [];
-    const sdk = { getPrompt: () => prompt, getDialog: () => box, waitForTicks: async () => {}, closeModal: () => { prompt = null; }, clickDialog: () => assert.fail("no menu"),
+    const sdk = fakeSdk({ getPrompt: () => prompt, getDialog: () => box, waitForTicks: async () => {}, closeModal: () => { prompt = null; }, clickDialog: () => assert.fail("no menu"),
         continueDialog: () => { box = null; const then = after; after = null; then?.(); },
-        write: { textDialog: value => { typed.push(value); prompt = null; box = { kind: "npc", text: "Checking..." }; after = () => { box = { kind: "npc", text: "Data found. Outputting now." }; }; } } };
+        write: { textDialog: value => { typed.push(value); prompt = null; box = { kind: "npc", text: "Checking..." }; after = () => { box = { kind: "npc", text: "Data found. Outputting now." }; }; } } });
     const step = { do: "qh-loc", quest: "desert_treasure_ii", why: 'Operate the golem, and search for the term : "Vardorvis".' };
     assert.equal(await Q.typeWords({ sdk, step }), "1 words"); assert.deepEqual(typed, ["Vardorvis"]);
     assert.equal(await Q.typeWords({ sdk, step: { ...step, why: "Operate the golem." } }), null);
@@ -5474,8 +5473,8 @@ test("an item that cannot be traded has no price on the Exchange, whatever its g
 test("asked how much of a thing to take, it types one, once", async () => {
     const play = async title => {
         let prompt = null, box = false, t = 0; const typed = [];
-        const sdk = { getDialog: () => (box ? { kind: "item", text: "You take some cloth." } : null), continueDialog: () => { box = false; }, getPrompt: () => prompt, write: { countDialog: n => { typed.push(n); box = true; } },
-            getChat: () => [], getVarbit: () => 0, location: () => ({ x: 1, y: 1, z: 0 }), self: () => ({}), getInterfaces: () => [], getNearbyNpcs: () => [], waitForTicks: async () => { if (++t === 1) prompt = { kind: "amount", title }; } };
+        const sdk = fakeSdk({ getDialog: () => (box ? { kind: "item", text: "You take some cloth." } : null), continueDialog: () => { box = false; }, getPrompt: () => prompt, write: { countDialog: n => { typed.push(n); box = true; } },
+            getChat: () => [], getVarbit: () => 0, location: () => ({ x: 1, y: 1, z: 0 }), self: () => ({}), getInterfaces: () => [], getNearbyNpcs: () => [], waitForTicks: async () => { if (++t === 1) prompt = { kind: "amount", title }; } });
         return [await Q.readScene({ sdk, most: 10, quiet: 3 }), typed];
     };
     assert.deepEqual(await play("You find some cloth. How much would you like to take? (0 - 1)"), [2, [1]]);
@@ -5513,8 +5512,8 @@ test("a creature hurt by one attack style only: a weapon that has it, on that st
     const STYLES = { "Abyssal whip": ["WHIP_FLICK", "WHIP_LASH", "WHIP_DEFLECT"], "Infernal pickaxe (or)": ["PICKAXE_SPIKE", "PICKAXE_IMPALE", "PICKAXE_SMASH", "PICKAXE_BLOCK"], Rope: [] };
     const bonus = { "Abyssal whip": [0, 82, 0], "Infernal pickaxe (or)": [38, -2, 32] };
     let on = "Abyssal whip", slot = 0; const bag = () => Object.keys(STYLES).filter(n => n !== on).map(name => ({ name }));
-    const sdk = { getInventory: bag, getEquipment: () => [{ id: 1, name: on, slot: 3 }], getCombatStyle: () => ({ slot, name: STYLES[on][slot] ?? null }), write: { setCombatStyle: s => { slot = s; } }, waitForTicks: async () => {} };
-    const actions = { equipItem: async re => { const it = bag().find(i => re.test(i.name)); if (!it) return { success: false }; on = it.name; slot = 0; return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: bag, getEquipment: () => [{ id: 1, name: on, slot: 3 }], getCombatStyle: () => ({ slot, name: STYLES[on][slot] ?? null }), write: { setCombatStyle: s => { slot = s; } }, waitForTicks: async () => {} });
+    const actions = fakeSdk({ equipItem: async re => { const it = bag().find(i => re.test(i.name)); if (!it) return { success: false }; on = it.name; slot = 0; return { success: true }; } });
     const fit = text => Q.fitStyle({ sdk, actions, text, bonuses: i => bonus[i.name] ?? [], worth: i => ({ "Abyssal whip": 90, "Infernal pickaxe (or)": 40 }[i.name] ?? 0) });
     const only = s => "Open the door to the south and fight the White Golem (level-75).  You can only damage the Golem with the " + s + " attack style.";
     assert.equal(await fit(only("stab")), "Infernal pickaxe (or)"); assert.equal(sdk.getCombatStyle().name, "PICKAXE_SPIKE");
@@ -5570,13 +5569,13 @@ test("the power grid's squares are turned to where the guide has them, right aft
     const uid = (624 << 16) | 2, first = 7811, turns = Array.from({ length: 36 }, (_, i) => i % 4); let open = true, deaf = 0; const clicks = [];
     const right = [0, 0, 1, 0, 4, 1, 3, 0, 4, 3, 0, 1, 0, 3, 4, 3, 3, 1, 1, 4, 2, 0, 2, 2, 2, 3, 2, 0, 0, 1, 3, 4, 4, 0, 1, 2];
     const good = i => (right[i] === 4 ? turns[i] % 2 === 0 : turns[i] === right[i]);
-    const sdk = { getInterfaces: () => (open ? [{ groupId: 624, type: 0 }] : [{ groupId: 161, type: 1 }]), getVarbit: id => turns[id - first], waitForTicks: async () => {},
+    const sdk = fakeSdk({ getInterfaces: () => (open ? [{ groupId: 624, type: 0 }] : [{ groupId: 161, type: 1 }]), getVarbit: id => turns[id - first], waitForTicks: async () => {},
         clickComponentWithOption: (id, op, slot) => {
             assert.equal(id, uid); clicks.push(slot);
             if (deaf-- > 0) return; // a click the server never took
             turns[slot] = (turns[slot] + (op === 2 ? 3 : 1)) % 4;
             if (turns.every((_, i) => good(i))) open = false;
-        } };
+        } });
     const before = turns.map((_, i) => good(i)); deaf = 2;
     const got = await Q.alignGrid({ sdk });
     assert.equal(got.success, true, got.message);
@@ -5594,7 +5593,7 @@ test("what the words say to wear meanwhile is put on from the bag", () => {
     assert.deepEqual(Q.wornWhile(why, bag), ["Vyre noble top", "Vyre noble legs", "Vyre noble shoes"]);
     assert.deepEqual(Q.wornWhile("Talk to Ivan in the Myreque Hideout.", bag), []);
     assert.deepEqual(Q.wornWhile("Go in while wearing your disguise.", bag), [], "which one it does not say");
-    assert.match(pluginSource(), /Questing\.wornWhile\(step\.why, sdk\.getInventory\(\)\)/);
+    assert.match(pluginSource(), /Questing\.wornWhile\(step\.why, bagItems\(sdk\)\)/);
 });
 
 // Waves of 24 Dec, Defender of Varrock: nine clouds of red mist about it and an empty bottle in the bag, and it turned on the next zombie each time.
@@ -5633,7 +5632,7 @@ test("Another Slice of H.A.M.: a bow and arrows are got before the goblins' vill
     assert.notEqual(at("Talk to General Wartface and General Bentnoze in Goblin Village again.", []).do, "qh-get", "the snipers are dead");
 });
 test("words that want a ranged weapon: the bag's arrows are worn and its bow taken up, over the blade it holds", async () => {
-    const play = async (bag, worn, text) => { const did = []; const name = await Q.takeUpArms({ text, worth: i => (/whip/i.test(i.name) ? 80 : 0), sdk: { getInventory: () => bag.filter(i => !worn.includes(i)), getEquipment: () => worn },
+    const play = async (bag, worn, text) => { const did = []; const name = await Q.takeUpArms({ text, worth: i => (/whip/i.test(i.name) ? 80 : 0), sdk: fakeSdk({ getInventory: () => bag.filter(i => !worn.includes(i)), getEquipment: () => worn }),
         actions: { equipItem: async rx => { const i = bag.find(b => rx.test(b.name)); did.push(i?.name); if (i) worn.push({ ...i, slot: /arrow/i.test(i.name) ? 13 : 3 }); return { success: Boolean(i) }; } } }); return [name, did]; };
     const bow = { id: 841, name: "Shortbow" }, arrows = { id: 884, name: "Iron arrow" }, whip = { id: 4151, name: "Abyssal whip", slot: 3 }, text = "Kill the H.A.M. Mage and H.A.M. Archer with a ranged/magic weapon.";
     assert.deepEqual(await play([bow, arrows], [whip], text), ["Shortbow", ["Iron arrow", "Shortbow"]]);
@@ -5668,7 +5667,7 @@ test("a golem that lies as rubble is awakened, and one that is up is fought", ()
     assert.deepEqual(plays([heap(1, 5), up(-1)]), ["Attack", step.ids]);
     assert.deepEqual(plays([heap(1, 5), up(3)]), ["Awaken", [10690]], "that one is another player's");
     assert.deepEqual(plays([]), ["Attack", step.ids]);
-    assert.match(pluginSource(), /Questing\.roused\(helperStep, sdk\.getNearbyNpcs\?\.\(\{ radius: 20 \}\) \?\? \[\], sdk\.getPlayer\?\.\(\)\?\.index\)/);
+    assert.match(pluginSource(), /Questing\.roused\(helperStep, sdk\.client\.read\.getNearbyNpcs\?\.\(\{ radius: 20 \}\) \?\? \[\], sdk\.client\.read\.getPlayer\?\.\(\)\?\.index\)/);
 });
 
 // Live 2026-12-24, Shilo Village: with the first bone in, the tomb door on the guide's tile had another id, and seven bots went for its namesake 17 tiles on.
@@ -5704,7 +5703,7 @@ test("food is packed for the elves' forest, and after a death on a quest's step"
 // Live 2026-12-24, The Blood Moon Rises: it stood among the Vyrewatch with a whip that cannot hurt them and the Blisterwood flail the step lists in its bag.
 test("a weapon the step lists is taken up for its fight, over a better one it holds", async () => {
     const play = async (bag, held, needs, text = "Help Veliaf kill the vampyres in Crombwick Manor.") => Q.takeUpArms({ text, needs, worth: i => (/whip/i.test(i.name) ? 80 : /flail|axe/i.test(i.name) ? 60 : 0),
-        sdk: { getInventory: () => bag, getEquipment: () => (held ? [{ ...held, slot: 3 }] : []) }, actions: { equipItem: async rx => ({ success: bag.some(b => rx.test(b.name)) }) } });
+        sdk: fakeSdk({ getInventory: () => bag, getEquipment: () => (held ? [{ ...held, slot: 3 }] : []) }), actions: { equipItem: async rx => ({ success: bag.some(b => rx.test(b.name)) }) } });
     const flail = { id: 24699, name: "Blisterwood flail" }, whip = { id: 4151, name: "Abyssal whip" }, axe = { id: 1351, name: "Bronze axe" }, list = ["Blisterwood flail", "Combat gear", "Good healing food"];
     assert.equal(await play([flail], whip, list), "Blisterwood flail");
     assert.equal(await play([whip], flail, list), null, "in its hand already");
@@ -5717,15 +5716,15 @@ test("a weapon the step lists is taken up for its fight, over a better one it ho
 // Waves of 24 Dec, Pandemonium: three accounts opened their boat's hold 23 times each and never took the crate out.
 test("the crate is taken out of the open cargo hold, by what the hold shows", async () => {
     const step = { do: "qh-loc", quest: "pandemonium", why: "Pick up the cargo from your ship's cargo hold." }; let open = true, takes = true; const clicks = [];
-    const sdk = { isInterfaceOpen: g => g === 943 && open, getVarp: v => (v === 5204 ? 963 : 0), waitForTicks: async () => {}, getWidgetItems: id => (id === 963 + 32768 ? [{ slot: 3, id: 32807, name: "Crate of ship parts" }] : []),
-        clickComponentWithOption: (...a) => { clicks.push(a); if (takes) open = false; } };
+    const sdk = fakeSdk({ isInterfaceOpen: g => g === 943 && open, getVarp: v => (v === 5204 ? 963 : 0), waitForTicks: async () => {}, getWidgetItems: id => (id === 963 + 32768 ? [{ slot: 3, id: 32807, name: "Crate of ship parts" }] : []),
+        clickComponentWithOption: (...a) => { clicks.push(a); if (takes) open = false; } });
     assert.deepEqual(await Q.takeCargo({ sdk, step }), { success: true, message: "took Crate of ship parts out of the hold" });
     assert.deepEqual(clicks, [[(943 << 16) | 10, 1, 3, 32807]]);
     assert.equal(await Q.takeCargo({ sdk, step }), null, "shut");
     open = true; takes = false;
     assert.equal((await Q.takeCargo({ sdk, step })).success, false);
     assert.equal(await Q.takeCargo({ sdk, step: { ...step, why: "Deposit the crate into your cargo hold." } }), null, "only when it is to be picked up");
-    assert.equal((await Q.takeCargo({ sdk: { ...sdk, getWidgetItems: () => [] }, step })).message, "nothing in the hold");
+    assert.equal((await Q.takeCargo({ sdk: fakeSdk({ ...sdk, getWidgetItems: () => [] }), step })).message, "nothing in the hold");
     assert.match(pluginSource(), /await Questing\.takeCargo\(\{ sdk, step \}\)/);
 });
 
@@ -5746,7 +5745,7 @@ test("the torn page's pieces are turned and moved into place, one selected at a 
     const START = () => [{ x: 20, y: 36, rotate: 3, flip: 1 }, { x: -130, y: -108, rotate: 1, flip: 2 }, { x: -5, y: 39, rotate: 4, flip: 2 }];
     let p = START(), on = [1, 0, 0], open = true, done = 0, deaf = false, clicks = 0;
     const solved = () => p.every(q => q.rotate === 1 && q.flip === 1) && [[1, -1], [2, 2]].every(([i, dy]) => Math.abs(p[i].x - p[0].x) <= 5 && Math.abs(p[i].y - p[0].y - dy) <= 5);
-    const sdk = { getInterfaces: () => (open ? [{ groupId: 460, type: 0 }, { groupId: 462, type: 3 }] : [{ groupId: 161, type: 1 }]), waitForTicks: async () => {},
+    const sdk = fakeSdk({ getInterfaces: () => (open ? [{ groupId: 460, type: 0 }, { groupId: 462, type: 3 }] : [{ groupId: 161, type: 1 }]), waitForTicks: async () => {},
         getVarbit: id => on[(id - 12155) / 2], getVarp: id => (id === 875 ? done : (q => [q.x, q.y, q.flip, q.rotate][(id - 876) % 4])(p[(id - 876) >> 2])),
         clickComponentWithOption: (id, op, slot) => {
             clicks++; assert.equal(id >> 16, 462); if (deaf || done) return;
@@ -5754,7 +5753,7 @@ test("the torn page's pieces are turned and moved into place, one selected at a 
             if (child >= 13) { assert.equal(slot, 2, "the box that selects it, not the one that hides it"); on[child - 13] ^= 1; return; }
             p.forEach((q, i) => { if (!on[i]) return; if (child === 3) q.rotate = q.rotate % 4 + 1; else if (child === 8) q.flip = 3 - q.flip; else if (child === 4) q.y -= 5; else if (child === 7) q.y += 5; else if (child === 5) q.x += 5; else if (child === 6) q.x -= 5; });
             if (solved()) done = 1;
-        } };
+        } });
     const got = await Q.pastePage({ sdk });
     assert.equal(got.success, true, got.message); assert.equal(done, 1);
     assert.ok(clicks < 100, clicks + " clicks");
@@ -5783,8 +5782,8 @@ test("in a quest's own copy of a place the map's other objects are found by the 
     const crate = (id, x, y, z) => ({ id, name: "Crates", x, y, z, options: ["Search"] });
     const sites = [crate(17, 1961, 5138, 3), crate(12, 1951, 5148, 2), crate(13, 1950, 5150, 3)];
     const stairs = { id: 611, name: "Stairs", options: ["Climb-down"], x: 8669, y: 1629, z: 3, distance: 8 };
-    const walked = [], sdk = { self: () => 1, location: () => me, waitForTicks: async () => {}, getNearbyLocs: () => (me.z === 3 ? [{ ...crate(17, 8661, 1638, 3), distance: 1 }, stairs] : []), objectSites: q => { query = q; return sites.filter(s => q.near.z == null || s.z === q.near.z); } };
-    const actions = { walkTo: async (x, y, _, o) => { walked.push([x, y, o.z]); return { success: true }; }, interactLoc: async (l, o) => { walked.push(o); me = { ...me, z: 2 }; return { success: true }; } };
+    const walked = [], sdk = fakeSdk({ self: () => 1, location: () => me, waitForTicks: async () => {}, getNearbyLocs: () => (me.z === 3 ? [{ ...crate(17, 8661, 1638, 3), distance: 1 }, stairs] : []), objectSites: q => { query = q; return sites.filter(s => q.near.z == null || s.z === q.near.z); } });
+    const actions = fakeSdk({ walkTo: async (x, y, _, o) => { walked.push([x, y, o.z]); return { success: true }; }, interactLoc: async (l, o) => { walked.push(o); me = { ...me, z: 2 }; return { success: true }; } });
     const step = { do: "qh-loc", ids: [12, 13, 17], at: null, why: "Search the marked crates on the catwalk AND DOWN THE STAIRS for 3 cogs and a pipe." };
     const go = tries => Q.toPlaced({ sdk, actions, shows: H.showsAs, step, tries, real });
     assert.equal(await go(0), null, "the one in view first");
@@ -5802,8 +5801,8 @@ test("of the stairs in view, those the map has a way down from on the floor it w
     const stairs = (id, name, x, y, z, options, distance) => ({ id, name, x, y, z, options, distance });
     const out = stairs(98, "Stairs", 8653, 1636, 2, ["Climb-up"], 2), gantry = stairs(10, "Stairs", 8658, 1641, 2, ["Climb-up"], 5);
     const sites = [stairs(98, "Stairs", 1953, 5136, 2), stairs(10, "Stairs", 1958, 5141, 2), stairs(11, "Stairs", 1958, 5141, 3), { id: 18, name: "Crate", x: 1957, y: 5123, z: 3 }];
-    const clicked = [], sdk = { self: () => 1, location: () => me, waitForTicks: async () => {}, getNearbyLocs: () => [out, gantry], objectSites: () => sites };
-    const actions = { walkTo: async () => ({ success: true }), interactLoc: async l => { clicked.push(l.id); me = { ...me, z: 3 }; return { success: true }; } };
+    const clicked = [], sdk = fakeSdk({ self: () => 1, location: () => me, waitForTicks: async () => {}, getNearbyLocs: () => [out, gantry], objectSites: () => sites });
+    const actions = fakeSdk({ walkTo: async () => ({ success: true }), interactLoc: async l => { clicked.push(l.id); me = { ...me, z: 3 }; return { success: true }; } });
     const real = t => ({ x: t.x - 6700, y: t.y + 3500, z: t.z });
     assert.equal(await Q.toPlaced({ sdk, actions, shows: H.showsAs, step: { do: "qh-loc", ids: [18], at: null, why: "Search the marked crates." }, tries: 0, real }), "Crate@8657,1623");
     assert.deepEqual(clicked, [10]);
@@ -5814,8 +5813,8 @@ test("a patch is weeded before the seed goes in, and a seed goes in no other pat
     let options = ["Rake", "Inspect", "Guide"], held = [{ name: "Rake" }], rakes = 0;
     const patch = () => ({ id: 8556, name: "Allotment", options, x: 3598, y: 3530, distance: 1 });
     const flowers = { id: 7850, name: "Flower Patch", options: ["Rake", "Inspect"], x: 3601, y: 3525, distance: 2 };
-    const sdk = { getInventory: () => held, getNearbyLocs: () => [flowers, patch()], waitForTicks: async () => { if (rakes) options = ["Inspect", "Guide"]; } };
-    const actions = { interactLoc: async (l, o) => { assert.deepEqual([l.id, o], [8556, "Rake"]); rakes += 1; return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: () => held, getNearbyLocs: () => [flowers, patch()], waitForTicks: async () => { if (rakes) options = ["Inspect", "Guide"]; } });
+    const actions = fakeSdk({ interactLoc: async (l, o) => { assert.deepEqual([l.id, o], [8556, "Rake"]); rakes += 1; return { success: true }; } });
     const seed = { name: "Onion seed" };
     assert.deepEqual((await Q.weedFirst({ sdk, actions, loc: patch(), tool: seed })).options, ["Inspect", "Guide"]);
     assert.equal(rakes, 1);
@@ -5836,7 +5835,7 @@ test("a patch is weeded before the seed goes in, and a seed goes in no other pat
 // Live 2026-12-23: Between a Rock's pages: a full bag of ore, and thirteen rocks clicked for nothing before one was dropped.
 test("the bag is too full for what a step digs up by the way: what it dug is dropped", async () => {
     let inv = bag([1, "Copper ore"], [1, "Copper ore"], [1, "Copper ore"], [1, "Copper ore"], [1, "Copper ore"], [2, "Rune pickaxe"]);
-    const sdk = { getInventory: () => inv, useItem: (slot, o) => { assert.equal(o, "Drop"); inv = inv.filter(i => i.slot !== slot); }, waitForTicks: async () => {} };
+    const sdk = fakeSdk({ getInventory: () => inv, useItem: (slot, o) => { assert.equal(o, "Drop"); inv = inv.filter(i => i.slot !== slot); }, waitForTicks: async () => {} });
     const messages = [{ text: "Your inventory is too full to hold any more copper ore." }], step = { why: "Mine low level rocks for a page.", keep: ["Any pickaxe"] };
     assert.equal(await Q.dropSpares({ sdk, step: { ...step, keep: ["Copper ore"] }, messages }), 0, "wanted: kept");
     assert.equal(await Q.dropSpares({ sdk, step: { ...step, why: "Mine some copper ore." }, messages }), 0, "asked for: kept");
@@ -5934,8 +5933,8 @@ test("a potted plant is watered with the can the step needs (Garden of Tranquill
 
 test("a bow with nothing to shoot gives way to the blade in the bag (Underground Pass, after the burning arrow)", async () => {
     const bag = [{ id: 1, name: "Abyssal whip" }]; let hand = [{ id: 2, name: "Magic shortbow", slot: 3 }];
-    const sdk = { getInventory: () => bag, getEquipment: () => hand };
-    const actions = { equipItem: async () => { hand = [{ id: 1, name: "Abyssal whip", slot: 3 }]; return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: () => bag, getEquipment: () => hand });
+    const actions = fakeSdk({ equipItem: async () => { hand = [{ id: 1, name: "Abyssal whip", slot: 3 }]; return { success: true }; } });
     const play = () => Q.takeUpArms({ sdk, actions, text: "Kill Sir Jerro and take his badge.", worth: i => i.id === 1 ? 82 : 0 });
     assert.equal(await play(), "Abyssal whip");
     for (const worn of [[{ id: 2, name: "Magic shortbow", slot: 3 }, { id: 9, name: "Rune arrow", slot: 13 }], [{ id: 3, name: "Crystal bow", slot: 3 }], [{ id: 4, name: "Rune scimitar", slot: 3 }]]) { hand = worn; assert.equal(await play(), null, worn[0].name); }
@@ -5952,7 +5951,7 @@ test("a locked door its lit key is for is opened with the key once Open did noth
 test("a scene that goes on by the game's messages is waited out (Manni's drinking contest: twelve ticks to his next line)", async () => {
     const world = noisy => { let tick = 0; const lines = [[0, 1], [13, 14]], open = () => lines.find(([a, b]) => tick >= a && tick < b);
         const chat = noisy ? [[2, "The Fremennik drinks his tankard first."], [7, "You drink from your keg."]] : [];
-        return { getDialog: () => open() ? { kind: "npc", text: "line " + tick } : null, continueDialog() {}, waitForTicks: async n => { tick += n; }, getChat: () => chat.filter(([t]) => t <= tick).map(([t, text]) => ({ serial: t, text })).reverse() }; };
+        return fakeSdk({ getDialog: () => open() ? { kind: "npc", text: "line " + tick } : null, continueDialog() {}, waitForTicks: async n => { tick += n; }, getChat: () => chat.filter(([t]) => t <= tick).map(([t, text]) => ({ serial: t, text })).reverse() }); };
     assert.equal(await Q.readScene({ sdk: world(true), quiet: Q.TALK_QUIET }), 2);
     assert.equal(await Q.readScene({ sdk: world(false), quiet: Q.TALK_QUIET }), 1);
 });
@@ -5967,9 +5966,9 @@ test("what it mined to hand over is no room to make: it is given (Enakhra's Lame
 test("a rope bridge between two trees is crossed whole: up the one, along it, down the other (In Aid of the Myreque)", async () => {
     const trees = [3431, 3426].map(y => ({ id: 5003, name: "Tree", options: ["Cross-bridge"], x: 3502, y, z: 0 })), did = [];
     const world = start => { let at = { ...start, z: 0 }; did.length = 0;
-        const sdk = { self: () => 1, location: () => at, getNearbyLocs: () => trees, waitForTicks: async () => {}, write: { walk: (x, y) => { did.push("walk " + y); at = { x, y, z: 0 }; } } };
-        const actions = { interactLoc: async l => { did.push("tree " + l.y); const on = at.y > 3426 && at.y < 3431;
-            at = l.y === 3431 ? { x: 3502, y: on ? 3432 : 3430, z: 0 } : { x: 3502, y: on ? 3425 : 3427, z: 0 }; return { success: true }; } };
+        const sdk = fakeSdk({ self: () => 1, location: () => at, getNearbyLocs: () => trees, waitForTicks: async () => {}, write: { walk: (x, y) => { did.push("walk " + y); at = { x, y, z: 0 }; } } });
+        const actions = fakeSdk({ interactLoc: async l => { did.push("tree " + l.y); const on = at.y > 3426 && at.y < 3431;
+            at = l.y === 3431 ? { x: 3502, y: on ? 3432 : 3430, z: 0 } : { x: 3502, y: on ? 3425 : 3427, z: 0 }; return { success: true }; } });
         return { sdk, actions, y: () => at.y }; };
     const step = { do: "qh-loc", ids: [5003], at: { x: 3502, y: 3431, z: 0 }, why: "Cross the bridge to the south." };
     let w = world({ x: 3503, y: 3432 });
@@ -6007,11 +6006,11 @@ test("an item to take by Telekinetic Grab is taken by the spell, not by hand (Th
 test("what the words say to click once somebody has agreed is clicked after the talk (The Tourist Trap's mine cart)", async () => {
     const why = "Talk to the Mine Cart Driver to escape. Once he's agreed to take you, right-click search the wooden cart to escape.", clicked = [];
     const locs = [{ id: 1, name: "Mine cart", options: ["Search"], distance: 2 }, { id: 2, name: "Wooden cart", options: ["Look-at", "Search"], distance: 5 }];
-    const sdk = { getNearbyLocs: () => locs }, actions = { interactLoc: async (l, o) => { clicked.push([l.id, o]); return { success: true }; } };
+    const sdk = fakeSdk({ getNearbyLocs: () => locs }), actions = fakeSdk({ interactLoc: async (l, o) => { clicked.push([l.id, o]); return { success: true }; } });
     assert.equal(await Q.onceAgreed({ sdk, actions, text: why }), "Wooden cart");
     assert.deepEqual(clicked, [[2, "Search"]]);
     assert.equal(await Q.onceAgreed({ sdk, actions, text: "Talk to the Mine Cart Driver." }), null);
-    assert.equal(await Q.onceAgreed({ sdk: { getNearbyLocs: () => locs.slice(0, 1) }, actions, text: why }), null, "not in view");
+    assert.equal(await Q.onceAgreed({ sdk: fakeSdk({ getNearbyLocs: () => locs.slice(0, 1) }), actions, text: why }), null, "not in view");
     assert.equal(clicked.length, 1);
     assert.match(pluginSource(), /result\.agreed = await Questing\.onceAgreed\(\{ sdk, actions, text: step\.why \}\)/);
 });
@@ -6038,8 +6037,8 @@ test("a pouch is not filled with bank notes: they are taken to the bank first (I
 test("somebody afflicted is given the serum it carries before the talk, whoever cured them last (Shades of Mort'ton's Razmire)", async () => {
     let npc = { index: 7, id: 1289, name: "Afflicted(Razmire)", options: ["Talk-to"] };
     const used = [], bag = [{ slot: 1, id: 3412, name: "Serum 207 (2)" }];
-    const sdk = { getInventory: () => bag, getNearbyNpcs: () => [npc], waitForTicks: async () => {} };
-    const actions = { useItemOnNpc: async (i, n) => { used.push([i.name, n.index]); npc = { ...npc, id: 1290, name: "Razmire Keelgan" }; return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: () => bag, getNearbyNpcs: () => [npc], waitForTicks: async () => {} });
+    const actions = fakeSdk({ useItemOnNpc: async (i, n) => { used.push([i.name, n.index]); npc = { ...npc, id: 1290, name: "Razmire Keelgan" }; return { success: true }; } });
     assert.equal(await Q.cureFirst({ sdk, actions, npc, option: "Talk-to" }), "Serum 207 (2)");
     assert.deepEqual(used, [["Serum 207 (2)", 7]]);
     assert.equal(await Q.cureFirst({ sdk, actions, npc, option: "Talk-to" }), null, "himself again");
@@ -6052,9 +6051,9 @@ test("somebody afflicted is given the serum it carries before the talk, whoever 
 
 test("a warning screen a quest step brings up is answered with its Yes (Watchtower: past the enclave guard, live: three nightshades used for nothing)", async () => {
     let tick = 0, dialog = { kind: "npc", text: "What is this? Arrrrgh! I cannot stand this plant!" }, open = false, inside = false, asked = 0;
-    const sdk = { getDialog: () => dialog, getCreationMenu: () => null, getInterfaces: () => [], getChat: () => [], continueDialog: () => { dialog = null; tick = 0; },
-        waitForTicks: async n => { tick += n; if (!dialog && !inside && tick >= 2) open = true; } };
-    const actions = { answerWarning: async yes => { if (!open) return { success: false, reason: "not_open" }; assert.equal(yes, true); open = false; inside = true; return { success: true }; } };
+    const sdk = fakeSdk({ getDialog: () => dialog, getCreationMenu: () => null, getInterfaces: () => [], getChat: () => [], continueDialog: () => { dialog = null; tick = 0; },
+        waitForTicks: async n => { tick += n; if (!dialog && !inside && tick >= 2) open = true; } });
+    const actions = fakeSdk({ answerWarning: async yes => { if (!open) return { success: false, reason: "not_open" }; assert.equal(yes, true); open = false; inside = true; return { success: true }; } });
     assert.equal(await Q.readScene({ sdk, actions, quiet: 4 }), 2, "the line and the answer");
     assert.equal(inside, true);
     // One that will not close is not clicked for ever; an SDK without it reads on as before.
@@ -6079,8 +6078,8 @@ test("crates on two floors: each of the step's searched, then up the stairs that
     const crate = (id, name, x, z) => ({ id, name, x, y: 10, z, options: ["Search"] });
     const all = [crate(1, "Crates", 10, 2), crate(2, "Crate", 14, 2), crate(3, "Crate", 12, 3), crate(4, "Crates", 13, 3), crate(9, "Crate", 11, 2)];
     const stairs = [{ id: 50, name: "Stairs", x: 11, y: 11, z: 2, distance: 1, options: ["Climb-up"] }, { id: 51, name: "Stairs", x: 16, y: 11, z: 2, distance: 6, options: ["Climb-up"] }];
-    const sdk = { self: () => 1, location: () => ({ x: 10, y: 11, z }), getNearbyLocs: () => [...all, ...stairs].filter(l => l.z === z), waitForTicks: async () => {} };
-    const actions = { interactLoc: async l => { climbed.push(l.id); z = 3; return { success: true }; } };
+    const sdk = fakeSdk({ self: () => 1, location: () => ({ x: 10, y: 11, z }), getNearbyLocs: () => [...all, ...stairs].filter(l => l.z === z), waitForTicks: async () => {} });
+    const actions = fakeSdk({ interactLoc: async l => { climbed.push(l.id); z = 3; return { success: true }; } });
     const run = extra => Q.searchFloors({ sdk, actions, step, loc: all[0], act: async l => { clicks.push(l.id); }, leads: l => l.id === 51, ...extra });
     assert.equal(await run(), 3);
     assert.deepEqual([clicks, climbed], [[2, 3, 4], [51]], "not the stairs that lead out of the place");
@@ -6142,14 +6141,14 @@ test("Weiss from the fence to the cave's exit, piece by piece (Making Friends wi
 // Live 2026-12-24: four of four stood with the sickle in the bag, "nothing the words name is in view".
 test("a spell cast on a thing carried: the enchant for its gem, on that thing", async () => {
     const world = (names, works = true) => { let bag = names.map((name, i) => ({ id: 100 + i, name, slot: i, amount: 1 })); const cast = [];
-        return { cast, getInventory: () => bag, getGroundItems: () => [], getNearbyLocs: () => [], waitForTicks: async () => {},
-            spellOnItem: (slot, spell) => { cast.push([bag.find(i => i.slot === slot).name, spell]); if (works) bag = bag.map(i => (i.slot === slot ? { ...i, id: 900, name: "Enchanted" } : i)); } }; };
+        return fakeSdk({ cast, getInventory: () => bag, getGroundItems: () => [], getNearbyLocs: () => [], waitForTicks: async () => {},
+            spellOnItem: (slot, spell) => { cast.push([bag.find(i => i.slot === slot).name, spell]); if (works) bag = bag.map(i => (i.slot === slot ? { ...i, id: 900, name: "Enchanted" } : i)); } }); };
     const of = async (text, names, works) => { const sdk = world(names, works); const r = await Q.castStep({ sdk, text, most: 2 }); return [r.success, ...sdk.cast.flat()]; };
     assert.deepEqual(await of("Cast enchant emerald on the emerald sickle.", ["Enchanted emerald sickle (b)", "Emerald", "Emerald sickle (b)"]), [true, "Emerald sickle (b)", "Lvl-2 Enchant"]);
     assert.deepEqual(await of("Cast enchant ruby on the sickle.", ["Silver sickle (b)", "Ruby sickle (b)"]), [true, "Ruby sickle (b)", "Lvl-3 Enchant"]);
     assert.deepEqual(await of("Cast Lvl-1 enchant on the rod.", ["Silvthrill rod"]), [true, "Silvthrill rod", "Lvl-1 Enchant"]);
     assert.deepEqual(await of("Cast enchant emerald on the emerald sickle.", ["Emerald sickle (b)"], false), [false, "Emerald sickle (b)", "Lvl-2 Enchant"], "nothing changed: not done");
-    const sdk = { ...client({}).sdk, ...world(["Emerald sickle (b)"]) }, result = {};
+    const sdk = fakeSdk({ ...client({}).sdk, ...world(["Emerald sickle (b)"]) }), result = {};
     await plugin.playWords({ sdk, actions: {}, step: { do: "qh-words", why: "Cast enchant emerald on the emerald sickle." }, result, through: async c => c, talkOn: async () => {} });
     assert.equal(result.click?.success, true, result.target);
 });
@@ -6242,12 +6241,12 @@ test("somebody followed unseen: a few tiles behind, along the way he took, back 
         const guard = { id: 12661, name: "Guard", x: route[0][0], y: route[0][1], z: 0 }, away = [];
         let me = { ...start }, to = null, leg = 1, pause = 0, gone = false;
         const toward = (a, b) => ({ x: a.x + Math.sign(b.x - a.x), y: a.y + Math.sign(b.y - a.y) });
-        const sdk = { self: () => 1, location: () => ({ ...me, z: 0 }), getDialog: () => null, getNearbyNpcs: () => gone ? [] : [{ ...guard }], write: { walk: (x, y) => { to = { x, y }; } },
+        const sdk = fakeSdk({ self: () => 1, location: () => ({ ...me, z: 0 }), getDialog: () => null, getNearbyNpcs: () => gone ? [] : [{ ...guard }], write: { walk: (x, y) => { to = { x, y }; } },
             waitForTicks: async n => { for (let i = 0; i < n; i++) {
                 for (let s = 0; s < 1; s++) if (to) me = toward(me, to);
                 if (pause) pause--; else if (route[leg]) { Object.assign(guard, toward(guard, { x: route[leg][0], y: route[leg][1] })); if (guard.x === route[leg][0] && guard.y === route[leg][1]) { pause = route[leg][2] ?? 0; leg++; } } else gone = true;
                 if (!gone) away.push(Math.max(Math.abs(me.x - guard.x), Math.abs(me.y - guard.y)));
-            } } };
+            } } });
         const out = await Q.tail({ sdk, ids: [12661] });
         return { out, least: Math.min(...away), most: Math.max(...away) };
     };
@@ -6336,8 +6335,8 @@ test("the ore a company's secretary asks for is fetched, all of it, and forgotte
 // Live 2026-12-24, Swan Song: one troll of the eight stood 20 tiles west, out of view, and three bots waited for it to come, 15 times.
 test("a foe that failed to show where the step points is looked for around there", async () => {
     let at = { x: 2344, y: 3655, z: 0 };
-    const sdk = { self: () => 1, location: () => at, tileBlocked: () => false, waitForTicks: async () => {} };
-    const actions = { walkTo: async (x, y) => { at = { x, y, z: 0 }; return { success: true }; } };
+    const sdk = fakeSdk({ self: () => 1, location: () => at, tileBlocked: () => false, waitForTicks: async () => {} });
+    const actions = fakeSdk({ walkTo: async (x, y) => { at = { x, y, z: 0 }; return { success: true }; } });
     const step = { do: "qh-npc", option: "Attack", ids: [4308], at: { x: 2343, y: 3657, z: 0 }, why: "Kill the sea trolls." }, troll = { id: 4308 };
     const find = () => (at.x < 2335 ? troll : null), seek = (fails, over = {}) => { at = { x: 2344, y: 3655, z: 0 }; return Q.seekFoe({ sdk, actions, step: { ...step, ...over }, fails, find }); };
     assert.equal(await seek(1), troll);
@@ -6351,13 +6350,13 @@ test("a foe that failed to show where the step points is looked for around there
 // Live 2026-12-24, The Forsaken Tower: the table opened its list of fluids and none was picked, ten tries long.
 test("the row the words name in a list an object opened is picked (the Forsaken Tower's fluids)", async () => {
     const sent = [], rows = "Fluid 1 (Far Left)|Fluid 2 (Middle Left)|Fluid 3 (Middle)|(Cancel)";
-    const sdk = { getInterfaces: () => [{ groupId: 90, type: 1 }, { groupId: 947, type: 0 }], interfaceComponents: g => (g === 947 ? [{ uid: 62062601, name: "text" }] : [{ uid: 1, name: "text" }]),
+    const sdk = fakeSdk({ getInterfaces: () => [{ groupId: 90, type: 1 }, { groupId: 947, type: 0 }], interfaceComponents: g => (g === 947 ? [{ uid: 62062601, name: "text" }] : [{ uid: 1, name: "text" }]),
         getWidgetScripts: () => [{ scriptId: 9142, args: ["Old list", "Fluid 2|Fluid 1"] }, { scriptId: 9142, args: ["Which would you like to take?", rows, 1, -1, 0, 0] }, { scriptId: 5, args: [1] }],
-        send: m => sent.push(m), waitForTicks: async () => {} };
+        send: m => sent.push(m), waitForTicks: async () => {} });
     assert.equal(await Q.pickRow({ sdk, text: "Take Fluid 3 from the table." }), "Fluid 3");
     assert.deepEqual(sent, [{ type: "dialogue_continue", widgetId: 62062601, childIndex: 2 }]);
     assert.equal(await Q.pickRow({ sdk, text: "Take Fluid 9 from the table." }), null);
-    assert.equal(await Q.pickRow({ sdk: { ...sdk, getInterfaces: () => [{ groupId: 90, type: 1 }] }, text: "Take Fluid 3 from the table." }), null, "no list open");
+    assert.equal(await Q.pickRow({ sdk: fakeSdk({ ...sdk, getInterfaces: () => [{ groupId: 90, type: 1 }] }), text: "Take Fluid 3 from the table." }), null, "no list open");
     assert.equal(sent.length, 1);
     assert.match(pluginSource(), /await Questing\.pickRow\(\{ sdk, text: step\.why \}\)/);
 });
@@ -6370,26 +6369,26 @@ test("a tutorial with nothing named is played by the arrow the client shows", as
     const plan = [{ kind: "tile", x: 8890, y: 1700, z: 0 }, { kind: "npc", index: 7 }, { kind: "tile", x: 8922, y: 1646, z: 0 }, { kind: "npc", index: 9 }, null];
     let at = 0;
     const next = (...a) => { did.push(a); at++; return { success: true }; };
-    const sdk = { getHintArrow: () => plan[at], getInventory: () => [], getNearbyNpcs: () => [felix, guardian], getNearbyLocs: () => locs, waitForTicks: async () => {} };
-    const actions = { walkTo: async (x, y) => next("walk", x, y), talkTo: async n => next("talk", n.name), interactNpc: async (n, o) => next(o, n.name), interactLoc: async (l, o) => next(o, l.name) };
+    const sdk = fakeSdk({ getHintArrow: () => plan[at], getInventory: () => [], getNearbyNpcs: () => [felix, guardian], getNearbyLocs: () => locs, waitForTicks: async () => {} });
+    const actions = fakeSdk({ walkTo: async (x, y) => next("walk", x, y), talkTo: async n => next("talk", n.name), interactNpc: async (n, o) => next(o, n.name), interactLoc: async (l, o) => next(o, l.name) });
     assert.equal(Q.arrowLed(sdk, text), true);
     assert.equal(Q.arrowLed(sdk, "Talk to the guard."), false, "another step's arrow is only a hint");
     const got = await Q.followArrow({ sdk, actions, text, talkOn: async () => {} });
     assert.deepEqual(did, [["walk", 8890, 1700], ["talk", "Apprentice Felix"], ["Take", "Weak cells"], ["Power-up", "The Great Guardian"]]);
     assert.equal(got.success, true);
-    assert.equal(await Q.followArrow({ sdk: { ...sdk, getHintArrow: () => null }, actions, text, talkOn: async () => {} }), null);
+    assert.equal(await Q.followArrow({ sdk: fakeSdk({ ...sdk, getHintArrow: () => null }), actions, text, talkOn: async () => {} }), null);
     // On the tile somebody stands on it is over them, not over the pile two tiles off (aq5, 2026-12-24: Assemble clicked, Felix never asked).
     at = 0; did.length = 0;
     const over = [{ kind: "tile", x: 8917, y: 1650, z: 0 }, null];
-    await Q.followArrow({ sdk: { ...sdk, getHintArrow: () => over[at], getNearbyLocs: () => [{ id: 43722, name: "Essence pile (elemental)", x: 8919, y: 1650, options: ["Assemble"] }] }, actions, text, talkOn: async () => {} });
+    await Q.followArrow({ sdk: fakeSdk({ ...sdk, getHintArrow: () => over[at], getNearbyLocs: () => [{ id: 43722, name: "Essence pile (elemental)", x: 8919, y: 1650, options: ["Assemble"] }] }), actions, text, talkOn: async () => {} });
     assert.deepEqual(did, [["talk", "Apprentice Felix"]]);
     // An arrow that never moves ends the step instead of the session.
     let tries = 0;
-    const stuck = await Q.followArrow({ sdk: { ...sdk, getHintArrow: () => ({ kind: "npc", index: 7 }) }, actions: { ...actions, talkTo: async () => { tries++; return { success: true }; } }, text, talkOn: async () => {} });
+    const stuck = await Q.followArrow({ sdk: fakeSdk({ ...sdk, getHintArrow: () => ({ kind: "npc", index: 7 }) }), actions: { ...actions, talkTo: async () => { tries++; return { success: true }; } }, text, talkOn: async () => {} });
     assert.equal(stuck.success, false);
     assert.ok(tries <= 5, "tried " + tries);
     const step = { do: "qh-words", why: text, quest: "temple_of_the_eye", questName: "Temple of the Eye" };
-    assert.equal(Q.inInstance({ here: { x: 8919, y: 1669, z: 0 }, step, screen: Q.arrowLed({ ...sdk, getHintArrow: () => ({ kind: "npc", index: 7 }) }, text) }), step);
+    assert.equal(Q.inInstance({ here: { x: 8919, y: 1669, z: 0 }, step, screen: Q.arrowLed(fakeSdk({ ...sdk, getHintArrow: () => ({ kind: "npc", index: 7 }) }), text) }), step);
     assert.match(pluginSource(), /screen: Questing\.pipesOpen\(sdk, step\.why\) \|\| Questing\.arrowLed\(sdk, step\.why\)/);
     assert.match(pluginSource(), /await Questing\.followArrow\(\{ sdk, actions, text: step\.why, talkOn \}\)/);
 });
@@ -6399,8 +6398,8 @@ test("a push the words give a way for is made from the other side (the storeroom
     const pushed = async (text, size, shut = () => false) => {
         const npc = { index: 1, id: 12486, x: 10, y: 20, z: 0 }, at = { x: 0, y: 0, z: 0 }, tried = [];
         const under = (x, y) => x >= 10 && x < 10 + size && y >= 20 && y < 20 + size;
-        const sdk = { self: () => 1, location: () => ({ ...at }) };
-        const actions = { walkTo: async (x, y) => { tried.push([x, y]); if (!under(x, y) && !shut(x, y)) Object.assign(at, { x, y }); return { success: true }; } };
+        const sdk = fakeSdk({ self: () => 1, location: () => ({ ...at }) });
+        const actions = fakeSdk({ walkTo: async (x, y) => { tried.push([x, y]); if (!under(x, y) && !shut(x, y)) Object.assign(at, { x, y }); return { success: true }; } });
         return { way: await Q.standToPush({ sdk, actions, npc, text }), at: [at.x, at.y], tried };
     };
     assert.deepEqual(await pushed("Push the monolith north once.", 2).then(p => [p.way, p.at]), ["north", [10, 19]]);
@@ -6451,8 +6450,8 @@ test("a protection prayer the guide names for its fight is on while the enemy is
     assert.equal(W.praysFor("Protect the king from harm."), null);
     const on = new Set(), clicks = [];
     let points = 40;
-    const sdk = { isPrayerActive: p => on.has(p), getPlayer: () => ({ prayerPoints: points }) };
-    const actions = { activatePrayer: async p => { clicks.push("+" + p); on.add(p); return { success: true }; }, deactivatePrayer: async p => { clicks.push("-" + p); on.delete(p); return { success: true }; } };
+    const sdk = fakeSdk({ isPrayerActive: p => on.has(p), getPlayer: () => ({ prayerPoints: points }) });
+    const actions = fakeSdk({ activatePrayer: async p => { clicks.push("+" + p); on.add(p); return { success: true }; }, deactivatePrayer: async p => { clicks.push("-" + p); on.delete(p); return { success: true }; } });
     const step = { do: "qh-npc", quest: "secrets_of_the_north", option: "Attack", ids: [7], why: words }, evelot = { id: 7, name: "Evelot" }, state = {};
     await Q.prayThrough({ sdk, actions, step, attacker: { id: 9, name: "Rat" }, state });
     assert.deepEqual(clicks, [], "not its fight");
@@ -6486,7 +6485,7 @@ test("a quest's fight it fell in is gone back to with prayer potions, drunk when
     assert.equal(Q.sipsKept({ do: "bank" }, [{ name: "Prayer potion(3)" }]).size, 0);
 
     let points = 60; const used = [], held = [{ name: "Shark", slot: 0, options: ["Eat"] }, { name: "Prayer potion(3)", slot: 4, options: ["Drink", null, null, "Empty", "Drop"] }];
-    const sdk = { isPrayerActive: () => true, getPlayer: () => ({ prayerPoints: points }), getSkill: () => ({ baseLevel: 99 }), getInventory: () => held, useItem: (slot, op) => used.push([slot, op]) };
+    const sdk = fakeSdk({ isPrayerActive: () => true, getPlayer: () => ({ prayerPoints: points }), getSkill: () => ({ baseLevel: 99 }), getInventory: () => held, useItem: (slot, op) => used.push([slot, op]) });
     const state = {}, go = (attacker = { id: 10955, name: "Xamphur" }) => Q.prayThrough({ sdk, actions: {}, step, attacker, state, shield: "Protect from Magic" });
     await go(); assert.deepEqual(used, [], "points enough");
     points = 20; await go(); assert.deepEqual(used, [[4, 1]]);
@@ -6506,7 +6505,7 @@ test("fairy ring codes in the guide's words are dialled one after another at the
     const LETTERS = ["ADCB", "ILKJ", "PSRQ"], dial = [0, 0, 0], gone = [];
     let open = false, at = { x: 2412, y: 4434 };
     const ring = () => ({ id: 1, name: "Fairy ring", x: at.x, y: at.y, options: ["Zanaris", "Configure"], distance: 1 });
-    const sdk = {
+    const sdk = fakeSdk({
         getNearbyLocs: () => [ring()], getPlayer: () => at, waitForTicks: async () => {}, isInterfaceOpen: id => id === 398 && open,
         getVarbit: v => dial[v - 3985], write: { clickComponent: id => {
             const child = id & 0xffff;
@@ -6514,15 +6513,15 @@ test("fairy ring codes in the guide's words are dialled one after another at the
             const d = (child - 19) >> 1;
             dial[d] = (dial[d] + ((child - 19) % 2 ? 3 : 1)) % 4;
         } },
-    };
-    const actions = { interactLoc: async (l, o) => { assert.equal(o, "Configure"); open = true; dial.fill(0); return { success: true }; } };
+    });
+    const actions = fakeSdk({ interactLoc: async (l, o) => { assert.equal(o, "Configure"); open = true; dial.fill(0); return { success: true }; } });
     assert.equal((await Q.dialRings({ sdk, actions, text: words })).success, true);
     assert.deepEqual(gone, ["AIR", "DLR", "DJQ", "AJS"]);
     assert.equal(await Q.dialRings({ sdk, actions, text: "Enter the cave." }), null);
-    const shut = await Q.dialRings({ sdk: { ...sdk, isInterfaceOpen: () => false }, actions, text: words });
+    const shut = await Q.dialRings({ sdk: fakeSdk({ ...sdk, isInterfaceOpen: () => false }), actions, text: words });
     assert.equal(shut.success, false, "the dials do not open: it says so");
     // The one ring of the hideout is 29 tiles from Fairy Nuff (live 2026-12-24): walked to first; the nearest of those shown.
-    const walks = [], far = { ...sdk, getNearbyLocs: ({ radius }) => radius >= 29 && !walks.length ? [{ ...ring(), x: 2412, distance: 57 }, { ...ring(), x: 2328, y: 4426, distance: 29 }] : walks.length ? [ring()] : [] };
+    const walks = [], far = fakeSdk({ ...sdk, getNearbyLocs: ({ radius }) => radius >= 29 && !walks.length ? [{ ...ring(), x: 2412, distance: 57 }, { ...ring(), x: 2328, y: 4426, distance: 29 }] : walks.length ? [ring()] : [] });
     gone.length = 0;
     assert.equal((await Q.dialRings({ sdk: far, actions: { ...actions, walkTo: async (x, y, r) => { walks.push([x, y, r]); return { success: true }; } }, text: "Travel to C.K.P with a Fairy Ring." })).success, true);
     assert.deepEqual([walks, gone], [[[2328, 4426, 2]], ["CKP"]]);
@@ -6531,8 +6530,8 @@ test("fairy ring codes in the guide's words are dialled one after another at the
 test("aboard its boat and the step's object is on land in view: off by the gangplank first (Pandemonium's shipyard portal, live 2026-12-24)", async () => {
     let at = { x: 12931, y: 9603, z: 0 }; const did = [];
     const plank = { name: "Gangplank", x: 2087, y: 2723, options: ["Disembark"], distance: 9 }, portal = { name: "Shipyard Portal", x: 2083, y: 2731, options: ["Exit"] };
-    const sdk = { self: () => 1, location: () => at, getNearbyLocs: () => [{ name: "Helm", x: 12931, y: 9604, options: ["Navigate", "Escape"] }, plank, portal], waitForTicks: async () => {} };
-    const actions = { interactLoc: async (l, o) => { did.push(l.name + " " + o); at = { x: 2086, y: 2723, z: 0 }; return { success: true }; } };
+    const sdk = fakeSdk({ self: () => 1, location: () => at, getNearbyLocs: () => [{ name: "Helm", x: 12931, y: 9604, options: ["Navigate", "Escape"] }, plank, portal], waitForTicks: async () => {} });
+    const actions = fakeSdk({ interactLoc: async (l, o) => { did.push(l.name + " " + o); at = { x: 2086, y: 2723, z: 0 }; return { success: true }; } });
     assert.equal(await Q.ashore({ sdk, actions, loc: portal }), "Disembark by the Gangplank");
     assert.equal(await Q.ashore({ sdk, actions, loc: portal }), null, "ashore already");
     at = { x: 12931, y: 9603, z: 0 };
@@ -6547,14 +6546,14 @@ test("the tutorial's arrow over a statue that offers nothing: the item named lik
     let at = 0, plan = [{ kind: "tile", x: 8255, y: 1660, z: 0 }, null];
     const water = { id: 43810, name: "Guardian of Water", x: 8255, y: 1660, options: [] }, body = { id: 43817, name: "Guardian of Body", x: 8255, y: 1659, options: [] };
     const tamara = { index: 4, name: "Apprentice Tamara", x: 8245, y: 1670, options: ["Talk-to"] };
-    const sdk = { getHintArrow: () => plan[at], getInventory: () => [{ id: 1, name: "Water rune", count: 30 }, { id: 26887, name: "Portal talisman (water)", count: 1 }], getNearbyNpcs: () => [tamara], getNearbyLocs: () => [body, water], getChat: () => chat, waitForTicks: async () => {} };
-    const actions = { walkTo: async () => { did.push("walk"); return { success: true }; }, useItemOnLoc: async (i, l) => { did.push(["use", i.name, l.name]); at++; return { success: true }; },
-        talkTo: async n => { did.push(["talk", n.name]); at++; return { success: true }; }, interactLoc: async (l, o) => { did.push([o, l.name]); chat.push({ serial: chat.length + 1, from: "Me", text: "I don't think I need to do this right now. I should speak to Tamara." }); return { success: true }; } };
+    const sdk = fakeSdk({ getHintArrow: () => plan[at], getInventory: () => [{ id: 1, name: "Water rune", count: 30 }, { id: 26887, name: "Portal talisman (water)", count: 1 }], getNearbyNpcs: () => [tamara], getNearbyLocs: () => [body, water], getChat: () => chat, waitForTicks: async () => {} });
+    const actions = fakeSdk({ walkTo: async () => { did.push("walk"); return { success: true }; }, useItemOnLoc: async (i, l) => { did.push(["use", i.name, l.name]); at++; return { success: true }; },
+        talkTo: async n => { did.push(["talk", n.name]); at++; return { success: true }; }, interactLoc: async (l, o) => { did.push([o, l.name]); chat.push({ serial: chat.length + 1, from: "Me", text: "I don't think I need to do this right now. I should speak to Tamara." }); return { success: true }; } });
     await Q.followArrow({ sdk, actions, text, talkOn: async () => {} });
     assert.deepEqual(did, [["use", "Portal talisman (water)", "Guardian of Water"]]);
     did.length = 0; at = 0; plan = [{ kind: "tile", x: 8471, y: 1670, z: 0 }, null];
     const cell = { id: 43740, name: "Weak cell tile", x: 8471, y: 1670, options: ["Place-cell"] };
-    await Q.followArrow({ sdk: { ...sdk, getNearbyLocs: () => [cell] }, actions, text, talkOn: async () => {} });
+    await Q.followArrow({ sdk: fakeSdk({ ...sdk, getNearbyLocs: () => [cell] }), actions, text, talkOn: async () => {} });
     assert.deepEqual(did, [["Place-cell", "Weak cell tile"], ["talk", "Apprentice Tamara"]]);
 });
 
@@ -6562,13 +6561,13 @@ test("a boat lost at sea or lying at another port is brought back by the shipwri
     const lost = [{ text: "You cannot board your boat as it is lost at sea. You'll need to speak to a shipwright to recover it." }];
     const jim = { index: 3, name: "Junior Jim", options: ["Talk-to", "Buy-boat", "Customise-boat", "Recover-boat"], distance: 9 }, did = [];
     let open = false, dialog = null;
-    const sdk = { getNearbyNpcs: () => [jim], isInterfaceOpen: id => id === 934 && open, waitForTicks: async () => {}, getDialog: () => dialog,
-        write: { clickComponentWithOption: (id, b, slot) => { did.push([id >>> 16, id & 0xffff, slot]); open = false; if (slot === 2) dialog = { options: ["Yes, pay 5,000 coins.", "Yes, pay 5,000 coins and don't ask again.", "No, don't pay."] }; } }, clickDialog: i => { did.push("option " + i); dialog = null; } };
-    const actions = { interactNpc: async (n, o) => { did.push([n.name, o]); open = true; return { success: true }; } };
+    const sdk = fakeSdk({ getNearbyNpcs: () => [jim], isInterfaceOpen: id => id === 934 && open, waitForTicks: async () => {}, getDialog: () => dialog,
+        write: { clickComponentWithOption: (id, b, slot) => { did.push([id >>> 16, id & 0xffff, slot]); open = false; if (slot === 2) dialog = { options: ["Yes, pay 5,000 coins.", "Yes, pay 5,000 coins and don't ask again.", "No, don't pay."] }; } }, clickDialog: i => { did.push("option " + i); dialog = null; } });
+    const actions = fakeSdk({ interactNpc: async (n, o) => { did.push([n.name, o]); open = true; return { success: true }; } });
     assert.equal(await Q.recoverBoat({ sdk, actions, messages: lost }), "Junior Jim");
     assert.deepEqual(did, [["Junior Jim", "Recover-boat"], [934, 5, 1], ["Junior Jim", "Recover-boat"], [934, 5, 2], "option 0"], "the first boat was not the one: the next");
     assert.equal(await Q.recoverBoat({ sdk, actions, messages: [{ text: "You board the boat." }] }), null);
-    assert.equal(await Q.recoverBoat({ sdk: { ...sdk, getNearbyNpcs: () => [] }, actions, messages: lost }), null);
+    assert.equal(await Q.recoverBoat({ sdk: fakeSdk({ ...sdk, getNearbyNpcs: () => [] }), actions, messages: lost }), null);
 });
 
 test("what TSPS waits for where the guide does not say: the H.A.M. guard asked before the rubble, the wreck searched once the cave cannot be mined", () => {
@@ -6602,18 +6601,18 @@ test("an altar used \"to make\" something takes the one item the step holds for 
 
 test("no room for what the step searches for: what it holds most of and the words do not name is dropped, never its food", async () => {
     const bag = [...Array(7).fill({ id: 7145, name: "Cannon barrel" }), ...Array(9).fill({ id: 7149, name: "Canister" }), ...Array(8).fill({ id: 385, name: "Shark" }), { id: 7109, name: "Fuse" }].map((i, slot) => ({ ...i, slot, options: i.name === "Shark" ? ["Eat", "Drop"] : ["Drop"] }));
-    const dropped = [], sdk = { getInventory: () => bag, useItem: (slot, o) => dropped.push([slot, o]), waitForTicks: async () => {} };
+    const dropped = [], sdk = fakeSdk({ getInventory: () => bag, useItem: (slot, o) => dropped.push([slot, o]), waitForTicks: async () => {} });
     const full = [{ text: "You don't have enough inventory space." }], text = "Search the gun locker for a ram rod, 3 fuses, and canisters.";
     assert.equal(await Q.dropSurplus({ sdk, text, messages: full }), "Cannon barrel");
     assert.deepEqual(dropped, [[0, "Drop"], [1, "Drop"], [2, "Drop"]]);
     assert.equal(await Q.dropSurplus({ sdk, text, messages: [] }), null);
-    assert.equal(await Q.dropSurplus({ sdk: { ...sdk, getInventory: () => bag.slice(7) }, text, messages: full }), null);
+    assert.equal(await Q.dropSurplus({ sdk: fakeSdk({ ...sdk, getInventory: () => bag.slice(7) }), text, messages: full }), null);
 });
 
 // Live 2026-12-24: sixteen sharks and no free slot; "The Duke hands you a heavy orange shield." and none came (Dragon Slayer I).
 test("a full bag with food to spare: one is eaten before a talk or search that may hand something over", async () => {
     const shark = { id: 385, name: "Shark", options: ["Eat", "Use", "Drop"] }, rope = { id: 954, name: "Rope", options: ["Use", "Drop"] };
-    const played = async (all, step) => { let bag = all; const eaten = []; const r = await Q.biteBefore({ edible: i => i.name === "Shark", sdk: { getInventory: () => bag.map((i, slot) => ({ ...i, slot })), useItem: (slot, o) => { eaten.push([slot, o]); bag = bag.filter((_, s) => s !== slot); }, waitForTicks: async () => {} }, step }); return [r, eaten]; };
+    const played = async (all, step) => { let bag = all; const eaten = []; const r = await Q.biteBefore({ edible: i => i.name === "Shark", sdk: fakeSdk({ getInventory: () => bag.map((i, slot) => ({ ...i, slot })), useItem: (slot, o) => { eaten.push([slot, o]); bag = bag.filter((_, s) => s !== slot); }, waitForTicks: async () => {} }), step }); return [r, eaten]; };
     const full = [...Array(12).fill(rope), ...Array(16).fill(shark)];
     assert.deepEqual(await played(full, { do: "qh-npc" }), ["Shark", [[12, "Eat"]]]);
     assert.deepEqual(await played(full.slice(1), { do: "qh-npc" }), [null, []], "room for it");
@@ -6625,7 +6624,7 @@ test("a full bag with food to spare: one is eaten before a talk or search that m
 // Live 2026-12-24: seven of the jungle's logs, 28 of 28, and the sketch Gujuo hands over never came (Legends' Quest).
 test("a full bag without food: one of what it gathered by the way is dropped before a talk, never what the quest needs", async () => {
     const log = { id: 1511, name: "Logs" }, rope = { id: 954, name: "Rope" };
-    const played = async (all, step, needed = []) => { let bag = all; const went = []; const r = await Q.biteBefore({ edible: () => false, loose: n => n === "Logs", needed, step, sdk: { getInventory: () => bag.map((i, slot) => ({ ...i, slot })), useItem: (slot, o) => { went.push([slot, o]); bag = bag.filter((_, s) => s !== slot); }, waitForTicks: async () => {} } }); return [r, went]; };
+    const played = async (all, step, needed = []) => { let bag = all; const went = []; const r = await Q.biteBefore({ edible: () => false, loose: n => n === "Logs", needed, step, sdk: fakeSdk({ getInventory: () => bag.map((i, slot) => ({ ...i, slot })), useItem: (slot, o) => { went.push([slot, o]); bag = bag.filter((_, s) => s !== slot); }, waitForTicks: async () => {} }) }); return [r, went]; };
     const full = [...Array(26).fill(rope), log, log];
     assert.deepEqual(await played(full, { do: "qh-npc" }), ["Logs", [[26, "Drop"]]]);
     assert.deepEqual(await played(full, { do: "qh-npc" }, ["logs"]), [null, []], "the quest wants them");
@@ -6639,7 +6638,7 @@ test("a full bag without food: one of what it gathered by the way is dropped bef
 test("arrows worn and a bow in the bag: the bow is wielded where the words want arrows, or with no blade to take up", async () => {
     const bow = { id: 861, name: "Magic shortbow" }, knife = { id: 946, name: "Knife" }, sword = { id: 1333, name: "Rune scimitar" }, ice = { id: 78, name: "Ice arrows", slot: 13 };
     const text = "Kill the Fire Warrior of Lesarkus. He can only be hurt by the ice arrows.";
-    const play = async (bag, worn, words = text) => Q.takeUpArms({ text: words, worth: i => (i.id === sword.id ? 60 : 0), sdk: { getInventory: () => bag, getEquipment: () => worn }, actions: { equipItem: async re => ({ success: bag.some(i => re.test(i.name)) }) } });
+    const play = async (bag, worn, words = text) => Q.takeUpArms({ text: words, worth: i => (i.id === sword.id ? 60 : 0), sdk: fakeSdk({ getInventory: () => bag, getEquipment: () => worn }), actions: { equipItem: async re => ({ success: bag.some(i => re.test(i.name)) }) } });
     assert.equal(await play([knife, bow], [ice]), "Magic shortbow");
     assert.equal(await play([knife, sword, bow], [ice]), "Magic shortbow", "before a blade");
     assert.equal(await play([knife, bow], [ice, { ...sword, slot: 3 }]), "Magic shortbow", "in the place of a blade");
@@ -6667,7 +6666,7 @@ test("a requirement told by its use is bought as the kind its words begin with",
 
 // Live 2026-12-24: the box draws its own digits, which the guide never sees, so it says "Reset the code." for ever (Meat and Greet).
 test("the spice box's keypad: its code is entered, only while the box is open", async () => {
-    const sent = [], sdk = open => ({ isInterfaceOpen: g => open && g === 888, waitForTicks: async () => {}, write: { countDialog: n => sent.push(n) } });
+    const sent = [], sdk = open => (fakeSdk({ isInterfaceOpen: g => open && g === 888, waitForTicks: async () => {}, write: { countDialog: n => sent.push(n) } }));
     const step = { do: "qh-widget", quest: "meat_and_greet", why: "Reset the code." };
     assert.equal(await Q.enterCode({ sdk: sdk(true), step }), 2546);
     assert.equal(await Q.enterCode({ sdk: sdk(false), step }), null);
@@ -6704,7 +6703,7 @@ test("a pocket is picked however the option is spelt", () => {
 // Live 2026-12-24: "You need to tie a rope to the crevice before climbing down.", with the rope in the bag (Spirits of the Elid).
 test("told to tie a rope to it first: the rope is used on it", async () => {
     const used = [], loc = { id: 10416, name: "Crevice" }, rope = { id: 954, name: "Rope" };
-    const run = text => Q.useNeeded({ sdk: { getInventory: () => [rope] }, actions: { useItemOnLoc: async (i, l) => { used.push([i.name, l.name]); return { success: true }; } }, loc, messages: [{ text }] });
+    const run = text => Q.useNeeded({ sdk: fakeSdk({ getInventory: () => [rope] }), actions: { useItemOnLoc: async (i, l) => { used.push([i.name, l.name]); return { success: true }; } }, loc, messages: [{ text }] });
     assert.equal(await run("You need to tie a rope to the crevice before climbing down."), "Rope");
     assert.equal(await run("You'll need a rope to get down there."), "Rope");
     assert.equal(await run("You need to think about this."), null);
@@ -6717,7 +6716,7 @@ test("an arrow between somebody and a thing: them first, and the other when noth
     const felix = { index: 7, name: "Apprentice Felix", x: 9368, y: 1647, options: ["Talk-to"] }, cells = { id: 43731, name: "Uncharged cells", x: 9370, y: 1648, options: ["Take"] };
     const tile = { kind: "tile", x: 9369, y: 1647, z: 0 }; let hint = tile;
     const run = async ends => { did.length = 0; hint = tile; const act = async (o, n) => { did.push(n); if (n === ends) hint = null; return { success: true }; };
-        return Q.followArrow({ sdk: { getHintArrow: () => hint, getInventory: () => [], getNearbyNpcs: () => [felix], getNearbyLocs: () => [cells], waitForTicks: async () => {} }, text, talkOn: async () => {},
+        return Q.followArrow({ sdk: fakeSdk({ getHintArrow: () => hint, getInventory: () => [], getNearbyNpcs: () => [felix], getNearbyLocs: () => [cells], waitForTicks: async () => {} }), text, talkOn: async () => {},
             actions: { walkTo: async () => ({ success: true }), talkTo: async n => act("Talk-to", n.name), interactNpc: async (n, o) => act(o, n.name), interactLoc: async (l, o) => act(o, l.name) } }); };
     assert.equal((await run("Apprentice Felix")).success, true);
     assert.deepEqual(did, ["Apprentice Felix"]);
@@ -6756,7 +6755,7 @@ test("Fuggy knows nothing: Commander Fullore first", () => {
 
 // Live 2026-12-24: the hotspot's window opened and nothing in it was chosen (Pandemonium; every later sailing quest waits for it).
 test("the cargo hold is chosen in the shipyard's window", async () => {
-    const sent = [], sdk = open => ({ isInterfaceOpen: g => open && g === 939, waitForTicks: async () => {}, write: { localTrigger: (...a) => sent.push(a) } }), step = { do: "qh-loc", quest: "pandemonium", why: "Build the Cargo Hold." };
+    const sent = [], sdk = open => (fakeSdk({ isInterfaceOpen: g => open && g === 939, waitForTicks: async () => {}, write: { localTrigger: (...a) => sent.push(a) } })), step = { do: "qh-loc", quest: "pandemonium", why: "Build the Cargo Hold." };
     assert.equal(await Q.buildFacility({ sdk: sdk(true), step }), "Cargo Hold");
     assert.equal(await Q.buildFacility({ sdk: sdk(false), step }), null);
     assert.equal(await Q.buildFacility({ sdk: sdk(true), step: { ...step, why: "Board your vessel." } }), null);
@@ -6772,10 +6771,10 @@ test("the cargo hold is chosen in the shipyard's window", async () => {
 test("shut in by jungle: the tree or bush on the way is cut, then the next", async () => {
     let here = { x: 2869, y: 2937, z: 0 }, plants = [[2868, 2937, "Jungle tree"], [2867, 2937, "Jungle Bush"], [2870, 2937, "Jungle Bush"], [2869, 2938, "Jungle tree"]].map(([x, y, name]) => ({ id: 2889, name, x, y, z: 0, options: ["Chop-down"] }));
     let left = 0, falling = null; // it falls only after a few swings
-    const cut = [], sdk = { getNearbyLocs: () => plants, getInventory: () => [{ name: "Machete" }], waitForTicks: async n => { if (falling && (left -= n) <= 0) { plants = plants.filter(p => p !== falling); here = { ...here, x: falling.x, y: falling.y }; falling = null; } } };
-    const run = (walk, over = {}) => Q.cutThrough({ sdk: { ...sdk, ...over }, at: { x: 2791, y: 2917, z: 0 }, walk, where: () => here, act: async l => { cut.push([l.x, l.y]); left = 9; falling = l; } });
+    const cut = [], sdk = fakeSdk({ getNearbyLocs: () => plants, getInventory: () => [{ name: "Machete" }], waitForTicks: async n => { if (falling && (left -= n) <= 0) { plants = plants.filter(p => p !== falling); here = { ...here, x: falling.x, y: falling.y }; falling = null; } } });
+    const run = (walk, over = {}) => Q.cutThrough({ sdk: fakeSdk({ ...sdk, ...over }), at: { x: 2791, y: 2917, z: 0 }, walk, where: () => here, act: async l => { cut.push([l.x, l.y]); left = 9; falling = l; } });
     assert.equal(await run("ok"), null);
-    assert.equal(await run("failed: No route from (2869, 2937, 0) to (2791, 2917, 0)", { getInventory: () => [] }), null, "nothing to cut with");
+    assert.equal(await run("failed: No route from (2869, 2937, 0) to (2791, 2917, 0)", fakeSdk({ getInventory: () => [] })), null, "nothing to cut with");
     assert.equal(await run("failed: No route from (2869, 2937, 0) to (2791, 2917, 0)"), 1);
     assert.equal(await run("failed: No route from (2868, 2937, 0) to (2791, 2917, 0)"), 1);
     assert.deepEqual(cut, [[2868, 2937], [2867, 2937]]);
@@ -6835,11 +6834,11 @@ const stillSim = ({ coal = 20, roll = Math.random, tarred = true } = {}) => {
         if (s.h > 12) return over();
         show();
     };
-    return { s, actions: { interactLoc: async (l, o) => { assert.equal(o, "Operate"); s.open = tarred; return { success: true }; } }, sdk: {
+    return { s, actions: { interactLoc: async (l, o) => { assert.equal(o, "Operate"); s.open = tarred; return { success: true }; } }, sdk: fakeSdk({
         getNearbyLocs: () => [{ id: 4026, name: "Fractionalising still", x: 2927, y: 3212, options: ["Operate", "Examine"] }],
         isInterfaceOpen: g => g === 286 && s.open, getVarp: id => (id === 331 ? s.seen : id === 330 ? s.total : 0),
         getInventory: () => (s.coal ? [{ name: "Coal", count: s.coal }] : []), write: { clickComponent: click },
-        waitForTicks: async n => { for (; n > 0; n--) if (s.open && ++s.t % 2 === 0) update(); } } };
+        waitForTicks: async n => { for (; n > 0; n--) if (s.open && ++s.t % 2 === 0) update(); } }) };
 };
 test("the still is worked to the end: tar full on, pressure held in the green, coal as the heat falls", async () => {
     const step = { quest: "regicide", why: "Operate the still. To properly distill the barrel: 1. Turn the tar regulator valve all the way to the right." };
@@ -6869,7 +6868,7 @@ test("Eadgar's cell without its key: Berry has it", () => {
 
 // Live 2026-12-25: "Spin the clay into a pot lid." made a pot, 200 clays running (One Small Favour).
 test("of a make menu's rows named at the same words, the one they say in full", async () => {
-    const pick = async (names, text) => Q.fromMenu({ sdk: { getCreationMenu: () => ({ items: names.map(name => ({ name })) }) }, actions: { makeFromMenu: async () => ({ success: true }) }, text });
+    const pick = async (names, text) => Q.fromMenu({ sdk: fakeSdk({ getCreationMenu: () => ({ items: names.map(name => ({ name })) }) }), actions: { makeFromMenu: async () => ({ success: true }) }, text });
     assert.equal(await pick(["Pot", "Pie dish", "Bowl", "Plant pot", "Pot lid"], "Spin the clay into a pot lid."), "Pot lid");
     assert.equal(await pick(["Unfired pot", "Unfired pie dish", "Unfired plant pot", "Unfired pot lid"], "Spin the clay into a pot lid."), "Unfired pot lid");
     assert.equal(await pick(["Pot", "Plant pot", "Pot lid"], "Make a pot."), "Pot");
@@ -6879,7 +6878,7 @@ test("of a make menu's rows named at the same words, the one they say in full", 
 // Live 2026-12-25: a scorpion beside it had it pray against melee while the archers of Marim, up to 20 a shot and some 13 tiles off, killed it (Monkey Madness I).
 test("of several attackers the prayer is against the one that hits hardest, seen from as far as it shoots", () => {
     const facts = { 5242: [{ maxHit: 6, attackTypes: ["stab"] }], 5274: [{ maxHit: 20, attackTypes: ["ranged"] }], 9: [{ maxHit: 1, attackTypes: ["magic"] }] };
-    const shield = (ids, prayer = 99) => Q.shieldFrom({ attackers: ids.map(id => ({ id })), monsters: ({ npc }) => facts[npc] ?? [], prayer });
+    const shield = (ids, prayer = 99) => Q.shieldFrom(fakeSdk({ attackers: ids.map(id => ({ id })), monsters: ({ npc }) => facts[npc] ?? [], prayer }));
     assert.equal(shield([5242, 5274]), "Protect from Missiles");
     assert.equal(shield([5274, 5242, 9]), "Protect from Missiles");
     assert.equal(shield([5242, 9]), "Protect from Melee");
@@ -6887,7 +6886,7 @@ test("of several attackers the prayer is against the one that hits hardest, seen
     assert.equal(shield([5242, 5274], 40), "Protect from Missiles");
     assert.equal(shield([9]), null);
     assert.equal(shield([]), null);
-    assert.match(pluginSource(), /shield: Fighting\.formPrayer\(\{ sdk, step \}\) \?\? Questing\.shieldFrom\(\{ attackers: Fighting\.nextToStrike\(\{ sdk, step, attackers: Danger\.threats\(\{ npcs: sdk\.getNearbyNpcs\?\.\(\{ radius: 15 \}\) \?\? \[\], me \}\) \}\), monsters:/);
+    assert.match(pluginSource(), /shield: Fighting\.formPrayer\(\{ sdk, step \}\) \?\? Questing\.shieldFrom\(\{ attackers: Fighting\.nextToStrike\(\{ sdk, step, attackers: Danger\.threats\(\{ npcs: sdk\.client\.read\.getNearbyNpcs\?\.\(\{ radius: 15 \}\) \?\? \[\], me \}\) \}\), monsters:/);
 });
 
 // Live 2026-12-25: the runes it took out for the temple went back into the bank to make room for its food, and were taken out again, 1,290 times over (Enakhra's Lament).
@@ -6906,9 +6905,9 @@ test("the tower's chests get the codes the bot reads in its book and its poem", 
     const gold = t => "<col=FAF9F6>" + t + "</col>", play = (opened, pages, book) => {
         const did = [], items = book ? [{ id: book, slot: 4 }] : [];
         let open = opened;
-        return { did, sdk: { isInterfaceOpen: g => g === open, closeModal: () => { open = 0; }, getInventory: () => items, waitForTicks: async () => {},
+        return { did, sdk: fakeSdk({ isInterfaceOpen: g => g === open, closeModal: () => { open = 0; }, getInventory: () => items, waitForTicks: async () => {},
             useItem: (slot, option) => { did.push([slot, option]); open = book === 29878 ? 392 : 808; }, getWidgetText: id => pages[id - open * 65536] ?? null,
-            write: { countDialog: n => { assert.equal(open, opened, "the chest's own window is up again"); did.push(n); }, interactLoc: (x, y, id) => { did.push([x, y, id]); open = opened; } } } };
+            write: { countDialog: n => { assert.equal(open, opened, "the chest's own window is up again"); did.push(n); }, interactLoc: (x, y, id) => { did.push([x, y, id]); open = opened; } } }) };
     };
     const step = { quest: "the_heart_of_darkness", do: "qh-loc", why: "Search the south-west chest." };
     const letters = { 45: gold("Restless") + " and full of nerves.", 47: "that " + gold("Awaited") + ", I asked myself", 53: gold("Light") + " anywhere. Entering", 61: "to " + gold("Obey") + " their beliefs and" };
@@ -6926,11 +6925,11 @@ test("the tower's chests get the codes the bot reads in its book and its poem", 
 
 // Live 2026-12-24: the chest was opened again and again and its lock never set (The Ribbiting Tale).
 test("a chest's letter lock opened by a click gets the code its words give", async () => {
-    const sent = [], sdk = { isInterfaceOpen: g => g === 809, write: { countDialog: n => sent.push(n) }, waitForTicks: async () => {} };
+    const sent = [], sdk = fakeSdk({ isInterfaceOpen: g => g === 809, write: { countDialog: n => sent.push(n) }, waitForTicks: async () => {} });
     const step = { quest: "the_ribbiting_tale_of_a_lily_pad_labour_dispute", do: "qh-loc", why: "Search the chest in the building next to Marcellus. The code is 'NALIA'." };
     assert.equal(await Q.enterCode({ sdk, step }), 334490);
     assert.deepEqual(sent, [334490]);
-    assert.equal(await Q.enterCode({ sdk: { ...sdk, isInterfaceOpen: () => false }, step }), null);
+    assert.equal(await Q.enterCode({ sdk: fakeSdk({ ...sdk, isInterfaceOpen: () => false }), step }), null);
     assert.match(pluginSource(), /const talkOn = async \(\) => \{[\s\S]{0,1200}?await Questing\.enterCode\(\{ sdk, step \}\)/);
 });
 
@@ -6941,19 +6940,19 @@ test("the picture wall: each lever is tried once, then the disks are set upright
         // Only what the levers can undo: the first three pulls of any order leave a state they reach.
         const disks = [4, 4, 4, 4]; for (const [i, n] of start.entries()) for (let k = 0; k < n; k++) for (const d of PULLS[8 + i]) disks[d] = disks[d] % 4 + 1;
         let open = true, pulls = 0, due = null;
-        const sdk = { isInterfaceOpen: g => g === 253 && open, getVarbit: v => disks[v - 3541] ?? 0, getInterfaces: () => [],
+        const sdk = fakeSdk({ isInterfaceOpen: g => g === 253 && open, getVarbit: v => disks[v - 3541] ?? 0, getInterfaces: () => [],
             write: { clickComponent: (uid, op) => { assert.equal(uid >> 16, 253); assert.equal(op, 1); assert.equal(due, null, "one lever at a time"); due = uid & 0xffff; pulls += 1; } },
-            waitForTicks: async () => { if (due === null) return; if (due === 12) { if (disks.every(d => d === 4)) open = false; } else for (const d of PULLS[due]) disks[d] = disks[d] % 4 + 1; due = null; } };
+            waitForTicks: async () => { if (due === null) return; if (due === 12) { if (disks.every(d => d === 4)) open = false; } else for (const d of PULLS[due]) disks[d] = disks[d] % 4 + 1; due = null; } });
         const r = await Q.oldLock({ sdk, text: "Click the highlighted boxes to turn the squares to solve the puzzle." });
         assert.ok(r?.success, JSON.stringify([start, r])); assert.equal(open, false); assert.ok(pulls <= 20, String(pulls));
     }
-    assert.equal(await Q.oldLock({ sdk: { isInterfaceOpen: () => false }, text: "Click the highlighted boxes to turn the squares to solve the puzzle." }), null);
+    assert.equal(await Q.oldLock({ sdk: fakeSdk({ isInterfaceOpen: () => false }), text: "Click the highlighted boxes to turn the squares to solve the puzzle." }), null);
 });
 test("the rusty gate's key goes into the hole of its shape, by the number the game gives that hole", async () => {
-    const clicks = [], sdk = { isInterfaceOpen: g => g === 252 && !clicks.length, write: { clickComponent: uid => clicks.push([uid >> 16, uid & 0xffff]) }, waitForTicks: async () => {} };
+    const clicks = [], sdk = fakeSdk({ isInterfaceOpen: g => g === 252 && !clicks.length, write: { clickComponent: uid => clicks.push([uid >> 16, uid & 0xffff]) }, waitForTicks: async () => {} });
     assert.equal((await Q.oldLock({ sdk, text: "Click the triangle key hole." })).success, true);
     assert.deepEqual(clicks, [[252, 11]]);
-    assert.equal(await Q.oldLock({ sdk: { isInterfaceOpen: () => false }, text: "Click the star key hole." }), null);
+    assert.equal(await Q.oldLock({ sdk: fakeSdk({ isInterfaceOpen: () => false }), text: "Click the star key hole." }), null);
     assert.match(pluginSource(), /const lockUp = await Questing\.oldLock\(\{ sdk, text: step\.why \}\)/);
 });
 
@@ -6980,8 +6979,8 @@ test("the rope for the tree under the ledge goes on the cliff beside it", () => 
 
 // Live 2026-12-24: the hold's Build opened the shipyard's window and nothing was ever chosen in it, for "no furniture menu" was taken for done.
 test("a Build that opens the shipyard's window is not done until the hold is chosen in it", async () => {
-    const sent = [], sdk = { isInterfaceOpen: g => g === 939, waitForTicks: async () => {}, write: { localTrigger: (...a) => sent.push(a) } };
-    const actions = { buildFurniture: async () => ({ success: false, reason: "no_menu" }) }, loc = { id: 59661, x: 13187, y: 9602, options: ["Build"] };
+    const sent = [], sdk = fakeSdk({ isInterfaceOpen: g => g === 939, waitForTicks: async () => {}, write: { localTrigger: (...a) => sent.push(a) } });
+    const actions = fakeSdk({ buildFurniture: async () => ({ success: false, reason: "no_menu" }) }), loc = { id: 59661, x: 13187, y: 9602, options: ["Build"] };
     const did = await Q.buildOn({ sdk, actions, loc, option: "Build", step: { do: "qh-loc", quest: "pandemonium", why: "Build the Cargo Hold." } });
     assert.deepEqual([sent.length, did.success, did.message], [1, true, "Built Cargo Hold"]);
     assert.match(pluginSource(), /Questing\.buildOn\(\{ sdk, actions, loc, option, step \}\)/);
@@ -7031,7 +7030,7 @@ test("three kinds of food are brought to the fallen man, and he is fed what ther
 
 // Live 2026-12-24: the Kendal strikes whoever comes near and is talked to all the same; hitting back broke the talk off, 20 times running.
 test("who strikes at it and is to be talked to is not hit back until the talk is over", async () => {
-    const seen = [], sdk = (on = true) => ({ self: () => 1, getPlayer: () => ({ index: 1 }), autoRetaliate: () => on, write: { setAutoRetaliate: v => { on = v; seen.push(v); } } });
+    const seen = [], sdk = (on = true) => (fakeSdk({ self: () => 1, getPlayer: () => ({ index: 1 }), autoRetaliate: () => on, write: { setAutoRetaliate: v => { on = v; seen.push(v); } } }));
     const bear = { index: 9, name: "The Kendal", options: ["Talk-to", "Attack"], interactingIndex: 1, interactingPlayer: true }, danger = {};
     const talk = async () => { seen.push("talk", danger.truce); return 7; };
     assert.equal(await Q.holdFire({ sdk: sdk(), npc: bear, option: "Talk-to", danger, act: talk }), 7);
@@ -7053,7 +7052,7 @@ test("driven off a talk twice, it stands its ground: no blow back and no flight 
     assert.equal(Q.standsFor(step, { trail: [off, off] }), true);
     for (const [s, trail] of [[step, [off]], [step, [off, "qh-npc FAILED: Mysterious ghost@1,2"]], [step, []], [{ ...step, option: "Attack" }, [off, off]], [{ ...step, do: "qh-loc" }, [off, off]]]) assert.equal(Q.standsFor(s, { trail }), false);
     assert.equal(Q.standsFor(step, null), false);
-    const seen = [], sdk = { self: () => 1, getPlayer: () => ({ index: 1 }), autoRetaliate: () => true, write: { setAutoRetaliate: v => seen.push(v) } }, ghost = { index: 4, options: ["Talk-to"], interactingIndex: -1 };
+    const seen = [], sdk = fakeSdk({ self: () => 1, getPlayer: () => ({ index: 1 }), autoRetaliate: () => true, write: { setAutoRetaliate: v => seen.push(v) } }), ghost = { index: 4, options: ["Talk-to"], interactingIndex: -1 };
     await Q.holdFire({ sdk, npc: ghost, option: "Talk-to", danger: { stand: true }, act: async () => seen.push("talk") });
     assert.deepEqual(seen, [false, "talk", true]);
     assert.match(pluginSource(), /danger\.stand = Questing\.standsFor\(step, life\?\.questLog\?\.\[step\.quest\]\);/);
@@ -7107,8 +7106,8 @@ test("a monster that hits hard on a quest walk is met with the protection prayer
     assert.deepEqual([shield(8), shield(5), Q.shieldFrom({ attacker: null, monsters, prayer: 99 })], [null, null, null], "hits for one; unknown; nobody");
     assert.deepEqual([shield(2005, 42), shield(7, 36), shield(9, 39)], [null, null, null], "not its level yet");
 
-    const on = new Set(), sdk = { getPlayer: () => ({ prayerPoints: 50 }), isPrayerActive: p => on.has(p) };
-    const actions = { activatePrayer: async p => { on.clear(); on.add(p); }, deactivatePrayer: async p => { on.delete(p); } };
+    const on = new Set(), sdk = fakeSdk({ getPlayer: () => ({ prayerPoints: 50 }), isPrayerActive: p => on.has(p) });
+    const actions = fakeSdk({ activatePrayer: async p => { on.clear(); on.add(p); }, deactivatePrayer: async p => { on.delete(p); } });
     const step = { do: "qh-loc", quest: "dragon_slayer_ii", why: "Climb over the wall into Elvarg's lair." }, state = {};
     const demon = { id: 2005, name: "Lesser demon" };
     await Q.prayThrough({ sdk, actions, step, attacker: demon, state, shield: "Protect from Melee" });
@@ -7130,8 +7129,8 @@ test("a recipe told in portions is set one ingredient at a time, then called per
     const main = () => [...Object.keys(recipe).map(k => "Adjust " + k + " (currently at " + portion(recipe[k]) + ")."), "I think that's perfect!"];
     const sub = () => [...NAMES.map((n, i) => n + (recipe[on] === i + 1 ? " (current)." : ".")), "Cancel."];
     const options = () => (on ? sub() : main());
-    const sdk = { getDialog: () => (done ? null : { kind: "options", options: options().map(text => ({ text })) }), getInterfaces: () => [], waitForTicks: async () => {},
-        clickDialog: i => { clicks++; if (on) { if (i < 4) recipe[on] = i + 1; on = null; } else if (i === 4) done = true; else on = Object.keys(recipe)[i]; } };
+    const sdk = fakeSdk({ getDialog: () => (done ? null : { kind: "options", options: options().map(text => ({ text })) }), getInterfaces: () => [], waitForTicks: async () => {},
+        clickDialog: i => { clicks++; if (on) { if (i < 4) recipe[on] = i + 1; on = null; } else if (i === 4) done = true; else on = Object.keys(recipe)[i]; } });
     await Q.readScene({ sdk, result: { recipe: why }, prefer: ["cancel.", "one.", "two.", "three.", "four."], quiet: 2 });
     assert.deepEqual([recipe, done, clicks], [{ meat: 4, salad: 2, spice: 1, sauce: 3 }, true, 9]);
     assert.ok(Q.tellsPortions(why)); assert.ok(!Q.tellsPortions("Take one portion of meat."));
@@ -7150,8 +7149,8 @@ test("the three drawings of the schematic are turned and moved onto each other",
         solved = parts.every(c => at[c].r === 0 && Math.abs(at[c].x - home[c][0]) <= 6 && Math.abs(at[c].y - home[c][1]) <= 6);
     };
     let open = true;
-    const sdk = { isInterfaceOpen: g => g === 113 && open, getVarp: v => picked[v - 261], getVarbit: () => 0, waitForTicks: async () => {}, write: { clickComponent: press }, clickComponent: press,
-        getWidgetState: uid => { const p = at[uid & 0xffff]; return { position: { x: p.x, y: p.y }, animation: first[uid & 0xffff] + p.r }; }, getInventory: () => (solved ? [{ name: "Schematic", id: 4578 }] : [1, 2, 3, 4].map(n => ({ name: "Schematic", id: n }))) };
+    const sdk = fakeSdk({ isInterfaceOpen: g => g === 113 && open, getVarp: v => picked[v - 261], getVarbit: () => 0, waitForTicks: async () => {}, write: { clickComponent: press }, clickComponent: press,
+        getWidgetState: uid => { const p = at[uid & 0xffff]; return { position: { x: p.x, y: p.y }, animation: first[uid & 0xffff] + p.r }; }, getInventory: () => (solved ? [{ name: "Schematic", id: 4578 }] : [1, 2, 3, 4].map(n => ({ name: "Schematic", id: n }))) });
     const r = await Q.joinDrawings({ sdk });
     assert.ok(r?.success, JSON.stringify([r, at, clicks])); assert.ok(solved);
     open = false;
@@ -7176,8 +7175,8 @@ test("a lock of pins is worked out from what each guess gets right", async () =>
         const marks = guess => { const g = [0, 1, 2, 3, 4, 5].map(i => Math.floor(guess / 6 ** i) % 6), w = [0, 1, 2, 3, 4, 5].map(i => code[i] ?? 0), rest = w.filter((v, i) => g[i] !== v);
             return pack(g.map((v, i) => { if (v === w[i]) return 2; const at = rest.indexOf(v); if (at < 0) return 0; rest.splice(at, 1); return 1; }), 3); };
         let open = true, tick = 0, guesses = 0; const scripts = [{ tick: 0, scriptId: 6994, args: [1, 2, 3, 4, 5, 6, pins, 0, 0, 0] }];
-        const sdk = { isInterfaceOpen: g => g === 811 && open, getWidgetScripts: () => scripts, waitForTicks: async n => { tick += n; },
-            write: { countDialog: n => { guesses++; if (n === want) open = false; else scripts.push({ tick, scriptId: 6994, args: [1, 2, 3, 4, 5, 6, pins, guesses, n, marks(n)] }); } } };
+        const sdk = fakeSdk({ isInterfaceOpen: g => g === 811 && open, getWidgetScripts: () => scripts, waitForTicks: async n => { tick += n; },
+            write: { countDialog: n => { guesses++; if (n === want) open = false; else scripts.push({ tick, scriptId: 6994, args: [1, 2, 3, 4, 5, 6, pins, guesses, n, marks(n)] }); } } });
         const r = await Q.pickPins({ sdk });
         assert.ok(r?.success && !open, JSON.stringify([code, r])); assert.ok(guesses <= 8, guesses + " guesses");
         assert.equal(await Q.pickPins({ sdk }), null, "no lock is open");
@@ -7189,8 +7188,8 @@ test("a lock of pins is worked out from what each guess gets right", async () =>
 test("a gate into the Wilderness is gone through, its warning answered, when the step is in there", async () => {
     let here = { x: 3131, y: 9917, z: 0 }, asked = false; const gate = { id: 1727, x: 3131, y: 9917, z: 0, name: "Gate", options: ["Open"] };
     // As the server has it: the gate puts the player on 9918, and level 1 begins two tiles on.
-    const sdk = { self: () => 1, location: () => here, wildernessLevelAt: (x, y) => (y >= 9920 ? 1 : 0), getNearbyLocs: () => [gate], waitForTicks: async () => {} };
-    const actions = { interactLoc: async () => { asked = true; return { success: true }; }, answerWarning: async yes => { if (!asked) return { success: false, reason: "not_open" }; asked = false; if (yes) here = { x: 3131, y: 9918, z: 0 }; return { success: true }; } };
+    const sdk = fakeSdk({ self: () => 1, location: () => here, wildernessLevelAt: (x, y) => (y >= 9920 ? 1 : 0), getNearbyLocs: () => [gate], waitForTicks: async () => {} });
+    const actions = fakeSdk({ interactLoc: async () => { asked = true; return { success: true }; }, answerWarning: async yes => { if (!asked) return { success: false, reason: "not_open" }; asked = false; if (yes) here = { x: 3131, y: 9918, z: 0 }; return { success: true }; } });
     const go = (y, walk = "failed: No route from (3131, 9917, 0) to (3087, " + y + ", 0)") => Q.intoWild({ sdk, actions, step: { at: { x: 3087, y, z: 0 } }, walk });
     assert.equal(await go(9900), false, "not for a place outside it");
     assert.equal(await go(9935, "ok"), false);
@@ -7246,7 +7245,7 @@ test("the sea trolls on both sides of the colony's wall are fought", () => {
 
 // Live 2026-12-24 (The Final Dawn, all four): the chamber's door only opens, and the next step found it shut again.
 test("the temple's far eastern room is walked into as soon as its door opens", async () => {
-    const world = (from, opens = true) => { let at = { ...from, z: 0 }; const walks = []; return { walks, self: () => 1, location: () => at, waitForTicks: async () => {}, walk: (x, y) => { walks.push([x, y]); if (opens) at = { x, y, z: 0 }; } }; };
+    const world = (from, opens = true) => { let at = { ...from, z: 0 }; const walks = []; return fakeSdk({ walks, self: () => 1, location: () => at, waitForTicks: async () => {}, walk: (x, y) => { walks.push([x, y]); if (opens) at = { x, y, z: 0 }; } }); };
     const door = { name: "Door", x: 1706, y: 9706, z: 0 }, on = world({ x: 1706, y: 9706 });
     assert.equal(await Q.stepInside({ sdk: on, loc: door }), true);
     assert.deepEqual(on.walks, [[1708, 9706]]);
@@ -7314,11 +7313,11 @@ const mapSim = ({ deaf = 0 } = {}) => {
     free.forEach((slot, n) => { s.at[slot] = (n + 7) % free.length + 1; s.by[slot] = n % 4; });
     const act = f => { assert.ok(s.open); s.moves += 1; if (s.deaf-- > 0) return; f(); if (free.every((slot, n) => s.at[slot] === n + 1 && s.by[slot] === 0)) s.open = false; };
     const swap = (o, a, b) => { [o[a], o[b]] = [o[b], o[a]]; };
-    return { s, actions: { interactLoc: async (l, o) => { assert.equal(o, "Complete"); s.open = true; return { success: true }; } }, sdk: { waitForTicks: async () => {}, isInterfaceOpen: g => g === 305 && s.open,
+    return { s, actions: { interactLoc: async (l, o) => { assert.equal(o, "Complete"); s.open = true; return { success: true }; } }, sdk: fakeSdk({ waitForTicks: async () => {}, isInterfaceOpen: g => g === 305 && s.open,
         getNearbyLocs: () => [{ id: 29910, name: "Incomplete map", x: 3763, y: 3868, options: ["Complete"] }],
         getVarbit: id => (piece.includes(id) ? s.at[piece.indexOf(id)] : turn.includes(id) ? s.by[turn.indexOf(id)] : 0),
         write: { widgetDrag: (from, a, i, to, b) => { assert.deepEqual([from, to], [grid, grid]); assert.ok(free.includes(a) && free.includes(b)); act(() => { swap(s.at, a, b); swap(s.by, a, b); }); },
-            clickComponentWithOption: (id, op, slot) => { assert.equal(id, grid); act(() => { s.by[slot] = (s.by[slot] + (op === 1 ? 1 : 3)) % 4; }); } } } };
+            clickComponentWithOption: (id, op, slot) => { assert.equal(id, grid); act(() => { s.by[slot] = (s.by[slot] + (op === 1 ? 1 : 3)) % 4; }); } } }) };
 };
 test("the map of Fossil Island: each piece dragged to its place and turned upright", async () => {
     for (const words of ["Drag to swap the highlighted tiles.", "Click the highlighted tiles to rotate them to complete the puzzle."]) {
@@ -7340,7 +7339,7 @@ test("the winch's question is met with the guide's answer on every try", () => {
 
 // Live 2026-12-25: level 99s died to Xamphur and the Champion of Scabaras 21 times, blade in hand, with no prayer on and what they summoned left alone.
 test("a quest's own fight is prayed through against what the foe hits with, where the guide names no prayer", async () => {
-    const on = new Set(), sdk = { getPlayer: () => ({ prayerPoints: 50 }), isPrayerActive: p => on.has(p) }, actions = { activatePrayer: async p => { on.clear(); on.add(p); }, deactivatePrayer: async p => { on.delete(p); } };
+    const on = new Set(), sdk = fakeSdk({ getPlayer: () => ({ prayerPoints: 50 }), isPrayerActive: p => on.has(p) }), actions = fakeSdk({ activatePrayer: async p => { on.clear(); on.add(p); }, deactivatePrayer: async p => { on.delete(p); } });
     const step = { do: "qh-npc", quest: "a_kingdom_divided", option: "Attack", ids: [10955], why: "Fight Xamphur." };
     await Q.prayThrough({ sdk, actions, step, attacker: { id: 10955, name: "Xamphur" }, state: {}, shield: "Protect from Magic" });
     assert.deepEqual([...on], ["Protect from Magic"]);
@@ -7349,7 +7348,7 @@ test("a quest's own fight is prayed through against what the foe hits with, wher
 });
 test("what a boss summons is killed as it comes, and then the boss again", async () => {
     let tick = 0; const hits = [], boss = { index: 1, id: 10955, name: "Xamphur", x: 5, y: 5, hitpoints: 400, distance: 2 }, hand = (index, from, to) => ({ index, id: 10957, name: "Phantom Hand", x: 6, y: 5, hitpoints: 12, distance: index, from, to });
-    const hands = [hand(2, 10, 20), hand(3, 10, 30)], sdk = { getDialog: () => null, waitForTicks: async n => { tick += n; }, getNearbyNpcs: () => [boss, ...hands.filter(h => tick >= h.from && tick < h.to)] };
+    const hands = [hand(2, 10, 20), hand(3, 10, 30)], sdk = fakeSdk({ getDialog: () => null, waitForTicks: async n => { tick += n; }, getNearbyNpcs: () => [boss, ...hands.filter(h => tick >= h.from && tick < h.to)] });
     const step = { do: "qh-npc", quest: "a_kingdom_divided", why: "Fight Xamphur." };
     const end = await Q.fightOut({ sdk, index: 1, most: 50, adds: Q.summonedBy(step), again: async n => { hits.push([tick, n.index]); tick += 1; } });
     assert.equal(end, "still there");
@@ -7362,7 +7361,7 @@ test("what a boss summons is killed as it comes, and then the boss again", async
 });
 test("a foe the words say to keep away from is stepped back from, and only when it is nearer", async () => {
     const play = async (me, text, shut = () => false, size = 1) => { let at = { ...me }; const walks = [];
-        const sdk = { self: () => 1, location: () => at, tileBlocked: (h, t) => shut(t), write: { walk: (x, y) => { walks.push([x, y]); at = { x, y, z: 0 }; } }, waitForTicks: async () => {} };
+        const sdk = fakeSdk({ self: () => 1, location: () => at, tileBlocked: (h, t) => shut(t), write: { walk: (x, y) => { walks.push([x, y]); at = { x, y, z: 0 }; } }, waitForTicks: async () => {} });
         return [await Q.keepOff({ sdk, text })({ x: 10, y: 10, z: 0 }, size), walks]; };
     const words = "Fight the Champion of Scabaras. Protect from Magic, and keep 4+ tiles distance at all times.";
     const [moved, [[x, y]]] = await play({ x: 11, y: 10, z: 0 }, words);
@@ -7381,7 +7380,7 @@ test("Beneath Cursed Sands: a crossbow and bolts are brought for the champion, a
     assert.equal(at("Enter the dungeon.", ["Rune crossbow", "Runite bolts"]).do, "qh-loc");
     assert.equal(at("Enter the dungeon.", [], { x: 8240, y: 1632, z: 2 }).do, "qh-loc", "not from in there");
     const bag = [{ id: 9185, name: "Rune crossbow" }, { id: 9144, name: "Runite bolts" }], worn = [{ id: 1249, name: "Dragon spear", slot: 3 }];
-    const name = await Q.takeUpArms({ text: "Fight the Champion of Scabaras. Whenever a rift or swarm appears, kill it. He is weak to ranged attacks.", worth: () => 0, sdk: { getInventory: () => bag.filter(i => !worn.includes(i)), getEquipment: () => worn },
+    const name = await Q.takeUpArms({ text: "Fight the Champion of Scabaras. Whenever a rift or swarm appears, kill it. He is weak to ranged attacks.", worth: () => 0, sdk: fakeSdk({ getInventory: () => bag.filter(i => !worn.includes(i)), getEquipment: () => worn }),
         actions: { equipItem: async rx => { const i = bag.find(b => rx.test(b.name)); worn.push(i); i.slot = /bolts/.test(i.name) ? 13 : 3; return { success: true }; } } });
     assert.equal(name, "Rune crossbow");
 });
@@ -7427,8 +7426,8 @@ test("the elves' six pillars are read, each clue worked out, and each offering p
         const items = bag.map((name, slot) => ({ slot, name, id: 100 + slot })).concat(unread ? [{ slot: 20, name: "Ode to eternity", id: 99, options: ["Read"] }] : []);
         const say = text => { if (box) dialog = { text }; else chat.push({ serial: chat.length + 1, text }); };
         const index = l => at.findIndex(([x, y]) => x === l.x && y === l.y);
-        return { put, read, left: () => 63 - done, sdk: { getInventory: () => items, getChat: () => chat, waitForTicks: async () => {}, getDialog: () => dialog, continueDialog: () => { dialog = null; }, useItem: (slot, o) => { read.push([slot, o]); read_ = true; },
-            getNearbyLoc: (x, y) => ({ id: 1, name: "Pillar", x, y, options: ["Inspect"] }) },
+        return { put, read, left: () => 63 - done, sdk: fakeSdk({ getInventory: () => items, getChat: () => chat, waitForTicks: async () => {}, getDialog: () => dialog, continueDialog: () => { dialog = null; }, useItem: (slot, o) => { read.push([slot, o]); read_ = true; },
+            getNearbyLoc: (x, y) => ({ id: 1, name: "Pillar", x, y, options: ["Inspect"] }) }),
         actions: { interactLoc: async l => { const i = index(l); say(says[i] + " " + nth[order[about[i]]] + "."); return { success: true }; },
             useItemOnLoc: async (item, l) => {
                 const i = index(l); put.push([i, item.name]);
@@ -7460,7 +7459,7 @@ test("a book in one of a library's bookcases is looked for shelf by shelf, and r
     const world = (where, bag = []) => {
         const seen = [], read = [], dropped = []; let at = null;
         return { seen, read, dropped, sites: () => all, talkOn: async () => {},
-            sdk: { getInventory: () => bag, getNearbyLoc: (x, y, id) => ({ id, x, y, options: ["Search"] }), waitForTicks: async () => {}, getDialog: () => null, useItem: (slot, option) => read.push([slot, option]) },
+            sdk: fakeSdk({ getInventory: () => bag, getNearbyLoc: (x, y, id) => ({ id, x, y, options: ["Search"] }), waitForTicks: async () => {}, getDialog: () => null, useItem: (slot, option) => read.push([slot, option]) }),
             actions: { walkTo: async (x, y, near, { z }) => { at = z; return { success: true }; }, dropItem: async name => { dropped.push(String(name)); bag.splice(bag.findIndex(i => i.name === "Census" ), 1); },
                 interactLoc: async (l, option) => { seen.push([l.x, l.y, at, option].join()); if (where && l.x === where.x && l.y === where.y) bag.push({ slot: bag.length, id: 19637, name: "Soul journey", options: ["Read", "Drop"] }); return { success: true }; } } };
     };
@@ -7484,7 +7483,7 @@ test("a book in one of a library's bookcases is looked for shelf by shelf, and r
 // steps into the beam at its entrance is walked through, which no route tells of.
 test("the Temple of Light is entered and left through the beam at its entrance", async () => {
     const world = (x, y) => { let at = { x, y, z: 0 }; const walks = []; return { walks, actions: { walkTo: async (a, b) => { walks.push([a, b]); at = { x: a, y: b, z: 0 }; return { success: true }; } },
-        sdk: { self: () => 1, location: () => at, waitForTicks: async () => {}, write: { walk: (a, b) => { walks.push([a, b]); at = { x: a === 1917 ? 1915 : 1918, y: b, z: 0 }; } } } }; };
+        sdk: fakeSdk({ self: () => 1, location: () => at, waitForTicks: async () => {}, write: { walk: (a, b) => { walks.push([a, b]); at = { x: a === 1917 ? 1915 : 1918, y: b, z: 0 }; } } }) }; };
     const go = async (from, at) => { const w = world(...from); return [await Q.throughBeam({ ...w, at }), w.walks]; };
     assert.deepEqual(await go([1945, 4639], { x: 1903, y: 4639, z: 0 }), ["in", [[1918, 4639], [1917, 4639]]]);
     assert.deepEqual(await go([1903, 4639], { x: 1925, y: 4642, z: 0 }), ["out", [[1914, 4639], [1916, 4639]]]);
@@ -7524,7 +7523,7 @@ test("the Judge of Yama is come up to through the gap of each wall of fire, and 
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
         let s = seed; const rnd = n => (s = (s * 1103515245 + 12345) % 2147483648) % n;
         const me = { x: 76, y: 20, z: 0 }; let to = null, fires = [], next = 2, tick = 0, hp = 99, foe = 260, struck = 0, attacking = false, thrown = 0, burnt = 0;
-        const sdk = { self: () => 1, location: () => ({ ...me }), getPlayer: () => ({ hitpoints: hp, maxHitpoints: 99 }), getInventory: () => Array.from({ length: 12 }, (_, slot) => ({ slot, id: 385, name: "Shark" })), useItem: () => { hp = Math.min(99, hp + 20); },
+        const sdk = fakeSdk({ self: () => 1, location: () => ({ ...me }), getPlayer: () => ({ hitpoints: hp, maxHitpoints: 99 }), getInventory: () => Array.from({ length: 12 }, (_, slot) => ({ slot, id: 385, name: "Shark" })), useItem: () => { hp = Math.min(99, hp + 20); },
             getNearbyNpcs: () => (foe > 0 ? [{ id: 10938, index: 5, name: "Judge of Yama", ...J, z: 0, options: ["Attack"] }, ...fires.map((f, i) => ({ id: 10939, index: 10 + i, ...f, z: 0, options: [] }))] : []),
             write: { walk: (x, y) => { to = { x, y }; attacking = false; }, interactNpc: () => { attacking = true; to = null; } },
             waitForTicks: async () => {
@@ -7536,28 +7535,28 @@ test("the Judge of Yama is come up to through the gap of each wall of fire, and 
                 if (beside && attacking) { struck++; foe -= 6; if (thrown < 3 && foe <= 260 * [0.75, 0.5, 0.25][thrown]) { thrown++; me.x = 76; me.y = rows[rnd(4)]; to = null; attacking = false; } }
                 if (tick >= next) { next = tick + (beside ? 4 : 6); if (!beside) { const gap = rows[rnd(4)]; fires.push(...rows.filter(r => r !== gap).map(y => ({ x: 63, y }))); } }
                 assert.ok(tick < 900, "goes on for ever");
-            } };
+            } });
         const r = await Q.pastFires({ sdk, step: { do: "qh-npc", option: "Attack", ids: [10938], why: "Fight the Judge of Yama." }, edible: i => i.name === "Shark" });
         assert.ok(r?.success, JSON.stringify([seed, r, hp])); assert.ok(burnt <= 2, seed + ": burnt " + burnt + " times"); assert.ok(hp > 0);
     }
-    assert.equal(await Q.pastFires({ sdk: { getNearbyNpcs: () => [] }, step: { do: "qh-npc", option: "Attack", ids: [1] }, edible: () => false }), null);
+    assert.equal(await Q.pastFires({ sdk: fakeSdk({ getNearbyNpcs: () => [] }), step: { do: "qh-npc", option: "Attack", ids: [1] }, edible: () => false }), null);
     assert.match(pluginSource(), /Questing\.pastFires\(\{ sdk, step, edible \}\)/);
 });
 
 // Live 2026-12-24: 28 things in the bag, all of them the quest's but a few runes, and the bullroarer at its feet (Legends' Quest).
 test("a full bag of the quest's things gives up something cheap of its own for what lies there", async () => {
     let bag = [{ slot: 0, id: 1, name: "Rope" }, { slot: 1, id: 995, name: "Coins", amount: 90 }, { slot: 2, id: 2, name: "Rune platebody", amount: 1 }, { slot: 3, id: 555, name: "Water rune", amount: 4 }, ...Array.from({ length: 24 }, (_, i) => ({ slot: 4 + i, id: 1, name: "Rope" }))];
-    const sdk = { getInventory: () => bag, waitForTicks: async () => {}, useItem: slot => { bag = bag.filter(i => i.slot !== slot); }, data: { db: { itemValue: id => ({ guide: { 555: 5, 2: 38000 }[id] ?? 1 }) } } };
+    const sdk = fakeSdk({ getInventory: () => bag, waitForTicks: async () => {}, useItem: slot => { bag = bag.filter(i => i.slot !== slot); }, data: { db: { itemValue: id => ({ guide: { 555: 5, 2: 38000 }[id] ?? 1 }) } } });
     assert.equal(await Q.biteForRoom({ sdk, item: { id: 9 }, edible: () => false, keep: ["Rope"], cheap: true }), "Water rune");
-    assert.equal(await Q.biteForRoom({ sdk: { ...sdk, getInventory: () => Array.from({ length: 28 }, (_, slot) => ({ slot, id: 2, name: "Rune platebody" })) }, item: { id: 9 }, edible: () => false, cheap: true }), null);
+    assert.equal(await Q.biteForRoom({ sdk: fakeSdk({ ...sdk, getInventory: () => Array.from({ length: 28 }, (_, slot) => ({ slot, id: 2, name: "Rune platebody" })) }), item: { id: 9 }, edible: () => false, cheap: true }), null);
     assert.match(pluginSource(), /helperItems\?\.all\?\.keys\?\.\(\) \?\? \[\]\)\], cheap: true \}\)/);
 });
 
 // Live 2026-12-24: the balloon's controls opened and the guide went on asking for Auguste; the logs were burnt and it stood there (Enlightened Journey).
 test("the balloon is flown along the guide's heights, one control a column, to the pad in Taverley", async () => {
     const s = { 2882: 0, 2883: 5, 2884: 1 }, rises = { 17: 2, 24: 1, 4: 0, 6: -1, 9: -2 }, used = []; let open = true, due = null;
-    const sdk = { isInterfaceOpen: g => g === 471 && open, getVarbit: v => s[v] ?? 0, write: { clickComponent: uid => { assert.equal(uid >> 16, 471); assert.equal(due, null, "one a column"); due = uid & 0xffff; } },
-        waitForTicks: async () => { if (due === null) return; s[2883] += rises[due]; used.push(due); due = null; if (s[2882] === 19 && s[2884] < 3) { s[2884]++; s[2882] = 1; } else s[2882]++; if (s[2884] === 3 && s[2882] === 19) open = false; } };
+    const sdk = fakeSdk({ isInterfaceOpen: g => g === 471 && open, getVarbit: v => s[v] ?? 0, write: { clickComponent: uid => { assert.equal(uid >> 16, 471); assert.equal(due, null, "one a column"); due = uid & 0xffff; } },
+        waitForTicks: async () => { if (due === null) return; s[2883] += rises[due]; used.push(due); due = null; if (s[2882] === 19 && s[2884] < 3) { s[2884]++; s[2882] = 1; } else s[2882]++; if (s[2884] === 3 && s[2882] === 19) open = false; } });
     const r = await Q.flyBalloon({ sdk });
     assert.ok(r?.success, JSON.stringify(r)); assert.deepEqual([s[2883], used.length, used.filter(b => b === 17).length, used.filter(b => b === 24).length], [5, 57, 1, 5]);
     assert.equal(await Q.flyBalloon({ sdk }), null);
@@ -7571,7 +7570,7 @@ test("no teleport is cast with the runes a quest asks for", () => {
     assert.equal(Q.runesOwed(bag(["Law rune", 3]), need), true, "the last few law runes");
     assert.equal(Q.runesOwed(bag(["Law rune", 40], ["Air rune", 100], ["Pot", 1]), need), false);
     assert.equal(Q.runesOwed(bag(["Law rune", 3]), undefined), false);
-    assert.match(pluginSource(), /runes: hasTeleportRunes\(sdk\.getInventory\?\.\(\) \?\? \[\], skillLevel\("magic"\)\) && !Questing\.runesOwed\(/);
+    assert.match(pluginSource(), /runes: hasTeleportRunes\(bagItems\(sdk\) \?\? \[\], skillLevel\("magic"\)\) && !Questing\.runesOwed\(/);
 });
 
 // Live 2026-12-24: "The current is flowing against the raft", 400 times over; the guide has no word of the valves (Secrets of the North).
@@ -7627,8 +7626,8 @@ test("a way only the quest it is on opens is tried: walked up to and clicked", a
     const need = more => ({ type: "transports", menu: "Enter Hole", id: 12656, from: [2344, 3655, 0], to: [2344, 3650, 0], unmet: ["quest Swan Song"], ...more });
     const play = async ({ needs = [need()], questName = "Swan Song", opens = true, plan = null, locs = [hole], walks = true }) => {
         let me = { x: 2341, y: 3658, z: 0 }; const did = [];
-        const sdk = { self: () => 1, location: () => me, planTravel: async (x, y, z) => { did.push("plan " + [x, y, z]); return plan ?? { result: "needs-requirements", needs }; }, getNearbyLocs: () => locs, getNearbyNpcs: () => [], waitForTicks: async () => {} };
-        const actions = { walkTo: async (x, y, t, o) => { did.push("walk " + [x, y, o.z]); if (!walks) return { success: false }; me = { x, y, z: o.z }; return { success: true }; }, interactLoc: async (l, o) => { did.push(o + " " + l.id); const [tx, ty] = l.to ?? [2344, 3650]; if (opens) me = { x: tx, y: ty, z: 0 }; return { success: true }; } };
+        const sdk = fakeSdk({ self: () => 1, location: () => me, planRoute: async (x, y, z) => { did.push("plan " + [x, y, z]); return plan ?? { result: "needs-requirements", needs }; }, getNearbyLocs: () => locs, getNearbyNpcs: () => [], waitForTicks: async () => {} });
+        const actions = fakeSdk({ walkTo: async (x, y, t, o) => { did.push("walk " + [x, y, o.z]); if (!walks) return { success: false }; me = { x, y, z: o.z }; return { success: true }; }, interactLoc: async (l, o) => { did.push(o + " " + l.id); const [tx, ty] = l.to ?? [2344, 3650]; if (opens) me = { x: tx, y: ty, z: 0 }; return { success: true }; } });
         return [await Q.ownWay({ sdk, actions, questName, message: "failed: The way to (2331, 3655, 0) needs: Enter Hole (quest Swan Song)" }), did];
     };
     assert.deepEqual(await play({}), [true, ["plan 2331,3655,0", "walk 2344,3655,0", "Enter 12656"]]);
@@ -7644,7 +7643,7 @@ test("a way only the quest it is on opens is tried: walked up to and clicked", a
         [true, ["plan 2331,3655,0", "walk 2344,3655,0", "Enter 12656", "walk 2344,3650,0", "Open 12725"]]);
     assert.equal((await play({ plan: { result: "no-route" } }))[0], false);
     assert.equal((await play({ locs: [] }))[0], false);
-    assert.equal(await Q.ownWay({ sdk: {}, actions: {}, questName: "Swan Song", message: "failed: No route from (1, 1, 0) to (2, 2, 0)" }), false, "nothing to plan");
+    assert.equal(await Q.ownWay({ sdk: fakeSdk({}), actions: {}, questName: "Swan Song", message: "failed: No route from (1, 1, 0) to (2, 2, 0)" }), false, "nothing to plan");
     assert.equal(pluginSource().match(/Questing\.ownWay\(/g)?.length, 2, "after its walk and on its way up to somebody");
 });
 
@@ -7653,10 +7652,10 @@ test("a way only the quest it is on opens is tried: walked up to and clicked", a
 test("a way that opens to a monkey is walked as one: over to Ape Atoll first, the greegree on where it lands", async () => {
     const play = async ({ held = [{ id: 4024, name: "Ninja monkey greegree", options: ["Hold"] }], worn = [], message = "failed: The way to (2807, 2762, 0) needs: Open Bamboo Gate (quest Monkey Madness II)", walks = true, holds = true, refuses = false } = {}) => {
         const did = [], put = i => { worn = [i]; held = []; };
-        const sdk = { useItem: (slot, o) => { did.push(o + " " + slot); if (refuses) put(held[0]); }, getInventory: () => held.map(i => ({ slot: 3, ...i })), getEquipment: () => worn, waitForTicks: async () => {} };
+        const sdk = fakeSdk({ useItem: (slot, o) => { did.push(o + " " + slot); if (refuses) put(held[0]); }, getInventory: () => held.map(i => ({ slot: 3, ...i })), getEquipment: () => worn, waitForTicks: async () => {} });
         // Its own walk, which answers Daero's "I need to return to Crash Island." (live 2026-12-27: the plain one stopped at his question, for good).
         const walk = async at => { did.push("walk " + [at.x, at.y, at.z]); return walks ? "ok" : "failed: No route"; };
-        const actions = { walkTo: async () => { throw Error("stops at a question"); }, equipItem: async i => { did.push("hold " + i.id); if (holds && !refuses) put(i); return { success: holds && !refuses }; } };
+        const actions = fakeSdk({ walkTo: async () => { throw Error("stops at a question"); }, equipItem: async i => { did.push("hold " + i.id); if (holds && !refuses) put(i); return { success: holds && !refuses }; } });
         return [await Q.wornWay({ sdk, actions, walk, message }), did];
     };
     assert.deepEqual(await play(), [true, ["walk 2803,2706,0", "hold 4024"]]);
@@ -7739,8 +7738,8 @@ test("let in past Juna, it collects from the blue streams until it has the tears
     const play = async ({ here = { x: 3254, y: 9517, z: 2 }, why = "Talk to Juna with both hands free. Collect 20 tears of Guthix.", dry = false } = {}) => {
         let me = here, tears = 0, on = null, tick = 0; const clicks = [];
         const locs = () => [...wall(3257, 9520, !dry && tick < 12 ? 6665 : 6663), ...wall(3261, 9517, !dry && tick >= 12 ? 6661 : 6663), ...wall(3257, 9514, 6662)];
-        const sdk = { self: () => 1, location: () => me, getVarbit: id => (id === 455 ? tears : 0), getNearbyLocs: () => locs(), waitForTicks: async n => { for (let i = 0; i < n; i++) { tick++; const l = on && locs().find(l => l.x === on.x && l.y === on.y && /tears/.test(l.name)); if (l?.name === "Blue tears") tears++; if (l?.name === "Green tears") tears--; if (tears >= 20) { me = { x: 3251, y: 9516, z: 2 }; on = null; } } } };
-        const actions = { interactLoc: async (l, o) => { clicks.push(o + " " + l.x + "," + l.y + "@" + tick); on = l; return { success: true }; } };
+        const sdk = fakeSdk({ self: () => 1, location: () => me, getVarbit: id => (id === 455 ? tears : 0), getNearbyLocs: () => locs(), waitForTicks: async n => { for (let i = 0; i < n; i++) { tick++; const l = on && locs().find(l => l.x === on.x && l.y === on.y && /tears/.test(l.name)); if (l?.name === "Blue tears") tears++; if (l?.name === "Green tears") tears--; if (tears >= 20) { me = { x: 3251, y: 9516, z: 2 }; on = null; } } } });
+        const actions = fakeSdk({ interactLoc: async (l, o) => { clicks.push(o + " " + l.x + "," + l.y + "@" + tick); on = l; return { success: true }; } });
         return { r: await Q.collectTears({ sdk, actions, step: { do: "qh-loc", why } }), clicks, tears };
     };
     const { r, clicks, tears } = await play();
@@ -7766,7 +7765,7 @@ test("a corpse that is not there any more is found again by leaving the cave and
 test("vampyres are fought with the flail of the bag, listed or not", async () => {
     const whip = { id: 1, name: "Abyssal whip", slot: 3 }, flail = { id: 2, name: "Blisterwood flail", slot: 0 };
     // Its combat options are a staff's, so as a melee weapon it scores nothing.
-    const play = async (text, bag = [flail]) => Q.takeUpArms({ text, needs: [], worth: i => (/whip/i.test(i.name) ? 80 : 0), sdk: { getInventory: () => bag, getEquipment: () => [whip] }, actions: { equipItem: async re => ({ success: bag.some(i => re.test(i.name)) }) } });
+    const play = async (text, bag = [flail]) => Q.takeUpArms({ text, needs: [], worth: i => (/whip/i.test(i.name) ? 80 : 0), sdk: fakeSdk({ getInventory: () => bag, getEquipment: () => [whip] }), actions: { equipItem: async re => ({ success: bag.some(i => re.test(i.name)) }) } });
     assert.equal(await play("Help Veliaf kill the vampyres in Crombwick Manor."), "Blisterwood flail");
     assert.equal(await play("Kill the Vyrewatch."), "Blisterwood flail");
     assert.equal(await play("Kill the trolls."), null);
@@ -7777,8 +7776,8 @@ test("vampyres are fought with the flail of the bag, listed or not", async () =>
 test("what a gate asks on the way is answered as the step has it, stairs still by where they lead", async () => {
     const run = async (to, prefer) => {
         const prefers = []; let asked = 0;
-        const actions = { walkTo: async () => (asked++ ? { success: true } : { success: false, reason: "dialogue", message: "Gate asks a question: answer it, then walk on", clicked: { id: 2391, x: 5, y: 5 } }) };
-        const sdk = { self: () => 1, location: () => ({ x: 1, y: 1, z: 0 }), getNearbyLoc: () => null, waitForTicks: async () => {}, write: { interactLoc: () => {} } };
+        const actions = fakeSdk({ walkTo: async () => (asked++ ? { success: true } : { success: false, reason: "dialogue", message: "Gate asks a question: answer it, then walk on", clicked: { id: 2391, x: 5, y: 5 } }) });
+        const sdk = fakeSdk({ self: () => 1, location: () => ({ x: 1, y: 1, z: 0 }), getNearbyLoc: () => null, waitForTicks: async () => {}, write: { interactLoc: () => {} } });
         await Q.throughQuestion({ sdk, actions, tile: to, tolerance: 2, opts: {}, watch: async (m, q, p) => { prefers.push(p); }, result: {}, prefer });
         return prefers;
     };
@@ -7789,7 +7788,7 @@ test("what a gate asks on the way is answered as the step has it, stairs still b
 
 // Live 2026-12-24 (The Blood Moon Rises): "every Vyrewatch is somebody else's fight", 70 times, beside the friends it was to help: no map knows the copy's ground.
 test("in a quest's own copy its own multi-combat icon is enough to join a fight", () => {
-    const at = (x, icon) => ({ self: () => 1, getPlayer: () => ({ index: 5 }), location: () => ({ x, y: 1658, z: 0 }), npcsNear: () => [{ i: 9 }], index: h => h.i, inMulti: h => (h === 1 ? icon : false) });
+    const at = (x, icon) => (fakeSdk({ self: () => 1, getPlayer: () => ({ index: 5 }), location: () => ({ x, y: 1658, z: 0 }), npcsNear: () => [{ i: 9 }], index: h => h.i, inMulti: h => (h === 1 ? icon : false) }));
     const foe = { index: 9, id: 16127, name: "Vyrewatch", options: ["Attack"], interactingIndex: 3 };
     assert.equal(Q.mayEngage({ sdk: at(8243, true), npc: foe, seen: [foe] }), true);
     assert.equal(Q.mayEngage({ sdk: at(8243, false), npc: foe, seen: [foe] }), false);
@@ -7852,15 +7851,15 @@ function roseWorld({ stage, at, digits = { R: 4, O: 1, S: 9, E: 2 }, order = [3,
     const locs = [...Object.values(PILES).map(([x, y]) => loc(42446, "Stone Pile", x, y, 0, "Search")), loc(42444, "Vines", 1671, 3577, 0, "Squeeze-through"), loc(42445, "Panel", 1672, 3579, 0, "Check"),
         loc(42449, "Pillar", 1772, 3680, 0, "Climb-up"), loc(42450, "Wall", 1772, 3679, 1, "Climb-down"), loc(42448, "Panel", 1768, 3686, 1, "Check"), ...Object.entries(STATUES).map(([id, [, x, y]]) => loc(Number(id), "statue", x, y, 0, "Inspect"))];
     const inside = () => me.x <= 1671 && me.y >= 3576 && me.y <= 3581;
-    const sdk = {
+    const sdk = fakeSdk({
         self: () => 1, location: () => ({ ...me }), waitForTicks: async () => {}, getDialog: () => dialog, getPrompt: () => prompt,
         getVarbit: id => id === 12296 ? stage : pressed[[12306, 12307, 12308, 12309, 12312].indexOf(id)] ?? 0,
         getNearbyLocs: ({ radius }) => locs.filter(l => l.z === me.z && Math.max(Math.abs(l.x - me.x), Math.abs(l.y - me.y)) <= radius),
         continueDialog: () => { dialog = null; },
         clickDialog: i => { const yes = dialog.options[i].text === "Press it in."; dialog = null; if (!yes) return; pressed.push(press); if (pressed.length === 5) { if (pressed.join() === order.join()) stage = 74; else pressed.length = 0; } dialog = { text: "You press in the plaque on the statue.", options: [] }; },
         write: { countDialog: n => { entered.push(n); prompt = null; if (n === Number(digits.R + "" + digits.O + digits.S + digits.E)) { stage = 50; dialog = { text: "You unlock the panel and find a note behind it.", options: [] }; } } },
-    };
-    const actions = { interactLoc: async (l, option) => {
+    });
+    const actions = fakeSdk({ interactLoc: async (l, option) => {
         clicks.push(l.id);
         assert.equal(option, l.options[0]); assert.equal(dialog, null, "words left up"); assert.equal(l.z, me.z);
         if (l.id === 42446) { assert.ok(!inside(), "no way to the piles from behind the vines"); const k = Object.keys(PILES).find(p => PILES[p][0] === l.x && PILES[p][1] === l.y); dialog = { text: "There's a tile under the stones. It has something inscribed on it:<br>'" + k + " - " + digits[k] + "'", options: [] }; }
@@ -7871,7 +7870,7 @@ function roseWorld({ stage, at, digits = { R: 4, O: 1, S: 9, E: 2 }, order = [3,
         if (l.id === 42448) { stage = 72; const n = order.map(i => NAMES[i]); dialog = { text: "The panel doesn't move.<br>'One day, no matter how long it takes, the citizens of " + n[0] + ",<br>" + n.slice(1, 4).join(", ") + " and " + n[4] + " will know the truth.'", options: [] }; }
         if (STATUES[l.id] && !pressed.includes(STATUES[l.id][0])) { press = STATUES[l.id][0]; dialog = { text: "The plaque on the statue looks like it could be pressed in.", options: [{ text: "Press it in." }, { text: "Don't press it in." }] }; }
         return { success: true };
-    } };
+    } });
     const walk = async t => { me = { x: t.x, y: t.y - 1, z: 0 }; return "ok"; };
     return { play: (quest = "a_kingdom_divided") => Q.roseRiddles({ sdk, actions, step: { quest }, walk }), state: () => ({ stage, entered, clicks }) };
 }
@@ -7898,8 +7897,8 @@ test("A Kingdom Divided: the statues are pressed in the order the panel names, a
 // Live 2026-12-24 (aq4, Swan Song): 55 times from the Soul Wars isle to Edgeville and straight back in: the walk was after the portal's other way out.
 test("a portal that is back in front of it after its answer is given another answer", async () => {
     const menu = ["Edgeville.", "Ferox Enclave.", "Nowhere."], isle = { x: 2206, y: 2858, z: 0 }, chosen = []; let me = { ...isle };
-    const sdk = { location: () => me, self: () => 1, waitForTicks: async () => {}, write: { interactLoc: () => {} }, planTravel: async () => ({ legs: [{ kind: "transport", transport: { id: 40476, menu: "Enter Portal", info: "1: Edgeville" } }] }) };
-    const actions = { walkTo: async () => { if (me.x === 3158) return { success: true }; me = { ...isle }; return { success: false, reason: "dialogue", message: "Portal asks a question: answer it, then walk on", clicked: { kind: "loc", id: 40476, name: "Portal", option: "Enter", x: 2205, y: 2858 } }; } };
+    const sdk = fakeSdk({ location: () => me, self: () => 1, waitForTicks: async () => {}, write: { interactLoc: () => {} }, planRoute: async () => ({ legs: [{ kind: "transport", transport: { id: 40476, menu: "Enter Portal", info: "1: Edgeville" } }] }) });
+    const actions = fakeSdk({ walkTo: async () => { if (me.x === 3158) return { success: true }; me = { ...isle }; return { success: false, reason: "dialogue", message: "Portal asks a question: answer it, then walk on", clicked: { kind: "loc", id: 40476, name: "Portal", option: "Enter", x: 2205, y: 2858 } }; } });
     const watch = async (most, quiet, prefer, heard, tries) => { const i = Q.answerFor(menu, prefer, new Map(), { n: 0, tries: tries ?? 0 }); chosen.push(menu[i]); me = i === 0 ? { x: 3082, y: 3476, z: 0 } : { x: 3158, y: 10027, z: 0 }; };
     assert.equal(await Q.throughQuestion({ sdk, actions, tile: { x: 2346, y: 3648, z: 0 }, tolerance: 2, opts: {}, watch, result: {} }), "ok");
     assert.deepEqual(chosen, ["Edgeville.", "Ferox Enclave."]);
@@ -7953,7 +7952,7 @@ test("the mist of Defender of Varrock is bottled among its zombies, with food br
 // Live 2026-12-24 (The Final Dawn): in the temple before its robes were on, so the sermon that plays on coming in never did; it stood there.
 test("a place to be entered that does nothing for one already in it is left and entered again, another way each time", async () => {
     const step = { do: "qh-walk", why: "Enter the temple south-east of Salvager Overlook.", at: { x: 1687, y: 3247, z: 0 } }, walks = [];
-    const run = async (s, fails, here = { x: 1685, y: 3248, z: 0 }, way = () => "walked") => { walks.length = 0; return Q.enterAgain({ sdk: { self: () => 1, location: () => here }, step: s, fails, walk: async at => { walks.push([at.x, at.y, at.z]); return way(at); } }); };
+    const run = async (s, fails, here = { x: 1685, y: 3248, z: 0 }, way = () => "walked") => { walks.length = 0; return Q.enterAgain({ sdk: fakeSdk({ self: () => 1, location: () => here }), step: s, fails, walk: async at => { walks.push([at.x, at.y, at.z]); return way(at); } }); };
     assert.equal(await run(step, 1), null); // the very tile first
     assert.equal(await run(step, 2), "left to 1699,3247");
     assert.deepEqual(walks, [[1699, 3247, 0]]);
@@ -7974,13 +7973,13 @@ test("the enchanted key is felt from place to place, and the spade dug where it 
     const play = async ({ spot, done = 0, short = 0, blocked = [], full = false, bag = [{ slot: 1, name: "Enchanted key" }, { slot: 2, name: "Spade" }] }) => {
         let here = { x: 3222, y: 3218, z: 0 }, mask = done, serial = 5; const said = [{ serial: 5, text: "The key is steaming. It must be right below your feet." }], legs = [];
         const far = () => Math.max(Math.abs(here.x - spot[0]), Math.abs(here.y - spot[1]));
-        const sdk = { self: () => 1, location: () => here, getVarbit: id => { assert.equal(id, 1391); return mask; }, getInventory: () => bag, waitForTicks: async () => {},
+        const sdk = fakeSdk({ self: () => 1, location: () => here, getVarbit: id => { assert.equal(id, 1391); return mask; }, getInventory: () => bag, waitForTicks: async () => {},
             useItem: (slot, option) => {
                 if (option === "Dig") { assert.equal(slot, 2); if (far() <= 4) full ? said.push({ serial: ++serial, text: "You don't have enough inventory space." }) : mask |= 1 << spot[2]; return; }
                 assert.deepEqual([slot, option], [1, "Feel"]);
                 const d = far(), band = d <= 4 ? "The key is steaming. It must be right below your feet." : d <= 30 ? "Ouch! It's burning hot" : d <= 58 ? "It's very hot" : d <= 120 ? "It's warm" : d <= 500 ? "It's cold" : "It's freezing";
                 said.push({ serial: ++serial, text: band + (d > 4 ? " but colder than last time" : "") });
-            } };
+            } });
         const walk = async at => { legs.push(at); if (blocked.some(([x, y]) => Math.abs(at.x - x) < 9 && Math.abs(at.y - y) < 9)) return "failed: no way"; here = { x: at.x + short, y: at.y, z: 0 }; return "walked"; };
         return { got: await Q.followKey({ sdk, step, walk, says: () => said }), legs, mask };
     };
@@ -7994,7 +7993,7 @@ test("the enchanted key is felt from place to place, and the spade dug where it 
     assert.match((await play({ spot: spots[2], blocked: [[2417, 3382]] })).got, /^failed: no way/);
     assert.match((await play({ spot: spots[0], full: true })).got, /inventory space/);
     // Nothing of the kind: left to the step as it was.
-    assert.equal(await Q.followKey({ sdk: { getInventory: () => [{ slot: 1, name: "Knife" }] }, step: { why: "Use the knife on the clay." } }), null);
+    assert.equal(await Q.followKey({ sdk: fakeSdk({ getInventory: () => [{ slot: 1, name: "Knife" }] }), step: { why: "Use the knife on the clay." } }), null);
     assert.equal((await play({ spot: spots[0], bag: [{ slot: 1, name: "Enchanted key" }] })).got, null);
     assert.match(pluginSource(), /Questing\.followKey\(\{ sdk, step, walk: /);
 });
@@ -8005,8 +8004,8 @@ test("short of discs it walks to Brimstail, asks under either answer, and counts
     for (const { near = false, gives = 3, stands = true, expect } of [{ expect: true }, { near: true, expect: true }, { gives: 0, expect: false }, { stands: false, expect: false }]) {
         let bag = [{ name: "Red square", amount: 1 }], close = near, walked = null, asked = null;
         const him = { name: "Brimstail", options: ["Talk-to"] };
-        const sdk = { getNearbyNpcs: () => close ? [him] : [], self: () => 1, location: () => ({ x: 2391, y: 9825, z: 0 }), getInventory: () => bag,
-            npcClusters: (kind, keys) => { assert.deepEqual([kind, keys], ["names", ["brimstail"]]); return stands ? [{ x: 2410, y: 9818, z: 0 }] : []; } };
+        const sdk = fakeSdk({ getNearbyNpcs: () => close ? [him] : [], self: () => 1, location: () => ({ x: 2391, y: 9825, z: 0 }), getInventory: () => bag,
+            npcClusters: (kind, keys) => { assert.deepEqual([kind, keys], ["names", ["brimstail"]]); return stands ? [{ x: 2410, y: 9818, z: 0 }] : []; } });
         const got = await Q.moreDiscs({ sdk, walk: async at => { walked = at; close = true; }, talk: async (npc, answers) => { assert.equal(npc, him); asked = answers; if (gives) bag = [{ name: "Red square", amount: 2 }, { name: "Blue circle", amount: 2 }]; return true; } });
         assert.equal(got, expect);
         assert.equal(Boolean(walked), !near && stands);
@@ -8049,10 +8048,10 @@ test("the disc machine is worked out: discs of the right worth put in, others ch
         };
         const vars = { 849: () => ui?.group === 145 ? ui.sets[0][0] ?? -1 : -1, 856: () => ui?.selected ?? -1 };
         [0, 1, 1, 2, 2, 2].forEach((set, i) => { vars[850 + i] = () => ui?.sets[set][[0, 0, 1, 0, 1, 2][i]] ?? -1; });
-        const sdk = { isInterfaceOpen: g => ui?.group === g || (g === 185 && Boolean(ui)), getVarbit: v => numbers[v - 2510] ?? 0, getVarp: v => vars[v]?.() ?? 0, getInventory: () => bag.map(i => ({ ...i })),
+        const sdk = fakeSdk({ isInterfaceOpen: g => ui?.group === g || (g === 185 && Boolean(ui)), getVarbit: v => numbers[v - 2510] ?? 0, getVarp: v => vars[v]?.() ?? 0, getInventory: () => bag.map(i => ({ ...i })),
             waitForTicks: async n => { ticks += n; assert.ok(ticks < 6000, "goes on for ever, seed " + seed); }, write: { clickComponent: uid => click(uid), clickComponentWithOption: (uid, option, cell, id) => { assert.equal(option, 1); click(uid, cell, id); } },
-            getNearbyLocs: () => [{ id: 17282, name: "Oaknock's Machine", options: [stage === 145 ? "Unlock" : "Operate"] }, { id: 17283, name: "Oaknock's exchanger", options: ["Use"] }] };
-        const actions = { closeInterface: async () => { ui = null; }, interactLoc: async (l, option) => { assert.ok(l.options.includes(option)); show(l.id === 17283 ? 111 : stage); return { success: true }; } };
+            getNearbyLocs: () => [{ id: 17282, name: "Oaknock's Machine", options: [stage === 145 ? "Unlock" : "Operate"] }, { id: 17283, name: "Oaknock's exchanger", options: ["Use"] }] });
+        const actions = fakeSdk({ closeInterface: async () => { ui = null; }, interactLoc: async (l, option) => { assert.ok(l.options.includes(option)); show(l.id === 17283 ? 111 : stage); return { success: true }; } });
         const more = async () => { asked++; ui = null; for (let i = 0; i < 3; i++) add(all[4 + rnd(24)].id); return true; };
         assert.equal(await Q.workDiscs({ sdk, actions, more }), null, "nothing open");
         for (const next of [189, "done"]) {
@@ -8096,9 +8095,9 @@ test("the pouch gets charges to spare for the ghasts on the way, all that is in 
 // Live 2026-12-24: the boat took it to Meiyerditch and back to Burgh de Rott, the first place on its menu each time (The Blood Moon Rises).
 test("a boat that asks where to is told the place its route goes to", async () => {
     const menus = { 3525: ["Meiyerditch.", "Icyene Graveyard.", "Slepe."], 3605: ["Burgh de Rott.", "Icyene Graveyard.", "Slepe."] }, me = { x: 3605, y: 3163, z: 1 }, picked = [];
-    const actions = { walkTo: async () => me.x === 3684 ? { success: true } : { success: false, reason: "dialogue", message: "Boat asks a question: answer it, then walk on", clicked: { id: 12945, name: "Boat", option: "Board", x: 3522, y: 3169 } } }; // shown under another id than the route's
+    const actions = fakeSdk({ walkTo: async () => me.x === 3684 ? { success: true } : { success: false, reason: "dialogue", message: "Boat asks a question: answer it, then walk on", clicked: { id: 12945, name: "Boat", option: "Board", x: 3522, y: 3169 } } }); // shown under another id than the route's
     const legs = () => [{ kind: "walk", tiles: [] }, { kind: "transport", transport: { menu: "Board Boat", id: 38089, info: "2: Icyene Graveyard." } }, { kind: "transport", transport: { menu: "Open Door", id: 1, info: "3: Slepe." } }];
-    const sdk = { self: () => 1, location: () => ({ ...me }), getNearbyLoc: () => null, waitForTicks: async () => {}, planTravel: () => ({ result: "planned", legs: legs() }), write: { interactLoc: () => {} } };
+    const sdk = fakeSdk({ self: () => 1, location: () => ({ ...me }), getNearbyLoc: () => null, waitForTicks: async () => {}, planRoute: async () => ({ result: "planned", legs: legs() }), write: { interactLoc: () => {} } });
     const watch = async (most, quiet, prefer) => { const o = menus[me.x], i = Math.max(0, Q.chooseOption(o, prefer)); picked.push(o[i]); Object.assign(me, o[i].startsWith("Icyene") ? { x: 3684, y: 3176, z: 0 } : { x: 3525, y: 3170, z: 0 }); };
     assert.equal(await Q.throughQuestion({ sdk, actions, tile: { x: 3696, y: 3184, z: 0 }, tolerance: 2, opts: {}, watch, result: {} }), "ok");
     assert.deepEqual(picked, ["Icyene Graveyard."]);
@@ -8118,9 +8117,9 @@ test("an object the words write in two is the one they name", () => {
 
 // Beneath Cursed Sands: the chest asks for its passcode and got no answer.
 test("a passcode the words quote is typed into what a held item asks", async () => {
-    const { playWords } = require("../../../../living-player/src/LivingPlayer.plugin.js"), why = 'Open the chest and input the passcode "1118513".';
+    const { playWords } = require("./fixtures/source.cjs").player(), why = 'Open the chest and input the passcode "1118513".';
     const typed = [], used = []; let talks = 0;
-    const sdk = { getInventory: () => [{ slot: 4, id: 26955, name: "Chest", options: ["Open", null, null, null, "Drop"] }], useItem: (...a) => used.push(a), waitForTicks: async () => {}, write: { countDialog: n => typed.push(n) } };
+    const sdk = fakeSdk({ getInventory: () => [{ slot: 4, id: 26955, name: "Chest", options: ["Open", null, null, null, "Drop"] }], useItem: (...a) => used.push(a), waitForTicks: async () => {}, write: { countDialog: n => typed.push(n) } });
     const play = step => playWords({ sdk, actions: {}, step: { do: "qh-item", verb: "open", ids: [26955], item: "Chest", ...step }, result: {}, talkOn: async () => { talks++; } });
     await play({ why });
     assert.deepEqual([used, typed, talks], [[[4, "Open"]], [1118513], 2]);
@@ -8134,9 +8133,9 @@ test("the pyramid door's tiles are all turned to gold, whatever five presses mix
     const world = (mix, { deaf = false } = {}) => {
         const board = Array(25).fill(0), press = i => turns(i).forEach(j => { board[j] ^= 1; }); let open = true, wait = 0; const clicks = [];
         mix.forEach(press);
-        return { clicks, board, sdk: { getInterfaces: () => [{ groupId: 90, type: 1 }, ...(open ? [{ groupId: 147, type: 0 }] : [])], getVarbit: v => board[v - 420],
+        return { clicks, board, sdk: fakeSdk({ getInterfaces: () => [{ groupId: 90, type: 1 }, ...(open ? [{ groupId: 147, type: 0 }] : [])], getVarbit: v => board[v - 420],
             clickComponent: id => { assert.equal(id >> 16, 147); clicks.push((id & 0xffff) - 4); if (!deaf) press((id & 0xffff) - 4); },
-            waitForTicks: async n => { if (board.every(b => !b) && (wait += n) >= 2) open = false; } } };
+            waitForTicks: async n => { if (board.every(b => !b) && (wait += n) >= 2) open = false; } }) };
     };
     for (const mix of [[0, 6, 12, 18, 24], [1, 2, 3, 4, 5], [24, 20, 13, 7, 9], [11, 12, 13, 17, 7]]) {
         const w = world(mix), got = await Q.turnTiles({ sdk: w.sdk });
@@ -8148,7 +8147,7 @@ test("the pyramid door's tiles are all turned to gold, whatever five presses mix
     assert.equal((await Q.turnTiles({ sdk: w.sdk })).success, false);
     assert.ok(w.clicks.length <= 75, "it gives up");
     assert.equal(Q.tilesOpen(world([3]).sdk), true);
-    assert.equal(Q.tilesOpen({ getInterfaces: () => [{ groupId: 90, type: 1 }] }), false);
+    assert.equal(Q.tilesOpen(fakeSdk({ getInterfaces: () => [{ groupId: 90, type: 1 }] })), false);
     assert.match(pluginSource(), /screen: [^\n]*Questing\.tilesOpen\(sdk\)/, "a puzzle left open is no silent scene");
     assert.match(pluginSource(), /await Questing\.turnTiles\(\{ sdk \}\)/);
 });
@@ -8345,7 +8344,7 @@ test("to let somebody know something is to talk to them", () => {
 // Live 2026-12-24, The Blood Moon Rises: five Vyrewatch on it at once in single-way combat, and it struck none: "every Vyrewatch is somebody else's fight".
 test("one that is on it already may be fought back, however many are", () => {
     const five = [1, 2, 3].map(index => ({ index, name: "Vyrewatch", interactingIndex: 24, hitpoints: 90, options: ["Attack"] })), other = { ...five[0], index: 9, interactingIndex: -1 };
-    const sdk = { getPlayer: () => ({ index: 24 }), npcsNear: () => [1, 2, 3, 9], self: () => 0, index: h => h, inMulti: () => false };
+    const sdk = fakeSdk({ getPlayer: () => ({ index: 24 }), npcsNear: () => [1, 2, 3, 9], self: () => 0, index: h => h, inMulti: () => false });
     assert.equal(Q.mayEngage({ sdk, npc: five[0], seen: five }), true);
     assert.equal(Q.mayEngage({ sdk, npc: other, seen: [...five, other] }), false, "a new one waits till it is done with those");
     assert.equal(Q.mayEngage({ sdk, npc: { ...other, interactingIndex: 7 }, seen: [other] }), false);
@@ -8494,8 +8493,8 @@ test("Swan Song: with no sea troll left to see it walks on into the colony", () 
 test("Cyrisus's bank: the set for its own best style goes in the chest, wrong pieces are replaced, then it is closed", async () => {
     const play = async ({ levels, bits = {}, open = true }) => {
         const v = { 3627: 0, 3628: 0, 3629: 0, 3630: 0, 3631: 0, ...bits }, place = { 15: 3627, 16: 3627, 17: 3627, 1: 3628, 2: 3628, 3: 3628, 26: 3629, 27: 3629, 28: 3629, 29: 3630, 30: 3630, 31: 3630, 19: 3631, 20: 3631, 21: 3631 }, clicks = [];
-        const sdk = { getInterfaces: () => (open ? [{ groupId: 260 }] : []), getVarbit: id => v[id], getSkill: n => ({ baseLevel: levels[n] ?? 1, level: 1 }), waitForTicks: async () => {},
-            clickComponentWithOption: (uid, op, slot) => { assert.deepEqual([uid, op], [(260 << 16) | 42, 1]); clicks.push(slot); v[place[slot]] = slot; } };
+        const sdk = fakeSdk({ getInterfaces: () => (open ? [{ groupId: 260 }] : []), getVarbit: id => v[id], getSkill: n => ({ baseLevel: levels[n] ?? 1, level: 1 }), waitForTicks: async () => {},
+            clickComponentWithOption: (uid, op, slot) => { assert.deepEqual([uid, op], [(260 << 16) | 42, 1]); clicks.push(slot); v[place[slot]] = slot; } });
         let closed = 0; const r = await Q.gearCyrisus({ sdk, actions: { closeInterface: async () => { closed++; } } });
         return [r?.success ?? null, clicks, closed];
     };
@@ -8531,11 +8530,11 @@ test("Yewnock's machine is worked out: one disc worth the first two, two worth t
             if (group === 849 && child === 37 && ui.offer.length) { for (const p of ui.put) if (p) bag[p.slot] = null; for (const id of ui.offer) bag[bag.indexOf(null)] = { id, name: all.find(d => d.id === id).name, amount: 1 }; show(849); return; }
             assert.fail("no such button " + group + ":" + child);
         };
-        const sdk = { isInterfaceOpen: g => ui?.group === g || (g === 852 && Boolean(ui)), getVarbit: () => 0, getVarp: v => v === 856 ? ui?.selected?.id ?? -1 : v >= 3997 && v <= 3999 ? shows[v - 3997] : v >= 3994 && v <= 3996 ? (ui?.group === 848 ? ui.put[v - 3994]?.id : null) ?? -1 : 0,
+        const sdk = fakeSdk({ isInterfaceOpen: g => ui?.group === g || (g === 852 && Boolean(ui)), getVarbit: () => 0, getVarp: v => v === 856 ? ui?.selected?.id ?? -1 : v >= 3997 && v <= 3999 ? shows[v - 3997] : v >= 3994 && v <= 3996 ? (ui?.group === 848 ? ui.put[v - 3994]?.id : null) ?? -1 : 0,
             getInventory: () => bag.map((i, slot) => i && { slot, ...i }).filter(Boolean), waitForTicks: async n => { ticks += n; assert.ok(ticks < 4000, "goes on for ever, seed " + seed); },
             write: { clickComponent: uid => click(uid), clickComponentWithOption: (uid, option, slot, id) => { assert.equal(option, 1); click(uid, slot, id); } },
-            getNearbyLocs: () => [{ id: 49659, name: "Yewnock's machine", options: [] }, { id: 49662, name: "Yewnock's machine", options: ["Operate"] }, { id: 49663, name: "Yewnock's exchanger", options: ["Use"] }] };
-        const actions = { closeInterface: async () => { ui = null; }, interactLoc: async (l, option) => { assert.ok(l.options.includes(option)); show(l.id === 49663 ? 849 : 848); return { success: true }; } };
+            getNearbyLocs: () => [{ id: 49659, name: "Yewnock's machine", options: [] }, { id: 49662, name: "Yewnock's machine", options: ["Operate"] }, { id: 49663, name: "Yewnock's exchanger", options: ["Use"] }] });
+        const actions = fakeSdk({ closeInterface: async () => { ui = null; }, interactLoc: async (l, option) => { assert.ok(l.options.includes(option)); show(l.id === 49663 ? 849 : 848); return { success: true }; } });
         let did; for (let n = 0; n < 12 && !done; n++) { if (!ui) show(seed % 2 ? 849 : 848); did = await Q.workDiscs({ sdk, actions }); }
         assert.ok(done, JSON.stringify({ seed, shows: shows.map(worth), did, bag: bag.filter(Boolean).map(i => worth(i.id)) })); assert.ok(did.success);
     }
@@ -8589,13 +8588,13 @@ test("a foe who prays against its weapon is hit with a spell, and with the weapo
     const hit = style => { if (ticks < next) return; next = ticks + 4; log.push(style); if (icon === style) { blocked++; return; } hp -= 3; streak = [style, streak[0] === style ? streak[1] + 1 : 1]; if (streak[1] === 4) { icon = style; streak = [style, 0]; } };
     let attacking = true;
     const foe = () => ({ index: 5, name: "Knight of Varlamore", x: 1, y: 1, headIcon: icon });
-    const sdk = { getDialog: () => null, getNearbyNpcs: () => (hp > 0 ? [foe()] : []), getEquipment: () => [{ id: 4151, name: "Abyssal whip", slot: 3 }], getInventory: () => Object.entries(runes).map(([name, amount], slot) => ({ name, amount, slot })),
-        waitForTicks: async n => { for (let i = 0; i < n; i++) { ticks++; assert.ok(ticks < 900, "goes on for ever"); if (attacking) hit(0); } } };
-    const actions = { attack: async () => { attacking = true; return { success: true }; }, castSpell: async (n, spell) => { assert.equal(spell, "Fire Bolt"); attacking = false; await sdk.waitForTicks(1); hit(2); return { success: true }; } };
+    const sdk = fakeSdk({ getDialog: () => null, getNearbyNpcs: () => (hp > 0 ? [foe()] : []), getEquipment: () => [{ id: 4151, name: "Abyssal whip", slot: 3 }], getInventory: () => Object.entries(runes).map(([name, amount], slot) => ({ name, amount, slot })),
+        waitForTicks: async n => { for (let i = 0; i < n; i++) { ticks++; assert.ok(ticks < 900, "goes on for ever"); if (attacking) hit(0); } } });
+    const actions = fakeSdk({ attack: async () => { attacking = true; return { success: true }; }, castSpell: async (n, spell) => { assert.equal(spell, "Fire Bolt"); attacking = false; await sdk.waitForTicks(1); hit(2); return { success: true }; } });
     const got = await Q.fightOut({ sdk, index: 5, most: 400, strike: Q.otherStyle({ sdk, actions }), again: n => actions.attack(n) });
     assert.equal(got, "gone"); assert.ok(blocked <= 6, blocked + " blocked of " + log.length); assert.ok(log.includes(2) && log.lastIndexOf(0) > log.indexOf(2));
     // No runes for it, or he prays against something else: the fight as it was.
-    icon = 0; const bare = { ...sdk, getInventory: () => [] };
+    icon = 0; const bare = fakeSdk({ ...sdk, getInventory: () => [] });
     assert.equal(await Q.otherStyle({ sdk: bare, actions })(foe()), false);
     icon = 1; assert.equal(await Q.otherStyle({ sdk, actions })(foe()), false);
     assert.match(pluginSource(), /strike: Questing\.otherStyle\(\{ sdk, actions \}\)/);
@@ -8645,7 +8644,7 @@ test("a thing to be used on another that it is wearing comes off first", async (
     const Q = require("../../../../living-player/src/Questing.LivingPlayer.js");
     const off = [];
     const wear = [{ id: 26567, name: "White goblin mail", slot: 4 }, { id: 1153, name: "Iron full helm", slot: 0 }];
-    const io = { sdk: { getEquipment: () => wear }, actions: { unequipItem: async i => { off.push(i.name); return { success: true }; } } };
+    const io = { sdk: fakeSdk({ getEquipment: () => wear }), actions: { unequipItem: async i => { off.push(i.name); return { success: true }; } } };
     const items = [{ name: "Yellow dye", ids: [1765] }, { name: "Goblin mail", ids: [288, 26567, 9056] }];
     assert.deepEqual(await Q.offToCombine({ ...io, items, inv: [{ id: 1765, name: "Yellow dye" }] }), ["White goblin mail"]);
     off.length = 0;
@@ -8658,9 +8657,9 @@ test("a thing to be used on another that it is wearing comes off first", async (
 test("the smelting menu's bar is the one of the metal in the bag, not the first the words' 'bars' fits", async () => {
     const Q = require("../../../../living-player/src/Questing.LivingPlayer.js"), Words = require("../../../../living-player/src/Words.LivingPlayer.js");
     const why = "Smelt the lunar ore into bars at any furnace.", made = [];
-    const sdk = { getInventory: () => [{ id: 9076, name: "Lunar ore", count: 1 }], getNearbyLocs: () => [{ name: "Furnace", id: 16469, x: 3110, y: 3499 }], waitForTicks: async () => {},
-        getCreationMenu: () => ({ items: ["Bronze bar", "Lunar bar", "Iron bar"].map(name => ({ name })) }) };
-    const actions = { useItemOnLoc: async () => ({ success: true }), makeFromMenu: async n => { made.push(n); return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: () => [{ id: 9076, name: "Lunar ore", count: 1 }], getNearbyLocs: () => [{ name: "Furnace", id: 16469, x: 3110, y: 3499 }], waitForTicks: async () => {},
+        getCreationMenu: () => ({ items: ["Bronze bar", "Lunar bar", "Iron bar"].map(name => ({ name })) }) });
+    const actions = fakeSdk({ useItemOnLoc: async () => ({ success: true }), makeFromMenu: async n => { made.push(n); return { success: true }; } });
     await Q.useStation({ sdk, actions, step: { why, station: { place: "furnace", items: [{ name: "Lunar ore", ids: [9076] }] } }, through: async r => r, named: n => Words.mention(why, n) >= 0 });
     assert.deepEqual(made, ["Lunar bar"]);
 });
@@ -8755,8 +8754,8 @@ test("Regicide: between the thickets it walks on west, not back over the one it 
 test("a boat whose route names the place without a number is told that place, by its whole name before part of one", async () => {
     const me = { x: 1369, y: 3639, z: 0 }, picked = [], menu = ["Molch Island", "Battlefront", "Molch", "Cancel"];
     const boat = { id: 33614, name: "Boaty", option: "Board", x: 1368, y: 3640 };
-    const actions = { walkTo: async () => me.x === 1342 ? { success: true } : { success: false, reason: "dialogue", message: "Boaty asks a question: answer it, then walk on", clicked: boat } };
-    const sdk = { self: () => 1, location: () => ({ ...me }), getNearbyLoc: () => null, waitForTicks: async () => {}, planTravel: () => ({ result: "planned", legs: [{ kind: "transport", transport: { menu: "Board Boaty", id: 33614, info: "Molch" } }] }), write: { interactLoc: () => {} } };
+    const actions = fakeSdk({ walkTo: async () => me.x === 1342 ? { success: true } : { success: false, reason: "dialogue", message: "Boaty asks a question: answer it, then walk on", clicked: boat } });
+    const sdk = fakeSdk({ self: () => 1, location: () => ({ ...me }), getNearbyLoc: () => null, waitForTicks: async () => {}, planRoute: async () => ({ result: "planned", legs: [{ kind: "transport", transport: { menu: "Board Boaty", id: 33614, info: "Molch" } }] }), write: { interactLoc: () => {} } });
     const watch = async (most, quiet, prefer) => { const i = Math.max(0, Q.chooseOption(menu, prefer)); picked.push(menu[i]); if (menu[i] === "Molch") Object.assign(me, { x: 1342, y: 3645 }); };
     assert.equal(await Q.throughQuestion({ sdk, actions, tile: { x: 1450, y: 3511, z: 0 }, tolerance: 2, opts: {}, watch, result: {} }), "ok");
     assert.deepEqual(picked, ["Molch"]);
@@ -8830,8 +8829,8 @@ test("crops that died are weeded or cleared away and planted again, and what is 
 // Live 2026-12-24: Legends' Quest, 600 times over: "no ancient gate on the ground to cast a charge orb on". It came with one cosmic rune.
 test("a spell to cast on a gate is cast on the gate, whichever charge orb the runes are for", async () => {
     const text = "Cast a charge orb spell on the ancient gate.", log = [], gate = { id: 2930, name: "Ancient Gate", x: 2762, y: 9313, z: 0, options: ["Open", "Search"] };
-    const world = (runes, locs = [gate]) => { let n = 1, me = { x: 2765, y: 9309, z: 0 }; return { self: () => 1, location: () => ({ ...me }), getGroundItems: () => [], getNearbyLocs: () => locs, waitForTicks: async () => {}, getInventory: () => Object.entries({ ...runes, "Unpowered orb": n }).filter(([, amount]) => amount).map(([name, amount], id) => ({ id, name, amount })),
-        spellOnTarget: (...a) => { log.push(a); n = 0; me = { x: 2760, y: 9320, z: 0 }; } }; };
+    const world = (runes, locs = [gate]) => { let n = 1, me = { x: 2765, y: 9309, z: 0 }; return fakeSdk({ self: () => 1, location: () => ({ ...me }), getGroundItems: () => [], getNearbyLocs: () => locs, waitForTicks: async () => {}, getInventory: () => Object.entries({ ...runes, "Unpowered orb": n }).filter(([, amount]) => amount).map(([name, amount], id) => ({ id, name, amount })),
+        spellOnTarget: (...a) => { log.push(a); n = 0; me = { x: 2760, y: 9320, z: 0 }; } }); };
     assert.equal((await Q.castStep({ sdk: world({ "Cosmic rune": 3, "Water rune": 30 }), text })).success, true);
     assert.deepEqual(log, [["Charge Water Orb", { kind: "loc", id: 2930, x: 2762, y: 9313 }]]);
     assert.equal((await Q.castStep({ sdk: world({ "Cosmic rune": 3, "Fire rune": 30 }), text })).success, true);
@@ -8851,8 +8850,8 @@ test("a spell to cast on a gate is cast on the gate, whichever charge orb the ru
 test("one of the charge orb spells is one it has the runes for, on the catacombs' tile (While Guthix Sleeps, 27 Dec: 'No spell named \"one of the charge orb spells\"', two of four for good)", async () => {
     const text = "Cast one of the charge orb spells on the tile.", log = [], tile = { id: 53349, name: "Tile", x: 1870, y: 4237, z: 0, options: ["Inspect"] };
     let left = 1;
-    const sdk = { self: () => 1, location: () => ({ x: 1869, y: 4237, z: 0 }), getGroundItems: () => [], getNearbyLocs: () => [tile], waitForTicks: async () => {},
-        getInventory: () => [["Cosmic rune", 3], ["Fire rune", 30], ["Unpowered orb", left]].filter(([, n]) => n).map(([name, amount], id) => ({ id, name, amount })), spellOnTarget: (...a) => { log.push(a); left = 0; } };
+    const sdk = fakeSdk({ self: () => 1, location: () => ({ x: 1869, y: 4237, z: 0 }), getGroundItems: () => [], getNearbyLocs: () => [tile], waitForTicks: async () => {},
+        getInventory: () => [["Cosmic rune", 3], ["Fire rune", 30], ["Unpowered orb", left]].filter(([, n]) => n).map(([name, amount], id) => ({ id, name, amount })), spellOnTarget: (...a) => { log.push(a); left = 0; } });
     assert.equal((await Q.castStep({ sdk, text })).success, true);
     assert.deepEqual(log, [["Charge Fire Orb", { kind: "loc", id: 53349, x: 1870, y: 4237 }]]);
     const count = held => id => held[id] ?? 0, play = held => H.stepFor(H.toldOn(active("ObjectStep", text, { targets: [point("object", 1870, 4237, { id: 53349, ids: [53349] })] }), "while_guthix_sleeps", { trail: [] }, () => 0, null, { has: () => true, countId: count(held) }), { has: () => false });
@@ -8865,9 +8864,9 @@ test("a click made under attack is over once it has worked: another floor, the t
     const loc = { id: 32414, x: 103, y: 100, z: 1 };
     const play = async ({ attacked = true, uses = null, bag = [], then }) => {
         const s = { tick: 0, at: { x: 102, y: 100, z: 1 }, bag };
-        const sdk = { self: () => 1, tick: () => s.tick, location: () => ({ ...s.at }), getInventory: () => s.bag, getPlayer: () => ({ index: 5, ...s.at }),
+        const sdk = fakeSdk({ self: () => 1, tick: () => s.tick, location: () => ({ ...s.at }), getInventory: () => s.bag, getPlayer: () => ({ index: 5, ...s.at }),
             getNearbyNpcs: () => (attacked ? [{ index: 9, name: "Skeleton", combatLevel: 132, x: 102, y: 101, z: 1, interactingIndex: 5, options: ["Attack"], hitpoints: 50, distance: 1 }] : []),
-            waitForTicks: n => new Promise(ok => setImmediate(() => { s.tick += n; if (s.tick === 3) then(s); ok(); })) };
+            waitForTicks: n => new Promise(ok => setImmediate(() => { s.tick += n; if (s.tick === 3) then(s); ok(); })) });
         const act = async () => { for (let i = 0; i < 30; i++) await new Promise(ok => setImmediate(ok)); return { success: true, result: "timeout", loc }; };
         const click = await Q.walkedTo({ sdk, act, loc, uses });
         return [click.success, click.result, s.tick <= 5];
@@ -8898,28 +8897,28 @@ test("of two items by one name the one that does the job is bought, and a grappl
     const Exchange = require("../../../../living-player/src/Exchange.LivingPlayer.js"), World = require("../../../../living-player/src/World.LivingPlayer.js");
     assert.equal(World.idFor("Mith grapple"), 9419);
     assert.equal(World.idFor("Rope"), null);
-    const world = World.of({}, { cache: { obj: key => key === "mith_grapple" ? 9418 : 954 } });
+    const world = World.of(fakeSdk({ obj: key => key === "mith_grapple" ? 9418 : 954 }));
     assert.deepEqual([world.itemId("Mith grapple"), world.itemId("Rope")], [9419, 954]);
     const asked = [];
-    const sdk = { getInventory: () => [], getGEState: () => ({ offers: [], usableSlots: 8 }), waitForTicks: async () => {} };
+    const sdk = fakeSdk({ getInventory: () => [], getGEState: () => ({ offers: [], usableSlots: 8 }), waitForTicks: async () => {} });
     await Exchange.buy({ sdk, actions: { openGE: async () => ({ success: true }), placeGEOffer: async o => { asked.push(o.item); return { success: false, message: "no" }; } }, item: "Mith grapple", quantity: 1, quote: 100, carried: 10000 });
     assert.ok(asked.length > 0 && asked.every(i => i === 9419), String(asked));
     const tree = { id: 49908, name: "Tree", options: ["Grapple"] }, bow = { id: 9185, name: "Rune crossbow", slot: 3 };
-    const told = await Q.armGrapple({ sdk: { getInventory: () => [{ id: 9418, name: "Mith grapple", options: ["Wield"] }], getEquipment: () => [bow] }, actions: { equipItem: async () => ({ success: true }) }, loc: tree });
+    const told = await Q.armGrapple({ sdk: fakeSdk({ getInventory: () => [{ id: 9418, name: "Mith grapple", options: ["Wield"] }], getEquipment: () => [bow] }), actions: { equipItem: async () => ({ success: true }) }, loc: tree });
     assert.deepEqual(told, { wore: [], bring: [{ name: "Mith grapple", amount: 1 }] });
 });
 
 // aq3, 24 Dec: four accounts clicked the Poison Waste's tree 110 times each with an abyssal whip in hand: "You need a crossbow equipped to do that."
 test("a tree to grapple is clicked with a crossbow and a mith grapple on; what is not in the bag is brought", async () => {
     const tree = { id: 49908, name: "Tree", options: ["Grapple"] }, on = [], bow = { id: 9185, name: "Rune crossbow", options: ["Wield"] }, hook = { id: 9419, name: "Mith grapple", options: ["Wield"] };
-    const actions = { equipItem: async i => { on.push(i.name); return { success: true }; } };
-    const go = (bag, worn, loc = tree) => Q.armGrapple({ sdk: { getInventory: () => bag, getEquipment: () => worn }, actions, loc });
+    const actions = fakeSdk({ equipItem: async i => { on.push(i.name); return { success: true }; } });
+    const go = (bag, worn, loc = tree) => Q.armGrapple({ sdk: fakeSdk({ getInventory: () => bag, getEquipment: () => worn }), actions, loc });
     assert.deepEqual(await go([bow, hook], [{ id: 4151, name: "Abyssal whip", slot: 3 }]), { wore: ["Rune crossbow", "Mith grapple"], bring: [] });
     assert.deepEqual(on, ["Rune crossbow", "Mith grapple"]);
     assert.deepEqual(await go([], [{ ...bow, slot: 3 }, { ...hook, slot: 13 }]), { wore: [], bring: [] }, "both are on already");
     assert.deepEqual(await go([], []), { wore: [], bring: [{ name: "Crossbow", amount: 1 }, { name: "Mith grapple", amount: 1 }] });
     assert.equal(await go([bow], [], { ...tree, options: ["Climb"] }), null);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Questing\.armGrapple\(\{ sdk, actions, loc \}\)[\s\S]{0,300}result\.travelItems = /);
 });
 
@@ -9049,8 +9048,8 @@ test("stood in a quest's copy with Home Teleport cooling down, it plays the guid
 test("a tile over the counter that it cannot get to after all is passed by for the next", async () => {
     let at = { x: 1500, y: 3222, z: 0 }; const walked = [], result = {};
     const clear = new Set(["1497,3224", "1499,3226", "1498,3226"]), bartender = { index: 7, name: "Bartender", x: 1499, y: 3224, z: 0 };
-    const sdk = { self: () => 1, location: () => at, projectileClear: (h, t) => clear.has(t.x + "," + t.y) };
-    const actions = { walkTo: async (x, y) => { walked.push(x + "," + y); if (y === 3224) return { success: false, message: "The door is locked." }; at = { x, y, z: 0 }; return { success: true }; } };
+    const sdk = fakeSdk({ self: () => 1, location: () => at, projectileClear: (h, t) => clear.has(t.x + "," + t.y) });
+    const actions = fakeSdk({ walkTo: async (x, y) => { walked.push(x + "," + y); if (y === 3224) return { success: false, message: "The door is locked." }; at = { x, y, z: 0 }; return { success: true }; } });
     assert.equal(await Q.overCounter({ sdk, actions, plan: async () => ({ result: "planned" }), target: bartender, result }), true);
     assert.deepEqual(walked, ["1497,3224", "1499,3226"]);
     const none = []; at = { x: 1500, y: 3222, z: 0 };
@@ -9086,7 +9085,7 @@ test("a lock of runes is worked out from how many are right and how many are in 
             g.forEach((r, i) => { if (r === code[i]) return; const at = rest.indexOf(r); if (at >= 0) { rest.splice(at, 1); near++; } });
             v[9481]++; for (let i = 0; i < 4; i++) v[9482 + i] = i < right ? 2 : i < right + near ? 1 : 0;
         };
-        const sdk = { isInterfaceOpen: g => g === 622 && open, getVarbit: id => v[id], waitForTicks: async () => {}, write: { clickComponent: press } };
+        const sdk = fakeSdk({ isInterfaceOpen: g => g === 622 && open, getVarbit: id => v[id], waitForTicks: async () => {}, write: { clickComponent: press } });
         const r = await Q.pickRunes({ sdk });
         assert.ok(r?.success && !open, JSON.stringify([code, r])); assert.ok(guesses <= 8, guesses + " guesses"); assert.equal(refused, 0);
         assert.equal(await Q.pickRunes({ sdk }), null);
@@ -9102,8 +9101,8 @@ test("a spell the step says to cast on a creature is cast, with the runes fetche
     for (const no of ["Talk to Lazim.", "Cast a charge orb spell on the obelisk.", "Kill the boneguard."]) assert.equal(Q.spellFor(no), null, no);
     // The game rolls the hit: cast again till it has gone or somebody speaks.
     let casts = 0, there = true; const ice = { index: 4, id: 3573, name: "Crust of ice", options: ["Melt"] };
-    const sdk = { getNearbyNpcs: () => (there ? [ice] : []), getDialog: () => null, waitForTicks: async () => {} };
-    const actions = { castSpell: async (n, spell) => { assert.deepEqual([n.index, spell], [4, "Fire Bolt"]); if (++casts === 3) there = false; return { success: true }; } };
+    const sdk = fakeSdk({ getNearbyNpcs: () => (there ? [ice] : []), getDialog: () => null, waitForTicks: async () => {} });
+    const actions = fakeSdk({ castSpell: async (n, spell) => { assert.deepEqual([n.index, spell], [4, "Fire Bolt"]); if (++casts === 3) there = false; return { success: true }; } });
     const r = await Q.castAt({ sdk, actions, npc: ice, text: "Cast a fire spell on the frozen fountain." });
     assert.ok(r.success); assert.equal(casts, 3);
     assert.equal(await Q.castAt({ sdk, actions, npc: ice, text: "Talk to Lazim." }), null);
@@ -9129,8 +9128,8 @@ test("a spell the step says to cast on a creature is cast, with the runes fetche
 test("a pillar in Tarn's lair is jumped to from two tiles off in a line", async () => {
     const at = { x: 3138, y: 4595, z: 1 }, walks = [];
     const free = new Set(["3138,4595", "3139,4595", "3140,4595", "3142,4595", "3144,4595"]);
-    const sdk = { self: () => 1, location: () => ({ ...at }), tileBlocked: (_, t) => !free.has(t.x + "," + t.y), waitForTicks: async () => {},
-        write: { walk: (x, y) => { walks.push([x, y]); if (Math.abs(x - at.x) < 3) { at.x = x; at.y = y; } } } };
+    const sdk = fakeSdk({ self: () => 1, location: () => ({ ...at }), tileBlocked: (_, t) => !free.has(t.x + "," + t.y), waitForTicks: async () => {},
+        write: { walk: (x, y) => { walks.push([x, y]); if (Math.abs(x - at.x) < 3) { at.x = x; at.y = y; } } } });
     const pillar = { id: 20546, name: "Pillar", x: 3142, y: 4595, z: 1 };
     assert.equal(await Q.lineUp({ sdk, loc: pillar, option: "Jump-to" }), true);
     assert.deepEqual(walks, [[3140, 4595]]);
@@ -9146,14 +9145,14 @@ test("a villager is led to a place out of sight it can walk to, not one behind a
     const me = { x: 10, y: 10, z: 0 }, options = ["Lure", "Knock-Out", "Pickpocket"], went = [];
     const it = { index: 2, name: "Villager", options, x: 11, y: 10, z: 0, chat: null, chatTick: null }, other = { ...it, index: 3, x: 14, y: 10 };
     let tick = 0, follows = false;
-    const sdk = { getNearbyNpcs: () => [it, other], self: () => ({}), location: () => ({ ...me }), tick: () => tick, tileBlocked: () => false,
+    const sdk = fakeSdk({ getNearbyNpcs: () => [it, other], self: () => ({}), location: () => ({ ...me }), tick: () => tick, tileBlocked: () => false,
         projectileClear: (h, from, to) => !(Math.min(from.x, to.x) <= 7 && Math.max(from.x, to.x) >= 11),
         planTravel: (x, y, z, { reach = 1 } = {}) => ({ result: "planned", legs: reach === 0 && x <= 7 && y > 4 ? [{ kind: "walk", tiles: [] }, { kind: "transport", transport: { menu: "Open Door" } }] : [{ kind: "walk", tiles: [] }], cost: Math.abs(x - me.x) + Math.abs(y - me.y) }),
-        waitForTicks: async n => { tick += n; if (follows) { it.x = me.x + 1; it.y = me.y; } } };
-    const actions = {
+        waitForTicks: async n => { tick += n; if (follows) { it.x = me.x + 1; it.y = me.y; } } });
+    const actions = fakeSdk({
         walkTo: async (x, y) => { went.push([x, y]); if (x <= 7 && y > 4) return { success: false }; me.x = x; me.y = y; return { success: true }; },
         interactNpc: async (n, o) => { if (o === "Lure") follows = true; if (o === "Knock-Out") { it.chat = "Zzzzzz"; it.chatTick = tick + 1; } return { success: true }; },
-    };
+    });
     const done = await Q.rob({ sdk, actions, npc: it, step: feudStep(KNOCK_OUT), talkOn: async () => {} });
     assert.equal(done.success, true, done.message);
     assert.ok(went.every(([, y]) => y <= 4), JSON.stringify(went));
@@ -9171,8 +9170,8 @@ test("Regicide: the guard's rabbit is got before the pass, not from the far side
 // Monkey Madness I, 24 December: every bot walked over the light floor to the denture crate, and the guards that calls knocked it out.
 test("the light floor in the monkeys' warehouse is gone round, and the crate's question is answered with a guard about", async () => {
     const at = { x: 2764, y: 2764, z: 0 }, stood = [];
-    const sdk = { self: () => 1, location: () => ({ ...at }), waitForTicks: async () => {},
-        write: { walk: (x, y) => { while (at.x !== x || at.y !== y) { at.x += Math.sign(x - at.x); at.y += Math.sign(y - at.y); stood.push([at.x, at.y]); } } } };
+    const sdk = fakeSdk({ self: () => 1, location: () => ({ ...at }), waitForTicks: async () => {},
+        write: { walk: (x, y) => { while (at.x !== x || at.y !== y) { at.x += Math.sign(x - at.x); at.y += Math.sign(y - at.y); stood.push([at.x, at.y]); } } } });
     const step = { do: "qh-loc", why: "DO NOT WALK ON THE LIGHT FLOOR. Search the stacked crates for monkey dentures.", at: { x: 2767, y: 2769, z: 0 } };
     assert.equal(await Q.roundFloor({ sdk, step }), true);
     // Right beside the crate: from its corner the click itself takes the last step, and that is west onto the light floor.
@@ -9184,10 +9183,10 @@ test("the light floor in the monkeys' warehouse is gone round, and the crate's q
     assert.equal(await Q.roundFloor({ sdk, step: { ...step, why: "Search the crate." } }), null);
     assert.match(pluginSource(), /await Questing\.roundFloor\(\{ sdk, step \}\)/);
 
-    const open = { getDialog: () => ({ text: "Do you want to take them?" }) };
+    const open = fakeSdk({ getDialog: () => ({ text: "Do you want to take them?" }) });
     assert.equal(Q.midTalk({ sdk: open, step, hp: 0.6 }), true);
     assert.equal(Q.midTalk({ sdk: open, step, hp: 0.2 }), false, "nearly dead: it leaves");
-    assert.equal(Q.midTalk({ sdk: { getDialog: () => null }, step, hp: 0.6 }), false);
+    assert.equal(Q.midTalk({ sdk: fakeSdk({ getDialog: () => null }), step, hp: 0.6 }), false);
     assert.equal(Q.midTalk({ sdk: open, step: { do: "buy" }, hp: 0.6 }), false);
     assert.match(pluginSource(), /if \(Questing\.midTalk\(\{ sdk, step, hp: /);
 });
@@ -9196,26 +9195,26 @@ test("the light floor in the monkeys' warehouse is gone round, and the crate's q
 test("a creature the game lets nobody cast at yet is spoken to, and then the spell is cast", async () => {
     const guard = { index: 7, id: 3570, name: "Boneguard", options: ["Talk-to"] }, did = [];
     let met = false, here = true;
-    const sdk = { getNearbyNpcs: () => here ? [guard] : [], getDialog: () => null, waitForTicks: async () => {} };
-    const actions = {
+    const sdk = fakeSdk({ getNearbyNpcs: () => here ? [guard] : [], getDialog: () => null, waitForTicks: async () => {} });
+    const actions = fakeSdk({
         castSpell: async () => { did.push("cast"); if (!met) return { success: false, reason: "not_cast", message: "Crumble Undead on Boneguard did not land" }; here = false; return { success: true }; },
         interactNpc: async (npc, option) => { did.push(option); met = true; return { success: true }; },
-    };
+    });
     const text = "Cast crumble undead on the Boneguard. Make sure you take off any armour.";
     const talkOn = async () => { did.push("talked"); };
     assert.equal((await Q.castAt({ sdk, actions, npc: guard, text, talkOn })).success, true);
     assert.deepEqual(did, ["cast", "Talk-to", "talked", "cast"]);
 
     did.length = 0; here = true;
-    const deaf = { ...actions, castSpell: async () => { did.push("cast"); return { success: false, reason: "not_cast", message: "did not land" }; } };
+    const deaf = fakeSdk({ ...actions, castSpell: async () => { did.push("cast"); return { success: false, reason: "not_cast", message: "did not land" }; } });
     assert.equal((await Q.castAt({ sdk, actions: deaf, npc: guard, text, talkOn })).success, false);
     assert.equal(did.filter(d => d === "Talk-to").length, 1, "spoken to once, not for ever");
 
     did.length = 0;
     const mute = { ...guard, options: [] };
-    assert.equal((await Q.castAt({ sdk: { ...sdk, getNearbyNpcs: () => [mute] }, actions: deaf, npc: mute, text, talkOn })).success, false);
+    assert.equal((await Q.castAt({ sdk: fakeSdk({ ...sdk, getNearbyNpcs: () => [mute] }), actions: deaf, npc: mute, text, talkOn })).success, false);
     assert.deepEqual(did, ["cast"], "nobody to talk to");
-    const poor = { ...actions, castSpell: async () => { did.push("cast"); return { success: false, reason: "no_runes", message: "You do not have enough Fire runes" }; } };
+    const poor = fakeSdk({ ...actions, castSpell: async () => { did.push("cast"); return { success: false, reason: "no_runes", message: "You do not have enough Fire runes" }; } });
     did.length = 0;
     await Q.castAt({ sdk, actions: poor, npc: guard, text, talkOn });
     assert.deepEqual(did, ["cast"], "no runes: talking helps nothing");
@@ -9224,7 +9223,7 @@ test("a creature the game lets nobody cast at yet is spoken to, and then the spe
 
 // Garden of Tranquillity, 24 December: six weeds a patch, patch after patch, until nothing more went in the bag.
 test("weeds raked on the way are dropped, unless the quest is about them", async () => {
-    const play = async (names, step) => { const dropped = []; const n = await Q.dropWeeds({ sdk: { getInventory: () => names.map(name => ({ name })), waitForTicks: async () => {} }, actions: { dropItem: async (...a) => { dropped.push(a); return { success: true }; } }, step }); return [n, dropped]; };
+    const play = async (names, step) => { const dropped = []; const n = await Q.dropWeeds({ sdk: fakeSdk({ getInventory: () => names.map(name => ({ name })), waitForTicks: async () => {} }), actions: { dropItem: async (...a) => { dropped.push(a); return { success: true }; } }, step }); return [n, dropped]; };
     const step = { do: "qh-loc", why: "Plant onions in a patch near Lyra." };
     assert.deepEqual(await play(["Rake", "Weeds", "Weeds"], step), [2, [["Weeds", "all"]]]);
     assert.deepEqual(await play(["Rake"], step), [0, []]);
@@ -9256,7 +9255,7 @@ test("the Assassin is drawn into the smoke he throws, struck there, and his vial
         let s = seed; const rnd = n => (s = (s * 1103515245 + 12345) % 2147483648) % n;
         const me = { x: 27, y: 44, z: 0 }, him = { x: 27, y: 52 }; let to = null, on = false, tick = 0, foe = 400, hp = 99, sharks = 20, smokes = [], vials = [], burst = 0, threw = -9, blows = 0;
         const beside = () => Math.abs(me.x - him.x) + Math.abs(me.y - him.y) === 1, smoked = () => smokes.some(o => o.x === him.x && o.y === him.y);
-        const sdk = { self: () => 1, tick: () => tick, location: () => ({ ...me }), getPlayer: () => ({ hitpoints: hp, maxHitpoints: 99 }), tileBlocked: (_, t) => !room(t.x, t.y),
+        const sdk = fakeSdk({ self: () => 1, tick: () => tick, location: () => ({ ...me }), getPlayer: () => ({ hitpoints: hp, maxHitpoints: 99 }), tileBlocked: (_, t) => !room(t.x, t.y),
             getInventory: () => Array.from({ length: sharks }, (_, slot) => ({ slot, id: 385, name: "Shark" })), useItem: () => { hp = Math.min(99, hp + 20); sharks--; },
             getNearbyLocs: () => smokes.map(o => ({ id: 46622, x: o.x, y: o.y, z: 0 })),
             getNearbyNpcs: () => (foe > 0 ? [{ id: 12062, index: 5, name: "Assassin", ...him, z: 0, options: ["Attack"], animation: tick - threw < 2 ? 385 : 406, animationTick: threw }] : []),
@@ -9280,15 +9279,15 @@ test("the Assassin is drawn into the smoke he throws, struck there, and his vial
                     if (on && beside()) { if (smoked()) { foe -= 18; blows++; } }
                 }
                 assert.ok(tick < 1500, "goes on for ever");
-            } };
+            } });
         const r = await Q.smokeOut({ sdk, step, edible: i => i.name === "Shark" });
         assert.ok(r?.success, JSON.stringify([seed, r, hp, foe, tick])); assert.ok(tick < 400, seed + ": " + tick + " ticks"); assert.equal(burst, 0, seed + ": stood in " + burst + " vials");
     }
-    assert.equal(await Q.smokeOut({ sdk: { getNearbyNpcs: () => [] }, step: { ...step, ids: [1] } }), null);
+    assert.equal(await Q.smokeOut({ sdk: fakeSdk({ getNearbyNpcs: () => [] }), step: { ...step, ids: [1] } }), null);
     // The guide's own id for him is another assassin's (A Kingdom Divided's, 10940): live 2026-12-26 he was struck where he dodges, 400 of 400 hitpoints to the end.
     const told = { quest: "secrets_of_the_north", option: "Attack", ids: [10940], why: "Defeat the assassin. Put the Assassin in the smoke bombs so you can hit him and dodge the poison vials he throws out." };
-    let looked = 0; await Q.smokeOut({ sdk: { getNearbyNpcs: () => { looked++; return []; } }, step: told }); assert.equal(looked, 1, "looked for");
-    await Q.smokeOut({ sdk: { getNearbyNpcs: () => { looked++; return []; } }, step: { ...told, quest: "a_kingdom_divided" } }); assert.equal(looked, 1, "that one is another");
+    let looked = 0; await Q.smokeOut({ sdk: fakeSdk({ getNearbyNpcs: () => { looked++; return []; } }), step: told }); assert.equal(looked, 1, "looked for");
+    await Q.smokeOut({ sdk: fakeSdk({ getNearbyNpcs: () => { looked++; return []; } }), step: { ...told, quest: "a_kingdom_divided" } }); assert.equal(looked, 1, "that one is another");
     assert.match(pluginSource(), /Questing\.smokeOut\(\{ sdk, step, edible \}\)/);
 });
 
@@ -9313,7 +9312,7 @@ test("no bank in reach holds only for where it looked: carried far off, it asks 
     assert.equal(Q.bankless(log.dragon_slayer_ii, 4000), true, "still down there");
     log = after(log, next, { status: "FAILED" }, 5000, briar);
     assert.equal(Q.bankless(log.dragon_slayer_ii, 6000), false);
-    assert.match(pluginSource(), /Questing\.questLogAfter\([^\n]*questTab\?\.done \?\? \[\], sdk\.location\(sdk\.self\(\)\)\)/);
+    assert.match(pluginSource(), /Questing\.questLogAfter\([^\n]*questTab\?\.done \?\? \[\], sdk\.client\.read\.location\(sdk\.client\.read\.self\(\)\)\)/);
 });
 
 // Live 2026-12-27 (Song of the Elves): the walk to a bank led out of the falls' door before it failed, "none here" was held of the ledge outside,
@@ -9352,7 +9351,7 @@ test("a sea cave to sail into is sailed into, by the boat's own port, and it goe
     assert.deepEqual(Q.boatPlanks({ ports: [], here: null, first: null, planks }), []);
     const plank = { id: 59831, name: "Gangplank", options: ["Board", "Examine"], x: 2568, y: 2295, distance: 1 }, off = { id: 59831, name: "Gangplank", options: ["Disembark"], x: 2582, y: 8605, distance: 4 };
     const locs = [], walks = [], c = client({ aboard: false, locs, boards: true, sail: () => { locs.splice(0, 9, off); return false; } });
-    const went = await c.run(step, { dock: [...near, first], walk: async at => { walks.push(at.x); if (at.x === 2568) locs.push(plank); return "ok"; } });
+    const went = await c.run(step, fakeSdk({ dock: [...near, first], walk: async at => { walks.push(at.x); if (at.x === 2568) locs.push(plank); return "ok"; } }));
     assert.deepEqual(walks, [2568], "no further than the plank it boards by");
     assert.deepEqual(went.log.map(l => l[0] + " " + (l[2] ?? "")).filter(l => /^loc/.test(l)), ["loc Board", "loc Navigate", "loc Disembark"], "taken into the cave, the way over the sea is gone: that is arriving");
     assert.match(pluginSource(), /dock: Questing\.boatPlanks\(\{ ports: /);
@@ -9362,7 +9361,7 @@ test("a sea cave to sail into is sailed into, by the boat's own port, and it goe
 test("a menu that only comes round, every line of it tried, is walked away from", async () => {
     const menu = ["Why did you join the Emissaries?", "Who do you worship?", "Tell me about the Final Dawn."], talk = (options, ends = () => false) => {
         const clicked = []; let open = true;
-        return { clicked, sdk: { getDialog: () => (open ? { kind: "options", options } : null), clickDialog: i => { clicked.push(i); if (ends(i, clicked.length)) open = false; }, continueDialog: () => {}, waitForTicks: async () => {}, getChat: () => [], getNearbyNpcs: () => [] } };
+        return { clicked, sdk: fakeSdk({ getDialog: () => (open ? { kind: "options", options } : null), clickDialog: i => { clicked.push(i); if (ends(i, clicked.length)) open = false; }, continueDialog: () => {}, waitForTicks: async () => {}, getChat: () => [], getNearbyNpcs: () => [] }) };
     };
     const tenoch = talk(menu);
     await Q.readScene({ sdk: tenoch.sdk, prefer: ["interrogate tenoch.", "tell me about the final dawn."], quiet: 4 });
@@ -9404,7 +9403,7 @@ test("its one weapon, not in hand, is never what makes room: it would be fetched
     const room = arms => Q.roomForGift(step, bag, { bank: true }, makeRoom, { all: new Map([["goblin potion(2)", 1], ["prayer potion(4)", 2]]), step: new Map(), arms });
     assert.ok(room(null).items.includes("Dragon spear"), "with another in hand it may go");
     assert.ok(!(room("Dragon spear")?.items ?? []).includes("Dragon spear"));
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /bankless: Questing\.bankless\([^\n]*\), arms: wielded && !noShot \? null : inv\.find\(i => meleeDef\(i\.name\)\)\?\.name \}\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /bankless: Questing\.bankless\([^\n]*\), arms: wielded && !noShot \? null : inv\.find\(i => meleeDef\(i\.name\)\)\?\.name \}\)/);
 });
 
 // Live 2026-12-27 (While Guthix Sleeps): "Drop some of the weights on you." with three of them, and the kind it had just dropped was fetched back, 200 times.
@@ -9435,15 +9434,15 @@ test("the Enchanted symbol: each reading leaves fewer tiles, the follower is fou
         const say = l => s.chat.push({ serial: s.serial++, text: l });
         const read = () => { const d = far(s.at, boss), was = s.last; s.last = d; s.reads++; say("The enchanted symbol is " + WORDS.find(([n]) => d < n)[1] + (was == null ? "" : d < was ? ", and warmer than last time" : d > was ? ", but colder than last time" : ", and the same temperature as last time") + "."); say("The power of the enchanted symbol hurts you in the process."); if (d < 15) s.up = true; };
         const runes = { "Air rune": 400, "Fire rune": 400, "Blood rune": 300 };
-        const sdk = { self: () => 1, tick: () => s.t, waitForTicks: async n => { s.t += n; }, location: () => s.at, getPlayer: () => ({ hitpoints: 90, maxHitpoints: 99, prayerPoints: 50 }), isPrayerActive: () => true,
+        const sdk = fakeSdk({ self: () => 1, tick: () => s.t, waitForTicks: async n => { s.t += n; }, location: () => s.at, getPlayer: () => ({ hitpoints: 90, maxHitpoints: 99, prayerPoints: 50 }), isPrayerActive: () => true,
             getInventory: () => [...s.bag.map((name, slot) => ({ name, slot, amount: 1 })), ...Object.entries(runes).map(([name, amount]) => ({ name, amount }))], getEquipment: () => s.worn.map(name => ({ id: 9, name, slot: 3 })), getChat: () => s.chat.slice(-10), getDialog: () => s.dialog,
             useItem: (slot, option) => { assert.deepEqual([s.bag[slot], option], ["Enchanted symbol", "Activate"]);
                 if (moves && s.reads === 2 && !s.moved) { s.moved = true; boss = { x: 3163, y: 3833 }; say("It appears the creatures have moved locations, the symbol glows slightly as it locates their new positions."); s.dialog = { options: [] }; return; }
                 if (menu) s.dialog = { options: ["Saradomin", "Guthix", "Zamorak", "Cancel"] }; else read(); },
             clickDialog: i => { assert.equal(i, 0); s.dialog = null; read(); }, continueDialog: () => { s.dialog = menu ? { options: ["Saradomin", "Guthix", "Zamorak", "Cancel"] } : null; if (!menu) read(); },
-            getGroundItems: () => (s.drop ? [{ name: "Justiciar's hand" }] : []), getNearbyNpcs: () => (s.up ? [{ index: 1, id: 7858, name: "Justiciar Zachariah", options: ["Attack"] }] : []), write: {} };
-        const actions = { equipItem: async i => { s.worn.push(i.name); s.bag = s.bag.filter(n => n !== i.name); return { success: true }; }, pickupItem: async () => { s.drop = false; s.bag.push("Justiciar's hand"); return { success: true }; },
-            castSpell: async (n, spell) => { s.t += 1; s.casts.push(spell); if (--s.hp <= 0) { s.up = false; s.drop = true; } return { success: true }; } };
+            getGroundItems: () => (s.drop ? [{ name: "Justiciar's hand" }] : []), getNearbyNpcs: () => (s.up ? [{ index: 1, id: 7858, name: "Justiciar Zachariah", options: ["Attack"] }] : []), write: {} });
+        const actions = fakeSdk({ equipItem: async i => { s.worn.push(i.name); s.bag = s.bag.filter(n => n !== i.name); return { success: true }; }, pickupItem: async () => { s.drop = false; s.bag.push("Justiciar's hand"); return { success: true }; },
+            castSpell: async (n, spell) => { s.t += 1; s.casts.push(spell); if (--s.hp <= 0) { s.up = false; s.drop = true; } return { success: true }; } });
         const state = {}, walk = async to => { s.at = { x: to.x, y: to.y, z: 0 }; return "ok"; };
         let turns = 0, done = null;
         for (; turns < 25 && !s.bag.includes("Justiciar's hand"); turns++) done = await M.hunt({ sdk, actions, text, state, walk, fight: o => Q.castOut({ sdk, actions, text, bonuses: () => null, eat: async () => true, ...o }) });
@@ -9519,8 +9518,8 @@ test("Darkness of Hallowvale: the tunnel on the way to the pots lies under a tab
 test("The Feud: the mayor's safe is dialled with the code the step gives, once its dial is up", async () => {
     // The server's own: a turn sooner than three ticks after the last does nothing, a seventh jams it, the right six open and close it.
     const safe = (up, wait = 1) => { let tick = 0, turned = -9, open = false, done = 0; const digits = [];
-        return { digits, sdk: { isInterfaceOpen: g => g === 330 && open && !(done && tick - done >= 9), waitForTicks: async n => { tick += n; if (up && tick >= wait) open = true; },
-            clickComponent: id => { assert.equal(id >>> 16, 330); if (!open || tick - turned < 3) return; turned = tick; digits.push((id & 0xffff) - 2); if (digits.join() === "1,1,2,3,5,8") done = tick; } } }; };
+        return { digits, sdk: fakeSdk({ isInterfaceOpen: g => g === 330 && open && !(done && tick - done >= 9), waitForTicks: async n => { tick += n; if (up && tick >= wait) open = true; },
+            clickComponent: id => { assert.equal(id >>> 16, 330); if (!open || tick - turned < 3) return; turned = tick; digits.push((id & 0xffff) - 2); if (digits.join() === "1,1,2,3,5,8") done = tick; } }) }; };
     const step = { do: "qh-loc", quest: "the_feud", why: "Search the painting to reveal the safe. Enter the code 1, 1, 2, 3, 5, 8." };
     const one = safe(true, 2);
     assert.equal((await Q.dialSafe({ sdk: one.sdk, step })).success, true);
@@ -9561,13 +9560,13 @@ test("The Final Dawn: the enforcer waiting in the far eastern room is the fight 
 
 test("Locate with a thing on the marked tile: on that very tile, its own Locate (The Final Dawn's keystone fragment)", async () => {
     let me = { x: 1511, y: 9704, z: 0 }; const used = [];
-    const sdk = { self: () => 0, location: () => me, walk: (x, y) => { me = { x, y, z: 0 }; }, waitForTicks: async () => {}, getInventory: () => [{ id: 1, name: "Knife", slot: 0 }, { id: 30961, name: "Keystone fragment", slot: 5 }],
-        useItem: (slot, option) => used.push([slot, option, me.x, me.y]) };
+    const sdk = fakeSdk({ self: () => 0, location: () => me, walk: (x, y) => { me = { x, y, z: 0 }; }, waitForTicks: async () => {}, getInventory: () => [{ id: 1, name: "Knife", slot: 0 }, { id: 30961, name: "Keystone fragment", slot: 5 }],
+        useItem: (slot, option) => used.push([slot, option, me.x, me.y]) });
     const step = { do: "qh-walk", at: { x: 1511, y: 9702, z: 0 }, why: "Locate with the keystone fragment on the marked tile north of the cooking stove." };
     assert.equal((await Q.locateHere({ sdk, step })).success, true);
     assert.deepEqual(used, [[5, "Touch", 1511, 9702]], "the client's own option: the fragment has no Locate");
     assert.equal(await Q.locateHere({ sdk, step: { ...step, why: "Go to the marked tile." } }), null);
-    assert.equal(await Q.locateHere({ sdk: { ...sdk, getInventory: () => [] }, step }), null);
+    assert.equal(await Q.locateHere({ sdk: fakeSdk({ ...sdk, getInventory: () => [] }), step }), null);
     assert.match(pluginSource(), /step\.do === "qh-walk" && \(result\.click = [^\n]*\?\? await Questing\.locateHere\(\{ sdk, step \}\)/);
 });
 
@@ -9592,14 +9591,14 @@ test("The Fremennik Exiles: what a death lost is collected from Brundt before th
 const keeper = ({ held, bag, coins = true }) => {
     let open = true, paid = false, ask = false, serial = 0; const chat = [], clicks = [];
     const say = text => chat.push({ text, serial: ++serial });
-    return { clicks, bag, held, sdk: {
+    return { clicks, bag, held, sdk: fakeSdk({
         isInterfaceOpen: g => g === 602 && open, waitForTicks: async () => {}, getInventory: () => bag.map((i, slot) => ({ ...i, slot })), getChat: () => chat, closeModal: () => { open = false; },
         getDialog: () => (ask ? { options: [{ text: "Yes, pay 50,000 x Coins." }, { text: "Yes, pay 50,000 x Coins and don't ask me again.." }, { text: "No, don't pay." }] } : null),
         clickDialog: n => { ask = false; open = true; paid = n < 2; },
         useItem: (slot, option) => { clicks.push(option + " " + bag[slot].name); bag.splice(slot, 1); },
         clickComponent: id => { assert.equal(id, 602 * 65536 + 6);
             if (!held.length) say("There's nothing to take."); else if (!paid) { if (coins) { open = false; ask = true; } else say("You don't have enough coins with you or in your bank to pay the fee."); }
-            else { while (held.length && bag.length < 28) bag.push(held.shift()); if (held.length) say("Your inventory is too full."); } } } };
+            else { while (held.length && bag.length < 28) bag.push(held.shift()); if (held.length) say("Your inventory is too full."); } } }) };
 };
 const eats = i => i.name === "Shark";
 test("What a death left with a keeper is paid for and taken, food eaten for the room", async () => {
@@ -9612,7 +9611,7 @@ test("What a death left with a keeper is paid for and taken, food eaten for the 
     assert.deepEqual(full.clicks, ["Eat Shark", "Eat Shark"]);
     const poor = keeper({ held: [{ name: "V's shield" }], bag: [], coins: false });
     assert.equal((await Q.takeBack({ sdk: poor.sdk, edible: eats })).success, false);
-    assert.equal(await Q.takeBack({ sdk: { isInterfaceOpen: () => false }, edible: eats }), null);
+    assert.equal(await Q.takeBack({ sdk: fakeSdk({ isInterfaceOpen: () => false }), edible: eats }), null);
     assert.match(pluginSource(), /Questing\.takeBack\(\{ sdk, edible/);
 });
 
@@ -9665,11 +9664,11 @@ test("a friend who fights beside it is healed with the bandages the words name, 
     const prince = { index: 5, id: 13771, name: "Prince Itzla Arkan", options: ["Talk-to", "Heal"], hitpoints: 60, maxHitpoints: 90 };
     let box = null;
     const locs = [{ name: "Medical box", key: "b", x: 1, y: 1, distance: 1, options: ["Take-from", "Take-many"] }, { name: "Medical box", key: "a", x: 9, y: 9, distance: 8, options: ["Take-from", "Take-many"] }];
-    const sdk = { getInventory: () => bag, getNearbyNpcs: () => [{ index: 1, name: "Emissary Brawler", options: ["Attack"], hitpoints: 3, maxHitpoints: 35 }, prince], getNearbyLocs: () => locs, getDialog: () => box, waitForTicks: async () => {}, write: { countDialog: n => { did.push("type " + n); const all = Math.min(n, left[at]); left[at] -= all; for (let i = 0; i < all; i++) bag.push({ slot: 1, id: 29884, name: "Bandages" }); box = { text: "box" }; } } };
+    const sdk = fakeSdk({ getInventory: () => bag, getNearbyNpcs: () => [{ index: 1, name: "Emissary Brawler", options: ["Attack"], hitpoints: 3, maxHitpoints: 35 }, prince], getNearbyLocs: () => locs, getDialog: () => box, waitForTicks: async () => {}, write: { countDialog: n => { did.push("type " + n); const all = Math.min(n, left[at]); left[at] -= all; for (let i = 0; i < all; i++) bag.push({ slot: 1, id: 29884, name: "Bandages" }); box = { text: "box" }; } } });
     let at = null;
-    const actions = {
+    const actions = fakeSdk({
         interactNpc: async (n, o) => { did.push(o + " " + n.name); bag.pop(); n.hitpoints += 18; return { success: true }; },
-        interactLoc: async (l, o) => { did.push(o + " " + l.key); at = l.key; return { success: true }; } };
+        interactLoc: async (l, o) => { did.push(o + " " + l.key); at = l.key; return { success: true }; } });
     const tend = Q.friendKeeper({ sdk, actions, text: WAVES, talkOn: async () => { box = null; } });
     assert.equal(await tend(), true);
     assert.deepEqual(did, ["Take-many b", "type 5", "Take-many a", "type 5", "Heal Prince Itzla Arkan"], "all at once (one by one took fifty ticks, and he fell); an empty box is left for the next");
@@ -9932,7 +9931,7 @@ test("Eadgar's Ruse: with its fire burnt out, the thistle goes on the trolls' ow
     assert.equal(at([26185]).text[0], text);
     assert.deepEqual([at([]).targets[0].id, at([]).targets[0].x, at([]).targets[0].y], [3769, 2849, 3678]);
     assert.equal(at([]).inventoryHighlights[0].name, "Troll thistle");
-    assert.match(pluginSource(), /sees: id => \(sdk\.getNearbyLocs\?\.\(\{ radius: 15 \}\) \?\? \[\]\)\.some\(l => l\.id === id\)/);
+    assert.match(pluginSource(), /sees: id => \(sdk\.client\.read\.getNearbyLocs\?\.\(\{ radius: 15 \}\) \?\? \[\]\)\.some\(l => l\.id === id\)/);
 });
 
 // 25 December: three bots read the notes from Weiss again and again; read, Snowflake is who to see.
@@ -9956,7 +9955,7 @@ test("food dropped for room, once the game said there is none, is not taken back
 // Enakhra's Lament, 25 December: "Someone so easy to hit isn't worth my time!", 63 times over: the prayer the step asks for went on only once something attacked.
 test("a prayer the step says to put on is on before anything attacks", async () => {
     const play = async (step, me = { x: 3105, y: 9299 }) => { const on = new Set(), did = [];
-        const sdk = { getPlayer: () => ({ prayerPoints: 99, ...me }), isPrayerActive: p => on.has(p) }, actions = { activatePrayer: async p => { on.add(p); did.push(p); }, deactivatePrayer: async p => { on.delete(p); did.push("off " + p); } };
+        const sdk = fakeSdk({ getPlayer: () => ({ prayerPoints: 99, ...me }), isPrayerActive: p => on.has(p) }), actions = fakeSdk({ activatePrayer: async p => { on.add(p); did.push(p); }, deactivatePrayer: async p => { on.delete(p); did.push("off " + p); } });
         await Q.prayThrough({ sdk, actions, step, attacker: null, state: {} }); return did; };
     const step = { do: "qh-npc", why: "Put on Protect from Melee, then talk to the Boneguard.", at: { x: 3105, y: 9297, z: 1 } };
     assert.deepEqual(await play(step), ["Protect from Melee"]);
@@ -10016,7 +10015,7 @@ test("A Kingdom Divided: Xamphur's Phantom Hands are fought, and he is while he 
     assert.deepEqual([at(copy, [10956]).targets[0].ids, H.stepFor(at(copy, [10956]) && { activeStep: at(copy, [10956]) }, {}).option], [[10955, 10956], "Attack"]);
     assert.match(at(copy, []).text[0], /^Enter the Lizard Dwelling/);
     assert.match(at({ x: 1292, y: 3660, z: 0 }, []).text[0], /^Enter the Lizard Dwelling/);
-    assert.match(pluginSource(), /seesNpc: id => \(sdk\.getNearbyNpcs\?\.\(\{ radius: 20 \}\) \?\? \[\]\)\.some\(n => n\.id === id && \(n\.hitpoints \?\? 1\) > 0\)/);
+    assert.match(pluginSource(), /seesNpc: id => \(sdk\.client\.read\.getNearbyNpcs\?\.\(\{ radius: 20 \}\) \?\? \[\]\)\.some\(n => n\.id === id && \(n\.hitpoints \?\? 1\) > 0\)/);
 });
 
 // 26 December: the notes off his table are to be read, which the guide leaves out: one bot searched it 284 times ("Hmm. I should tell Lydia about this.").
@@ -10044,7 +10043,7 @@ test("The Great Brain Robbery: the holy symbol is worn for Brother Tranquility",
 // 26 December, Ghorrock: the gate's lock came up at every click and nobody turned it. Three locks, each sent as the client's own confirm sends it
 // (six wheels, the first counting most; a way each, the first counting least, and how many).
 test("Secrets of the North: the locks of the ice dungeon are answered with the guide's codes", async () => {
-    const play = async (group, why, quest = "secrets_of_the_north") => { const sent = [], sdk = { isInterfaceOpen: g => g === group, write: { countDialog: n => sent.push(n) }, waitForTicks: async () => {} }; const got = await Q.padCode({ sdk, step: { quest, why } }); assert.deepEqual(sent, got == null ? [] : [got]); return got; };
+    const play = async (group, why, quest = "secrets_of_the_north") => { const sent = [], sdk = fakeSdk({ isInterfaceOpen: g => g === group, write: { countDialog: n => sent.push(n) }, waitForTicks: async () => {} }); const got = await Q.padCode({ sdk, step: { quest, why } }); assert.deepEqual(sent, got == null ? [] : [got]); return got; };
     assert.equal(await play(809, 'Enter the centre room. Use the code "BLOOD" to unlock the gate.'), 359470);
     assert.equal(await play(809, "Click the highlighted arrows to move the slots to the solution 'BLOOD'."), 359470);
     assert.equal(await play(809, 'Open the north chest using the code "7402".'), 740200);
@@ -10116,7 +10115,7 @@ test("Underground Pass: the robes a dead disciple of Iban leaves are picked up",
     const top = at([1033, 1035], [1492]); assert.deepEqual([top.targets[0].kind, top.targets[0].id, top.targets[0].x, top.targets[0].y, top.kind], ["item", 1035, 2160, 4645, "DetailedQuestStep"]);
     assert.equal(at([1033, 1035], [1492, 1035]).targets[0].id, 1033);
     assert.equal(at([1033, 1035], [1492, 1035, 1033]).text[0], KILL);
-    assert.match(pluginSource(), /lies: id => \(sdk\.getGroundItems\?\.\(\{ radius: 15 \}\) \?\? \[\]\)\.some\(i => i\.id === id\)/);
+    assert.match(pluginSource(), /lies: id => \(sdk\.client\.read\.getGroundItems\?\.\(\{ radius: 15 \}\) \?\? \[\]\)\.some\(i => i\.id === id\)/);
 });
 
 // Live 26 Dec, My Arm's Big Adventure: head and handle in the bag, and "nothing the words name is in view".
@@ -10139,9 +10138,9 @@ test("Lady Trahaearn's cave is left by its crevice when the step is elsewhere", 
 test("Desert Treasure II: the golem's charges are dragged to their squares and the power put on", async () => {
     const want = [5, 10, 16, 27, 33, 47, 52, 62], sim = ({ at = [0, 1, 2, 3, 4, 5, 6, 7], deaf = 0 } = {}) => {
         const s = { at: [...at], open: true, solved: false, moves: 0, shocks: 0 };
-        return { s, sdk: { isInterfaceOpen: g => g === 838 && s.open, getVarbit: id => s.at[id - 15165] ?? 0, waitForTicks: async () => {},
+        return { s, sdk: fakeSdk({ isInterfaceOpen: g => g === 838 && s.open, getVarbit: id => s.at[id - 15165] ?? 0, waitForTicks: async () => {},
             clickComponent: id => { assert.equal(id, (838 << 16) | 4); s.open = false; if ([...s.at].sort((a, b) => a - b).join() === want.join()) s.solved = true; else s.shocks++; },
-            write: { widgetDrag: (from, cell, item, to, square) => { assert.deepEqual([from, item, to], [(838 << 16) | 35, -1, (838 << 16) | 32]); if (++s.moves <= deaf) return; if (!s.at.includes(square)) s.at[cell] = square; } } } };
+            write: { widgetDrag: (from, cell, item, to, square) => { assert.deepEqual([from, item, to], [(838 << 16) | 35, -1, (838 << 16) | 32]); if (++s.moves <= deaf) return; if (!s.at.includes(square)) s.at[cell] = square; } } }) };
     };
     const why = "Drag the charges to the right tiles.";
     for (const o of [{}, { deaf: 2 }, { at: [16, 10, 27, 33, 52, 5, 62, 46] }, { at: [62, 47, 5, 0, 1, 2, 3, 4] }]) { const m = sim(o), r = await Q.powerGolem({ ...m, step: { why } }); assert.equal(r.success, true, r.message); assert.deepEqual([m.s.solved, m.s.shocks], [true, 0]); }
@@ -10155,7 +10154,7 @@ test("Desert Treasure II: the golem's charges are dragged to their squares and t
     const none = sim(); none.s.open = false; none.sdk.getNearbyLocs = () => []; assert.equal(await Q.powerGolem({ ...none, actions: {}, step: { why } }), null, "no golem here");
     assert.equal(Q.golemOpen(sim().sdk, why), true); assert.equal(Q.golemOpen(sim().sdk, "Open the door."), false);
     // The step has no thing to click: it is played as words.
-    const real = sim(), result = {}, { playWords } = require("../../../../living-player/src/LivingPlayer.plugin.js"); Object.assign(real.sdk, { getInventory: () => [], getEquipment: () => [] });
+    const real = sim(), result = {}, { playWords } = require("./fixtures/source.cjs").player(); Object.assign(real.sdk, fakeSdk({ getInventory: () => [], getEquipment: () => [] }));
     await playWords({ sdk: real.sdk, actions: {}, step: { do: "qh-words", why }, result, through: async c => c, talkOn: async () => {} }); assert.deepEqual([real.s.solved, result.click?.success, result.target], [true, true, "the golem"]);
     assert.match(pluginSource(), /\|\| Questing\.golemOpen\(sdk, step\.why\)/);
 });
@@ -10277,9 +10276,9 @@ test("a tool the arrow's work asks for is picked up off the floor beside it", as
     let bag = [], chat = [], arrow = { kind: "tile", x: 8922, y: 1650, z: 0 }, serial = 0;
     const pile = { id: 43722, name: "Essence pile (elemental)", x: 8922, y: 1650, options: ["Assemble"] };
     const lying = [{ id: 1265, name: "Bronze pickaxe", x: 8921, y: 1645, options: ["Take"] }, { id: 1755, name: "Chisel", x: 8921, y: 1644, options: ["Take"] }];
-    const sdk = { getHintArrow: () => arrow, getInventory: () => bag, getNearbyNpcs: () => [], getNearbyLocs: () => [pile], getGroundItems: () => lying, getChat: () => chat, waitForTicks: async () => {} };
-    const actions = { interactLoc: async (l, o) => { did.push(o); if (bag.length) arrow = null; else chat = [{ serial: ++serial, text: "You need a chisel to carve the essence into a guardian." }]; return { success: true }; },
-        pickupItem: async i => { did.push("take " + i.name); bag = [{ id: i.id, name: i.name, amount: 1 }]; return { success: true }; }, walkTo: async () => ({ success: true }) };
+    const sdk = fakeSdk({ getHintArrow: () => arrow, getInventory: () => bag, getNearbyNpcs: () => [], getNearbyLocs: () => [pile], getGroundItems: () => lying, getChat: () => chat, waitForTicks: async () => {} });
+    const actions = fakeSdk({ interactLoc: async (l, o) => { did.push(o); if (bag.length) arrow = null; else chat = [{ serial: ++serial, text: "You need a chisel to carve the essence into a guardian." }]; return { success: true }; },
+        pickupItem: async i => { did.push("take " + i.name); bag = [{ id: i.id, name: i.name, amount: 1 }]; return { success: true }; }, walkTo: async () => ({ success: true }) });
     const got = await Q.followArrow({ sdk, actions, text, talkOn: async () => {} });
     assert.deepEqual(did, ["Assemble", "take Chisel", "Assemble"]);
     assert.equal(got.success, true);
@@ -10314,17 +10313,17 @@ test("While Guthix Sleeps: the weight the guide says, the door that is there, an
 test("King's Ransom: the cell's lock is set to the heights the step gives, tumbler by tumbler, then tried", async () => {
     // The server's own (Keep.KingsRansom.js): a tumbler is chosen, moves one height a click, and the check opens only the right four.
     const lock = answer => { const at = [0, 2, 0, 0]; let current = 1, open = true, tries = 0;
-        return { at, tries: () => tries, sdk: { isInterfaceOpen: g => g === 588 && open, waitForTicks: async () => {}, getVarbit: id => id === 3905 ? current : at[id - 3901],
+        return { at, tries: () => tries, sdk: fakeSdk({ isInterfaceOpen: g => g === 588 && open, waitForTicks: async () => {}, getVarbit: id => id === 3905 ? current : at[id - 3901],
             clickComponent: id => { assert.equal(id >>> 16, 588); const c = id & 0xffff;
                 if (c >= 20 && c <= 23) current = c - 19; else if (c === 12) at[current - 1] = Math.min(5, at[current - 1] + 1); else if (c === 13) at[current - 1] = Math.max(0, at[current - 1] - 1);
-                else if (c === 14) { tries++; if (at.join() === answer.join()) open = false; } else assert.fail("component " + c); } } }; };
+                else if (c === 14) { tries++; if (at.join() === answer.join()) open = false; } else assert.fail("component " + c); } }) }; };
     const step = { do: "qh-words", quest: "kings_ransom", why: "Click the highlighted boxes to solve the puzzle. The solution is: Tumbler 1: 3. Tumbler 2: 1. Tumbler 3: 0. Tumbler 4: 5." };
     const one = lock([3, 1, 0, 5]);
     assert.equal((await Q.pickTumblers({ sdk: one.sdk, step })).success, true);
     assert.deepEqual([one.at, one.tries()], [[3, 1, 0, 5], 1]);
     const other = lock([5, 5, 5, 5]);
     assert.equal((await Q.pickTumblers({ sdk: other.sdk, step })).success, false, "a lock that stays shut is no success");
-    assert.equal(await Q.pickTumblers({ sdk: { ...one.sdk, isInterfaceOpen: () => false }, step }), null);
+    assert.equal(await Q.pickTumblers({ sdk: fakeSdk({ ...one.sdk, isInterfaceOpen: () => false }), step }), null);
     assert.equal(await Q.pickTumblers({ sdk: lock([0, 0, 0, 0]).sdk, step: { ...step, why: "Climb the stairs." } }), null);
     assert.match(pluginSource(), /Questing\.pickTumblers\(\{ sdk, step \}\)/);
 });
@@ -10333,7 +10332,7 @@ test("King's Ransom: the cell's lock is set to the heights the step gives, tumbl
 test("In Aid of the Myreque: on the route map that opens after the talk, the route of the weaker juvinates is chosen and travelled", async () => {
     // The server's own (Escort.InAidOfTheMyreque.js): the map opens a tick after the chat closes, and shuts six ticks after Travel.
     const map = ({ opens = 1, works = true } = {}) => { let tick = 0, shuts = Infinity; const clicks = [];
-        return { clicks, sdk: { isInterfaceOpen: g => g === 53 && tick >= opens && tick < shuts, waitForTicks: async n => { tick += n; }, clickComponent: id => { clicks.push([id >>> 16, id & 0xffff]); if (works && (id & 0xffff) === 37) shuts = tick + 6; } } }; };
+        return { clicks, sdk: fakeSdk({ isInterfaceOpen: g => g === 53 && tick >= opens && tick < shuts, waitForTicks: async n => { tick += n; }, clickComponent: id => { clicks.push([id >>> 16, id & 0xffff]); if (works && (id & 0xffff) === 37) shuts = tick + 6; } }) }; };
     const step = { do: "qh-npc", quest: "in_aid_of_the_myreque", why: "Talk to Ivan in the Myreque Hideout to temple trek with him. The long route has 4 level 50 Juvinates and the short route has 2 level 75 Juvinates." };
     const one = map();
     assert.equal((await Q.pickRoute({ sdk: one.sdk, step })).success, true);
@@ -10353,15 +10352,15 @@ test("Garden of Tranquillity: the trolley is pushed over the Lum and along the g
     // The server's own (Statues.GardenOfTranquillity.js): away from whoever pushes, one tile or four, all of them or none; over the bridge it is behind the palace.
     const game = ({ x, y, shownId = 1392, wall = () => false }) => {
         const cart = { index: 7, id: 1394, shownId, name: "Trolley", options: ["Push", "Talk-to", "Pull", "Big-push", "Place"], x, y, z: 0 }, me = { x: x - 1, y: y - 1, z: 0 }, g = { cart, placed: false, clicks: 0 };
-        g.sdk = { self: () => 1, location: () => ({ ...me }), waitForTicks: async () => {}, getNearbyNpcs: () => (g.placed ? [] : [{ ...cart }]) };
-        g.actions = { walkTo: async (tx, ty) => { me.x = tx; me.y = ty; return { success: true }; }, interactNpc: async (npc, option) => {
+        g.sdk = fakeSdk({ self: () => 1, location: () => ({ ...me }), waitForTicks: async () => {}, getNearbyNpcs: () => (g.placed ? [] : [{ ...cart }]) });
+        g.actions = fakeSdk({ walkTo: async (tx, ty) => { me.x = tx; me.y = ty; return { success: true }; }, interactNpc: async (npc, option) => {
             g.clicks++;
             if (option === "Place") { const p = shownId === 1392 ? [3233, 3233, 3487] : [3229, 3230, 3479]; g.placed = Math.max(p[0] - cart.x, cart.x - p[1], Math.abs(cart.y - p[2])) <= 1; return { success: true }; }
             const dX = cart.x - me.x, dY = cart.y - me.y, d = Math.abs(dX) >= Math.abs(dY) ? [Math.sign(dX), 0] : [0, Math.sign(dY)], n = option === "Big-push" ? 4 : 1;
             for (let i = 1; i <= n; i++) if (wall(cart.x + d[0] * i, cart.y + d[1] * i)) return { success: true };
             for (let i = 0; i < n; i++) { cart.x += d[0]; cart.y += d[1]; if (shownId === 1392 ? cart.x >= 3243 && cart.y < 3300 : cart.y === 3392) { Object.assign(cart, { x: 3214, y: 3500 }); Object.assign(me, { x: 3213, y: 3500 }); break; } }
             return { success: true };
-        } };
+        } });
         return g;
     };
     const king = game({ x: 3231, y: 3218 }), done = await Q.haul(king);
@@ -10414,7 +10413,7 @@ test("a trapdoor somebody else opened is the same trapdoor (Darkness of Hallowva
     assert.equal(H.openedAt([{ ...open, x: 3406 }], at), null, "another one, beside it");
     assert.equal(H.openedAt([{ ...open, options: ["Close"] }], at), null, "nothing to do with it but shut it");
     assert.equal(H.openedAt([open], null), null);
-    const plugin = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const plugin = require("./fixtures/source.cjs").source();
     assert.match(plugin, /Helper\.openedAt\(seen, step\.at\)/);
 });
 
@@ -10540,7 +10539,7 @@ test("a ritual fought without weapons, armour or magic has everything off but wh
     assert.deepEqual(W.takesOff(fight, [{ id: 10, name: "Amulet of glory(4)", slot: 2 }, { id: 11, name: "Berserker ring", slot: 12 }]).length, 2, "any other jewellery breaks it too");
     assert.deepEqual(W.takesOff("Defeat Snothead with your best weapons and armour.", worn), []);
     const drawn = []; const bag = [{ id: 4, name: "Abyssal whip" }];
-    const arm = text => Q.takeUpArms({ sdk: { getInventory: () => bag, getEquipment: () => [] }, text, worth: () => 80, actions: { equipItem: async re => { drawn.push(String(re)); return { success: true }; } } });
+    const arm = text => Q.takeUpArms({ sdk: fakeSdk({ getInventory: () => bag, getEquipment: () => [] }), text, worth: () => 80, actions: { equipItem: async re => { drawn.push(String(re)); return { success: true }; } } });
     assert.equal(await arm(fight), null);
     assert.deepEqual(drawn, []);
     assert.equal(await arm("Defeat Snothead."), "Abyssal whip");
@@ -10650,7 +10649,7 @@ test("a game of Runedraw played to its end is a try at the four wins it takes, n
 test("a Vampyre Juvinate is fought with the silver weapon of the bag, by its name as well as the guide's words", async () => {
     const whip = { id: 4151, name: "Abyssal whip", slot: 3 };
     const play = async ({ text, foe, bag = ["Shark", "Silverlight"], held = whip }) => Q.takeUpArms({ text, foe, needs: [], worth: i => (/whip/i.test(i.name) ? 80 : /light|sickle/i.test(i.name) ? 20 : 0),
-        sdk: { getInventory: () => bag.map((name, k) => ({ id: 100 + k, name })), getEquipment: () => (held ? [held] : []) }, actions: { equipItem: async re => ({ success: bag.some(n => re.test(n)) }) } });
+        sdk: fakeSdk({ getInventory: () => bag.map((name, k) => ({ id: 100 + k, name })), getEquipment: () => (held ? [held] : []) }), actions: { equipItem: async re => ({ success: bag.some(n => re.test(n)) }) } });
     assert.equal(await play({ text: "Defeat Gadderanks and the juvinates." }), "Silverlight");
     assert.equal(await play({ text: "Kill the juvenates.", foe: "Vampyre Juvinate" }), "Silverlight", "the guide's own spelling");
     assert.equal(await play({ text: "Kill them.", foe: "Vampyre Juvinate", bag: ["Blessed axe"] }), "Blessed axe");
@@ -10665,8 +10664,8 @@ test("a foe the guide wants a weapon's special attack on gets it, with that weap
     const text = "When Sigmund starts using protection prayers, use the ancient mace's special attack on Sigmund to remove them and then kill him.";
     const play = async ({ why = text, worn = "Ancient mace", bag = [], energy = 100, active = false, drain = 100 }) => {
         const did = []; let hand = worn;
-        const sdk = { self: () => 1, getInventory: () => bag.map((name, i) => ({ id: i + 1, name })), getEquipment: () => [{ id: 9, slot: 3, name: hand }], specialEnergy: () => energy, specialActive: () => active, special: () => (drain ? { drain } : null), waitForTicks: async () => {}, specialAttack: () => { did.push("special"); } };
-        const actions = { equipItem: async re => { const n = bag.find(b => re.test(b)); if (n) { hand = n; did.push("wields " + n); } return { success: Boolean(n) }; } };
+        const sdk = fakeSdk({ self: () => 1, getInventory: () => bag.map((name, i) => ({ id: i + 1, name })), getEquipment: () => [{ id: 9, slot: 3, name: hand }], specialEnergy: () => energy, specialActive: () => active, special: () => (drain ? { drain } : null), waitForTicks: async () => {}, specialAttack: () => { did.push("special"); } });
+        const actions = fakeSdk({ equipItem: async re => { const n = bag.find(b => re.test(b)); if (n) { hand = n; did.push("wields " + n); } return { success: Boolean(n) }; } });
         return [await Q.strikeSpecial({ sdk, actions, text: why }), did];
     };
     assert.deepEqual(await play({}), [true, ["special"]]);
@@ -10740,8 +10739,8 @@ test("back to where a quest killed it, it takes as much food as its bag has room
 const BLASTS = "Kill Chronozon in the south west corner of the Edgeville Wilderness Dungeon. You need to hit him at least once with all 4 elemental blast spell.";
 const caster = ({ lands = () => true, bag = { "Air rune": 200, "Water rune": 60, "Earth rune": 60, "Fire rune": 60, "Death rune": 60 }, foe = true } = {}) => {
     const s = { t: 0, casts: [], chat: [], ate: 0 }, npc = { index: 7, id: 2987, name: "Chronozon", x: 3087, y: 9936, z: 0 };
-    const sdk = { getInventory: () => Object.entries(bag).map(([name, amount]) => ({ name, amount })), getNearbyNpcs: () => (foe ? [npc] : []), waitForTicks: async n => { s.t += n; }, getChat: () => s.chat, getPlayer: () => ({ hitpoints: 90, maxHitpoints: 99 }) };
-    const actions = { castSpell: async (n, spell) => { s.casts.push(spell); if (lands(spell, s.casts.length)) s.chat.push({ serial: s.chat.length + 1, text: "Chronozon weakens..." }); return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: () => Object.entries(bag).map(([name, amount]) => ({ name, amount })), getNearbyNpcs: () => (foe ? [npc] : []), waitForTicks: async n => { s.t += n; }, getChat: () => s.chat, getPlayer: () => ({ hitpoints: 90, maxHitpoints: 99 }) });
+    const actions = fakeSdk({ castSpell: async (n, spell) => { s.casts.push(spell); if (lands(spell, s.casts.length)) s.chat.push({ serial: s.chat.length + 1, text: "Chronozon weakens..." }); return { success: true }; } });
     return { s, sdk, actions, npc };
 };
 test("a demon only the four blasts weaken is hit by each of them before the weapon goes on", async () => {
@@ -10765,9 +10764,9 @@ test("a demon only the four blasts weaken is hit by each of them before the weap
 test("Kolodion is fought with magic alone, in every form, out of the armour that spoils it", async () => {
     const duel = ({ runes = 40, hits = 2 } = {}) => { const s = { t: 0, casts: [], off: [] }, bag = { "Fire rune": runes * 5, "Air rune": runes * 4, "Death rune": runes };
         let form = 1605, left = hits, worn = [{ id: 1, name: "Bandos chestplate", slot: 4 }, { id: 2, name: "Amulet of fury", slot: 2 }];
-        const sdk = { getInventory: () => Object.entries(bag).filter(([, n]) => n > 0).map(([name, amount]) => ({ name, amount })), getEquipment: () => worn, waitForTicks: async n => { s.t += n; }, tick: () => s.t, getPlayer: () => ({ hitpoints: 90, maxHitpoints: 99 }),
-            getNearbyNpcs: () => (form > 1609 ? [] : [{ index: form, id: form, name: "Kolodion", options: ["Attack"] }]) };
-        const actions = { unequipItem: async i => { s.off.push(i.name); worn = worn.filter(w => w !== i); return { success: true }; }, castSpell: async (n, spell) => { s.t += 1; s.casts.push([n.id, spell]); bag["Death rune"] -= 1; if (--left <= 0) { form += 1; left = hits; } return { success: true }; } };
+        const sdk = fakeSdk({ getInventory: () => Object.entries(bag).filter(([, n]) => n > 0).map(([name, amount]) => ({ name, amount })), getEquipment: () => worn, waitForTicks: async n => { s.t += n; }, tick: () => s.t, getPlayer: () => ({ hitpoints: 90, maxHitpoints: 99 }),
+            getNearbyNpcs: () => (form > 1609 ? [] : [{ index: form, id: form, name: "Kolodion", options: ["Attack"] }]) });
+        const actions = fakeSdk({ unequipItem: async i => { s.off.push(i.name); worn = worn.filter(w => w !== i); return { success: true }; }, castSpell: async (n, spell) => { s.t += 1; s.casts.push([n.id, spell]); bag["Death rune"] -= 1; if (--left <= 0) { form += 1; left = hits; } return { success: true }; } });
         return { s, sdk, actions }; };
     const text = "Defeat Kolodion's various forms.", bonuses = i => (i.id === 1 ? [0, 0, 0, -15] : [10, 10, 10, 10]);
     const won = duel();
@@ -10829,9 +10828,9 @@ test("a letter lock that shows its letters as text is turned to a word given wit
     assert.equal(W.lockWord("Work out the solution NOW and go on."), null);
     const G = 298, uid = c => G * 65536 + c, at = [0, 0, 0, 0], log = []; let open = true;
     const parts = Array.from({ length: 57 }, (_, c) => ({ uid: uid(c), name: c >= 47 && c <= 54 ? "seer" + "abcd"[(c - 47) >> 1] + (c % 2 ? "_left" : "_right") : "part" + c }));
-    const sdk = { getInterfaces: () => (open ? [{ groupId: 162 }, { groupId: G }] : [{ groupId: 162 }]), interfaceComponents: g => (g === G ? parts : []), varbit: () => null, getVarbit: () => 0, waitForTicks: async () => {},
+    const sdk = fakeSdk({ getInterfaces: () => (open ? [{ groupId: 162 }, { groupId: G }] : [{ groupId: 162 }]), interfaceComponents: g => (g === G ? parts : []), varbit: () => null, getVarbit: () => 0, waitForTicks: async () => {},
         getWidgetText: id => { const c = id - uid(0); return c >= 43 && c <= 46 ? String.fromCharCode(65 + at[c - 43]) : ""; },
-        clickComponent: id => { const c = id - uid(0); if (c === 56) { log.push(at.map(n => String.fromCharCode(65 + n)).join("")); open = false; return; } if (c < 47 || c > 54) return; const i = (c - 47) >> 1; at[i] = (at[i] + (c % 2 ? 25 : 1)) % 26; log.push(c); } };
+        clickComponent: id => { const c = id - uid(0); if (c === 56) { log.push(at.map(n => String.fromCharCode(65 + n)).join("")); open = false; return; } if (c < 47 || c > 54) return; const i = (c - 47) >> 1; at[i] = (at[i] + (c % 2 ? 25 : 1)) % 26; log.push(c); } });
     const text = "Click on the door again, then click the highlighted arrows to solve the combination lock with solution WIND.";
     assert.equal((await Q.turnLock({ sdk, text })).success, true);
     assert.equal(log.at(-1), "WIND");
@@ -10878,8 +10877,8 @@ test("the Head Menaphite Guard's fight, once left, is started again by Maisa out
 test("in a fight whose words forbid protection prayers, none is put on, and one that is on goes off", async () => {
     const step = { quest: "beneath_cursed_sands", do: "qh-npc", option: "Attack", ids: [11529], why: "Fight the Head Menaphite Guard. This boss uses melee, and can hit up to 16. DO NOT USE ANY OVERHEAD PROTECTION PRAYERS, OR YOU WILL GET HIT FOR 1/3RD OF YOUR HITPOINTS" };
     const on = new Set(), did = [], guard = { id: 11529, name: "Head Menaphite Guard" };
-    const sdk = { getPlayer: () => ({ prayerPoints: 50 }), isPrayerActive: p => on.has(p) };
-    const actions = { activatePrayer: async p => { did.push("+" + p); on.add(p); }, deactivatePrayer: async p => { did.push("-" + p); on.delete(p); } };
+    const sdk = fakeSdk({ getPlayer: () => ({ prayerPoints: 50 }), isPrayerActive: p => on.has(p) });
+    const actions = fakeSdk({ activatePrayer: async p => { did.push("+" + p); on.add(p); }, deactivatePrayer: async p => { did.push("-" + p); on.delete(p); } });
     await Q.prayThrough({ sdk, actions, step, attacker: guard, state: {}, shield: "Protect from Melee" });
     assert.deepEqual(did, []);
     on.add("Protect from Melee");
@@ -10893,9 +10892,9 @@ test("in a fight whose words forbid protection prayers, none is put on, and one 
 test("a box that asks with buttons of its own is answered by them, and one without is continued", async () => {
     const run = async (buttons, prefer = ["yes"]) => {
         let tick = 0, open = true; const sent = [];
-        const sdk = { tick: () => tick, waitForTicks: async n => { tick += n; }, getChat: () => [], getNearbyNpcs: () => [], getDialog: () => (open ? { kind: "item", item: "Monkey dentures", text: "Do you wish to take one?" } : null),
+        const sdk = fakeSdk({ tick: () => tick, waitForTicks: async n => { tick += n; }, getChat: () => [], getNearbyNpcs: () => [], getDialog: () => (open ? { kind: "item", item: "Monkey dentures", text: "Do you wish to take one?" } : null),
             getWidgetScripts: () => [{ scriptId: 2868, args: ["No|Yes"] }, { scriptId: 1, args: ["a|b"] }, { scriptId: 2868, args: [buttons] }],
-            send: m => { sent.push(m); if (m.childIndex != null) open = false; }, continueDialog: () => { sent.push("continue"); if (!buttons.includes("|")) open = false; } };
+            send: m => { sent.push(m); if (m.childIndex != null) open = false; }, continueDialog: () => { sent.push("continue"); if (!buttons.includes("|")) open = false; } });
         await Q.readScene({ sdk, prefer }); return sent;
     };
     assert.deepEqual(await run("No|Yes"), [{ type: "dialogue_continue", widgetId: 193 << 16, childIndex: 1 }]);
@@ -10906,18 +10905,18 @@ test("a box that asks with buttons of its own is answered by them, and one witho
 test("nor against him while the talk that began the fight is still the step; and a talk that ends in blows is over", async () => {
     const step = { quest: "beneath_cursed_sands", do: "qh-npc", option: "Talk-to", ids: [11474], why: "Talk to Maisa outside the necropolis." };
     const on = new Set(["Protect from Melee"]), did = [];
-    const psdk = { getPlayer: () => ({ prayerPoints: 50 }), isPrayerActive: p => on.has(p) };
-    const actions = { activatePrayer: async p => { did.push("+" + p); on.add(p); }, deactivatePrayer: async p => { did.push("-" + p); on.delete(p); } };
+    const psdk = fakeSdk({ getPlayer: () => ({ prayerPoints: 50 }), isPrayerActive: p => on.has(p) });
+    const actions = fakeSdk({ activatePrayer: async p => { did.push("+" + p); on.add(p); }, deactivatePrayer: async p => { did.push("-" + p); on.delete(p); } });
     await Q.prayThrough({ sdk: psdk, actions, step, attacker: { id: 11529, name: "Head Menaphite Guard" }, state: {}, shield: "Protect from Melee" });
     assert.deepEqual(did, ["-Protect from Melee"]);
     await Q.prayThrough({ sdk: psdk, actions, step, attacker: { id: 4185, name: "Jackal" }, state: {}, shield: "Protect from Melee" });
     assert.deepEqual(did.slice(1), ["+Protect from Melee"], "against others as before");
     const talk = async struck => {
-        let tick = 0; const sdk = { tick: () => tick, waitForTicks: async n => { tick += n; }, getChat: () => [], getNearbyNpcs: () => [], getDialog: () => (tick < 3 ? { kind: "npc", text: "Here they come " + tick } : null), continueDialog: () => {} };
+        let tick = 0; const sdk = fakeSdk({ tick: () => tick, waitForTicks: async n => { tick += n; }, getChat: () => [], getNearbyNpcs: () => [], getDialog: () => (tick < 3 ? { kind: "npc", text: "Here they come " + tick } : null), continueDialog: () => {} });
         await Q.readScene({ sdk, struck: () => struck && tick >= 4 }); return tick;
     };
     assert.ok(await talk(true) <= 7, "it fights back at once"); assert.ok(await talk(false) >= 18, "a pause is waited out as before");
-    assert.match(pluginSource(), /struck: \(\) => \{ const me = sdk\.getPlayer\?\.\(\) \?\? \{\}; return Danger\.inCopy\(me\) && Danger\.threats/);
+    assert.match(pluginSource(), /struck: \(\) => \{ const me = sdk\.client\.read\.getPlayer\?\.\(\) \?\? \{\}; return Danger\.inCopy\(me\) && Danger\.threats/);
 });
 
 // Live 2026-12-26, While Guthix Sleeps: a weight to take, and the bot north of the broken wall: "I can't reach that!" 130 times over.
@@ -10985,7 +10984,7 @@ test("the guards that must fall first are fought with their master still on it",
     const Q = require("../../../../living-player/src/Questing.LivingPlayer.js");
     const npc = (index, id, facing) => ({ index, id, name: id === 8244 ? "Ranis Drakan" : "Vyrewatch", options: ["Attack"], hitpoints: 100, x: 3649, y: 3227, distance: index, interactingIndex: facing, interactingPlayer: facing >= 0 });
     const seen = [npc(1, 8244, 7), npc(2, 8256, 9), npc(3, 8257, -1)];
-    const sdk = { getPlayer: () => ({ index: 7 }), getNearbyNpcs: () => seen, waitForTicks: async () => {}, npcsNear: () => [], self: () => ({}), inMulti: () => false, location: () => ({ x: 3649, y: 3227, z: 0 }) };
+    const sdk = fakeSdk({ getPlayer: () => ({ index: 7 }), getNearbyNpcs: () => seen, waitForTicks: async () => {}, npcsNear: () => [], self: () => ({}), inMulti: () => false, location: () => ({ x: 3649, y: 3227, z: 0 }) });
     const shows = (n, ids) => ids.includes(n.id), find = list => list[0];
     const step = Q.guardsFirst({ do: "qh-npc", quest: "taste_of_hope", option: "Attack", ids: [8244], why: "Defeat Ranis.", at: { x: 3649, y: 3227, z: 0 } }, { npcs: seen });
     assert.equal((await Q.freeTarget({ sdk, step, shows, find })).npc?.index, 3, "not the one that is on another player");
@@ -11023,11 +11022,11 @@ test("the mausoleum's lock is starred to its sums, whatever was starred or cross
     const world = (cells, { marked = 0, flagged = 0, deaf = false } = {}) => {
         const at = (r, c) => 1 << (r * 5 + c), five = [0, 1, 2, 3, 4], sums = bits => [...five.map(c => five.reduce((n, r) => n + (bits & at(r, c) ? r + 1 : 0), 0)), ...five.map(r => five.reduce((n, c) => n + (bits & at(r, c) ? c + 1 : 0), 0))];
         const want = sums(cells), clicks = []; let open = true;
-        return { clicks, open: () => open, sdk: { isInterfaceOpen: g => g === 665 && open, getVarp: v => (v === 2715 ? marked : v === 2716 ? flagged : 0), waitForTicks: async () => {},
+        return { clicks, open: () => open, sdk: fakeSdk({ isInterfaceOpen: g => g === 665 && open, getVarp: v => (v === 2715 ? marked : v === 2716 ? flagged : 0), waitForTicks: async () => {},
             getWidgetText: id => { assert.equal(id >> 16, 665); const c = id & 0xffff; return String(want[c >= 26 ? c - 26 + 5 : c - 19]); },
             clickComponentWithOption: (id, option, slot) => { assert.deepEqual([id, option], [(665 << 16) | 32, 1]); clicks.push(slot); if (deaf) return; const bit = 1 << slot;
                 if (marked & bit) { marked &= ~bit; flagged |= bit; } else if (flagged & bit) flagged &= ~bit; else marked |= bit;
-                if (sums(marked).join() === want.join()) open = false; } } };
+                if (sums(marked).join() === want.join()) open = false; } }) };
     };
     let seed = 7; const next = () => (seed = (seed * 48271) % 2147483647) & 0x1ffffff;
     for (let n = 0; n < 60; n++) {
@@ -11099,8 +11098,8 @@ test("the Meiyerditch mine is worked off: a pickaxe from a miner, the ore into t
 test("a monster only an item finishes gets it when it is all but dead, and not before: a cooler used early is lost", async () => {
     const used = [], bag = [{ slot: 0, id: 385, name: "Shark" }, { slot: 1, id: 6696, name: "Ice cooler" }], lizard = { index: 7, id: 458, name: "Lizard", options: ["Attack"], hitpoints: 40, maxHitpoints: 40 };
     let npcs = [lizard], ticks = 0;
-    const sdk = { getInventory: () => bag, getNearbyNpcs: () => npcs, getPlayer: () => ({ targetIndex: 7 }), getDialog: () => null, waitForTicks: async n => { ticks += n; lizard.hitpoints = Math.max(0, lizard.hitpoints - 6); } };
-    const actions = { useItemOnNpc: async (i, n) => { used.push([i.name, n.index, n.hitpoints]); npcs = []; return { success: true }; } };
+    const sdk = fakeSdk({ getInventory: () => bag, getNearbyNpcs: () => npcs, getPlayer: () => ({ targetIndex: 7 }), getDialog: () => null, waitForTicks: async n => { ticks += n; lizard.hitpoints = Math.max(0, lizard.hitpoints - 6); } });
+    const actions = fakeSdk({ useItemOnNpc: async (i, n) => { used.push([i.name, n.index, n.hitpoints]); npcs = []; return { success: true }; } });
     const finish = Q.finisher({ sdk, actions, index: 7 });
     assert.equal(await finish(), false, "whole");
     lizard.hitpoints = 4; assert.equal(await finish(), false, "a health bar is no exact count: not on the edge");
@@ -11119,8 +11118,8 @@ test("a monster only an item finishes gets it when it is all but dead, and not b
 const IVAN = "Kill the vyrewatches around Ivan.", BACK_TO_IVAN = "Talk to Ivan in the Myreque Hideout below Old Man Ral's home in Meiyerditch to return to the Castle Drakan courtyard.";
 test("Ivan is fed from the bag while the vyrewatches are on him, not while he is in shock, and well before two bursts would kill him", async () => {
     let tick = 0, shock = true; const did = [], bag = [{ slot: 0, id: 385, name: "Shark" }, { slot: 1, id: 385, name: "Shark" }, { slot: 2, id: 1, name: "Rope" }], ivan = { index: 5, id: 15861, name: "Ivan Strom", options: ["Heal"], hitpoints: 80, maxHitpoints: 90 };
-    const sdk = { tick: () => tick, getInventory: () => bag, getNearbyNpcs: () => [ivan], getNearbyLocs: () => [], getDialog: () => null, waitForTicks: async n => { tick += n; } };
-    const actions = { interactNpc: async (n, o) => { did.push(tick + " " + o); tick += 1; if (!shock) { bag.shift(); n.hitpoints += 15; } return { success: true }; }, interactLoc: async () => assert.fail("no box of bandages") };
+    const sdk = fakeSdk({ tick: () => tick, getInventory: () => bag, getNearbyNpcs: () => [ivan], getNearbyLocs: () => [], getDialog: () => null, waitForTicks: async n => { tick += n; } });
+    const actions = fakeSdk({ interactNpc: async (n, o) => { did.push(tick + " " + o); tick += 1; if (!shock) { bag.shift(); n.hitpoints += 15; } return { success: true }; }, interactLoc: async () => assert.fail("no box of bandages") });
     const tend = Q.friendKeeper({ sdk, actions, text: IVAN, talkOn: async () => {} });
     assert.equal(await tend(), false, "well enough");
     ivan.hitpoints = 70;
@@ -11148,10 +11147,10 @@ test("before it goes back to Ivan's fight it packs a full load of food, out of t
 // Live 2026-12-26, While Guthix Sleeps: "Use NPC Contact to talk to Cyrisus." lights the place in the spell's list; with the list shut, two bots clicked the altar beside them 41 times.
 test("NPC Contact is cast for its list to open, the one it wants is picked, and then talked to", async () => {
     let tick = 0, open = -1, answered = false; let spells = ["Astral Contact"]; const did = [], clicks = [{ id: (75 << 16) | 44, child: -1, itemId: -1 }];
-    const sdk = (casts = true) => ({ tick: () => tick, isInterfaceOpen: id => id === 75 && open >= 0 && tick >= open, getDialog: () => (answered ? { kind: "npc" } : null), waitForTicks: async n => { tick += n; },
+    const sdk = (casts = true) => (fakeSdk({ tick: () => tick, isInterfaceOpen: id => id === 75 && open >= 0 && tick >= open, getDialog: () => (answered ? { kind: "npc" } : null), waitForTicks: async n => { tick += n; },
         write: { spellOnTarget: s => { if (!spells.includes(s)) throw new Error('No spell named "' + s + '" in the cache'); did.push("cast " + s); if (casts) open = tick + 3; },
             // The game hears the list's own script only (its component 4, no op) with the contact's id and tier; a click on the name's part is nothing to it.
-            localTrigger: (id, child, item, op, args) => { did.push("pick " + (id >>> 16) + ":" + (id & 0xffff) + " op " + op + " " + [...args].join(",")); answered = true; } }, clickComponent: () => { did.push("click"); } });
+            localTrigger: (id, child, item, op, args) => { did.push("pick " + (id >>> 16) + ":" + (id & 0xffff) + " op " + op + " " + [...args].join(",")); answered = true; } }, clickComponent: () => { did.push("click"); } }));
     const talks = [], talkOn = async () => { talks.push(tick); }, text = "Use NPC Contact to talk to Cyrisus.";
     const r = await Q.callUp({ sdk: sdk(), text, clicks, talkOn });
     assert.equal(r.success, true, r.message); assert.deepEqual(did, ["cast Astral Contact", "pick 75:4 op 0 26,0"], "the name it has now"); assert.equal(talks.length, 1);
@@ -11176,9 +11175,9 @@ test("people speaking over their heads after a talk are the scene going on; some
         const npcs = () => { const on = tick - start; return [
             { index: 1, name: "My Arm", chat: on > 12 && !babbler ? "My Arm want goutweed!" : null, chatTick: on > 12 && !babbler && (on < 120 || endless) ? start + Math.floor(on / 12) * 12 : on >= 120 && !babbler ? start + 108 : null },
             { index: 2, name: "Barker", chat: babbler ? "Fresh fish!" : null, chatTick: babbler ? start - 4 + Math.floor((on + 4) / 8) * 8 : null }]; };
-        const sdk = { tick: () => tick, waitForTicks: async n => { tick += n; }, getChat: () => [], getNearbyNpcs: npcs,
+        const sdk = fakeSdk({ tick: () => tick, waitForTicks: async n => { tick += n; }, getChat: () => [], getNearbyNpcs: npcs,
             getDialog: () => { const on = tick - start; return on < 2 ? { kind: "npc", text: "It may still become diseased." } : on >= 125 && !gave && !endless ? { kind: "npc", text: "Lots more hardy gout tubers." } : null; },
-            continueDialog: () => { if (tick - start >= 125) gave = true; } };
+            continueDialog: () => { if (tick - start >= 125) gave = true; } });
         await Q.readScene({ sdk }); return { gave, ticks: tick - start };
     };
     assert.equal((await run()).gave, true, "it waited for the end of the scene");
@@ -11191,9 +11190,9 @@ test("the words of somebody out of view, in the chat box under their name, are t
     const run = async words => {
         let tick = 100, gave = false; const start = tick;
         const chat = () => Array.from({ length: Math.min(28, Math.floor((tick - start) / 4)) }, (_, i) => ({ serial: i + 1, type: "game", text: words, tick: start + 4 * (i + 1) }));
-        const sdk = { tick: () => tick, waitForTicks: async n => { tick += n; }, getChat: ({ limit }) => chat().slice(-limit), getNearbyNpcs: () => [],
+        const sdk = fakeSdk({ tick: () => tick, waitForTicks: async n => { tick += n; }, getChat: ({ limit }) => chat().slice(-limit), getNearbyNpcs: () => [],
             getDialog: () => { const on = tick - start; return on < 2 ? { kind: "npc", text: "It may still become diseased." } : on >= 115 && !gave ? { kind: "npc", text: "Lots more hardy gout tubers." } : null; },
-            continueDialog: () => { if (tick - start >= 115) gave = true; } };
+            continueDialog: () => { if (tick - start >= 115) gave = true; } });
         await Q.readScene({ sdk }); return { gave, ticks: tick - start };
     };
     assert.equal((await run("My Arm: Still want goutweed!")).gave, true, "it waited for the end of the scene");
@@ -11204,10 +11203,10 @@ test("the words of somebody out of view, in the chat box under their name, are t
 test("a scene of quick lines, heard and read, is waited out to its end; talk without an end is not", async () => {
     const run = async endless => {
         let tick = 100, gave = false; const start = tick, on = () => tick - start, said = () => (on() < 160 || endless ? Math.floor(on() / 2) : 80);
-        const sdk = { tick: () => tick, waitForTicks: async n => { tick += n; }, getChat: () => [{ serial: said(), type: "game", text: "My Arm: Ow!", tick: start + said() * 2 }],
+        const sdk = fakeSdk({ tick: () => tick, waitForTicks: async n => { tick += n; }, getChat: () => [{ serial: said(), type: "game", text: "My Arm: Ow!", tick: start + said() * 2 }],
             getNearbyNpcs: () => [{ index: 1, name: "My Arm", chat: "Ow!", chatTick: on() < 2 ? null : start + said() * 2 }],
             getDialog: () => (on() < 2 ? { kind: "npc", text: "It may still become diseased." } : on() >= 165 && !gave && !endless ? { kind: "npc", text: "Lots more hardy gout tubers." } : null),
-            continueDialog: () => { if (on() >= 165) gave = true; } };
+            continueDialog: () => { if (on() >= 165) gave = true; } });
         await Q.readScene({ sdk }); return { gave, ticks: on() };
     };
     assert.equal((await run(false)).gave, true, "it waited for the end of the scene");
@@ -11226,10 +11225,10 @@ test("the barge to Fossil Island is steered by its gauge while the crew is out c
             bearing = Math.max(-59, Math.min(41, bearing + Math.round((prevailing + Math.round((rnd() * 2 - 1) * 3)) * 2 / 3) + (steer === 1 ? 4 : steer === 2 ? -4 : 0)));
             if (progress >= 100) over = "arrived"; else if (off >= 20) over = "lost";
         };
-        const sdk = { tick: () => tick, getChat: () => [], getNearbyNpcs: () => [], isInterfaceOpen: id => id === 604 && !asked && !over, waitForTicks: async n => { for (let i = 0; i < n; i++) if (++tick % 4 === 0 && !asked && !over) update(); },
+        const sdk = fakeSdk({ tick: () => tick, getChat: () => [], getNearbyNpcs: () => [], isInterfaceOpen: id => id === 604 && !asked && !over, waitForTicks: async n => { for (let i = 0; i < n; i++) if (++tick % 4 === 0 && !asked && !over) update(); },
             getWidgetScripts: () => [{ scriptId: 1993, args: [G | 8, north + step * bearing, G | 28, G | 21, G | 14, 1, G | 37, steer] }],
             getDialog: () => (asked ? { kind: "npc", text: "Take the controls!" } : null), continueDialog: () => { asked = false; },
-            clickComponent: id => { if (id === (G | 38)) steer = steer === 1 ? 0 : 2; else if (id === (G | 39)) steer = steer === 2 ? 0 : 1; else assert.fail("clicked " + (id & 0xffff)); } };
+            clickComponent: id => { if (id === (G | 38)) steer = steer === 1 ? 0 : 2; else if (id === (G | 39)) steer = steer === 2 ? 0 : 1; else assert.fail("clicked " + (id & 0xffff)); } });
         await Q.readScene({ sdk }); return over;
     };
     const ends = []; for (let s = 1; s <= 20; s++) ends.push(await voyage(s * 7919));
@@ -11272,8 +11271,8 @@ test("the broken egg (Scrambled!): each piece goes upright to its spot, and what
     const triggerInts = data => { const out = []; let v = 0, shift = 0; for (const b of data) { v |= (b & 127) << shift; shift += 7; if (b & 128) continue; out.push((v >>> 1) ^ -(v & 1)); v = 0; shift = 0; } return out; };
     const world = ({ mask = 0, deaf = false } = {}) => {
         const sent = []; let done = mask, open = true;
-        return { sent, sdk: { isInterfaceOpen: g => g === 922 && open, getVarp: v => (v === 4749 ? done : 0), waitForTicks: async () => {},
-            send: ({ type, widgetId: id, childIndex: slot, opcodeParam: op, argsData: data }) => { assert.equal(type, "local_trigger"); assert.deepEqual([id, op], [(922 << 16) | 7, -1829057600], "the client script's own message, no click on an option"); const args = triggerInts(data); assert.equal(args[0], slot); assert.equal(args[3], 0, "upright"); sent.push([slot, args[1], args[2]]); if (deaf) return; done |= 1 << slot; if (done === (1 << 26) - 1) open = false; } } };
+        return { sent, sdk: fakeSdk({ isInterfaceOpen: g => g === 922 && open, getVarp: v => (v === 4749 ? done : 0), waitForTicks: async () => {},
+            send: ({ type, widgetId: id, childIndex: slot, opcodeParam: op, argsData: data }) => { assert.equal(type, "local_trigger"); assert.deepEqual([id, op], [(922 << 16) | 7, -1829057600], "the client script's own message, no click on an option"); const args = triggerInts(data); assert.equal(args[0], slot); assert.equal(args[3], 0, "upright"); sent.push([slot, args[1], args[2]]); if (deaf) return; done |= 1 << slot; if (done === (1 << 26) - 1) open = false; } }) };
     };
     const fresh = world(), got = await Q.mendEgg({ sdk: fresh.sdk });
     assert.equal(got.success, true, got.message);
@@ -11285,7 +11284,7 @@ test("the broken egg (Scrambled!): each piece goes upright to its spot, and what
     const deaf = world({ deaf: true });
     assert.equal((await Q.mendEgg({ sdk: deaf.sdk })).success, false);
     assert.ok(deaf.sent.length <= 26 * 3, "gives up");
-    assert.equal(await Q.mendEgg({ sdk: { ...fresh.sdk, isInterfaceOpen: () => false } }), null, "no egg open");
+    assert.equal(await Q.mendEgg({ sdk: fakeSdk({ ...fresh.sdk, isInterfaceOpen: () => false }) }), null, "no egg open");
     assert.match(pluginSource(), /await Questing\.mendEgg\(\{ sdk \}\)/);
 });
 // Live 2026-12-26: four bots let the duck go again and again and left the boat, the duck swimming off without them.
@@ -11300,16 +11299,16 @@ test("Current Affairs: the duck let go is sailed after, and collected from the d
 // Live 2026-12-26 (the Ancient Guardian, whole again each time): a bite takes the player off its foe, and only a foe that sets off its retaliation brings it back.
 test("a quest's fight goes on after a bite: off its foe for a tick, it clicks it again", async () => {
     let tick = 0, target = 7; const clicks = [];
-    const sdk = { getDialog: () => null, tick: () => tick, getPlayer: () => ({ targetIndex: target }), getNearbyNpcs: () => [{ index: 7, hitpoints: 100 }],
-        waitForTicks: async n => { tick += n; if (tick === 10) target = -1; } };
+    const sdk = fakeSdk({ getDialog: () => null, tick: () => tick, getPlayer: () => ({ targetIndex: target }), getNearbyNpcs: () => [{ index: 7, hitpoints: 100 }],
+        waitForTicks: async n => { tick += n; if (tick === 10) target = -1; } });
     const again = async n => { clicks.push([tick, n.index]); target = n.index; };
     assert.equal(await Q.fightOut({ sdk, index: 7, most: 30, again }), "still there");
     assert.equal(clicks.length, 1); assert.ok(clicks[0][0] >= 10 && clicks[0][0] <= 12, "at once: " + clicks[0]); assert.equal(clicks[0][1], 7);
     clicks.length = 0; tick = 0; target = 7;
-    await Q.fightOut({ sdk: { ...sdk, waitForTicks: async n => { tick += n; } }, index: 7, most: 30, again });
+    await Q.fightOut({ sdk: fakeSdk({ ...sdk, waitForTicks: async n => { tick += n; } }), index: 7, most: 30, again });
     assert.equal(clicks.length, 0, "on it still");
     const deaf = []; target = -1; tick = 0;
-    await Q.fightOut({ sdk: { ...sdk, waitForTicks: async n => { tick += n; } }, index: 7, most: 30, again: async n => { deaf.push(n.index); } });
+    await Q.fightOut({ sdk: fakeSdk({ ...sdk, waitForTicks: async n => { tick += n; } }), index: 7, most: 30, again: async n => { deaf.push(n.index); } });
     assert.ok(deaf.length > 1 && deaf.length <= 12, "not every tick when it does not take: " + deaf.length);
 });
 // Live 2026-12-26: four bots ran from the araxytes back into the cave, off the very way out, until they died there with the note.
@@ -11357,7 +11356,7 @@ test("a wave is fought on to the next brawler, and the friend is healed between:
     const WAVES = "Defeat the waves of enemies. Use Protect from Melee. You can heal yourself and the prince using bandages from the chests in the area.";
     let tick = 0; const did = [], foe = (index, hitpoints, options, distance) => ({ index, id: 13773 + index % 5, name: "Emissary Brawler", x: 5, y: 5, hitpoints, options, distance });
     const beaten = foe(1, 0, [], 1), waits = foe(9, 35, [], 1), nextOne = foe(2, 35, ["Attack"], 3), last = foe(3, 35, ["Attack"], 5);
-    const sdk = { getDialog: () => null, waitForTicks: async n => { tick += n; }, getNearbyNpcs: () => [beaten, waits, ...(tick < 5 ? [nextOne] : [{ ...nextOne, hitpoints: 0, options: [] }]), ...(tick < 9 ? [last] : [])] };
+    const sdk = fakeSdk({ getDialog: () => null, waitForTicks: async n => { tick += n; }, getNearbyNpcs: () => [beaten, waits, ...(tick < 5 ? [nextOne] : [{ ...nextOne, hitpoints: 0, options: [] }]), ...(tick < 9 ? [last] : [])] });
     const step = { do: "qh-npc", quest: "the_heart_of_darkness", why: WAVES };
     const end = await Q.fightOut({ sdk, index: 1, most: 40, adds: Q.summonedBy(step), again: async n => { did.push(n.index); }, flee: async () => tick === 2 && (tick++, did.push("heals"), true) });
     assert.deepEqual(did, [2, "heals", 2, 3]);
@@ -11367,17 +11366,17 @@ test("a wave is fought on to the next brawler, and the friend is healed between:
 });
 test("a foe that shows no health for a moment between two forms is still its fight", async () => {
     let tick = 0; const boss = () => ({ index: 1, id: 5, x: 5, y: 5, hitpoints: tick < 3 ? 0 : 200, options: tick < 3 ? [] : ["Attack"] });
-    assert.equal(await Q.fightOut({ sdk: { getDialog: () => null, waitForTicks: async n => { tick += n; }, getNearbyNpcs: () => [boss()] }, index: 1, most: 20 }), "still there");
+    assert.equal(await Q.fightOut({ sdk: fakeSdk({ getDialog: () => null, waitForTicks: async n => { tick += n; }, getNearbyNpcs: () => [boss()] }), index: 1, most: 20 }), "still there");
 });
 test("a boss's burst is run from while what he summoned is fought too", async () => {
     let tick = 0; const did = [], boss = { index: 1, id: 11483, x: 5, y: 5, hitpoints: 600 }, rift = { index: 2, id: 11485, x: 7, y: 5, hitpoints: 20 };
-    const sdk = { getDialog: () => null, waitForTicks: async n => { tick += n; }, getNearbyNpcs: () => [boss, rift] };
+    const sdk = fakeSdk({ getDialog: () => null, waitForTicks: async n => { tick += n; }, getNearbyNpcs: () => [boss, rift] });
     await Q.fightOut({ sdk, index: 1, most: 10, adds: n => n.id === 11485, again: async n => { did.push(n.index); }, flee: async () => tick === 3 && (tick++, did.push("ran"), true) });
     assert.deepEqual(did, [2, "ran", 2]);
 });
 test("the Champion of Scabaras is prayed against by where he stands: he strikes who is beside him, and casts at who is not", async () => {
     const step = { do: "qh-npc", option: "Attack", quest: "beneath_cursed_sands", ids: [11483], why: "Fight the Champion of Scabaras. Protect from Magic, and keep 4+ tiles distance at all times." };
-    const at = async (x, y, s = step, level = 70) => { const on = [], sdk = { getPlayer: () => ({ x: 10, y: 10, prayerPoints: 40 }), getSkill: () => ({ baseLevel: level }), isPrayerActive: () => false };
+    const at = async (x, y, s = step, level = 70) => { const on = [], sdk = fakeSdk({ getPlayer: () => ({ x: 10, y: 10, prayerPoints: 40 }), getSkill: () => ({ baseLevel: level }), isPrayerActive: () => false });
         await Q.prayThrough({ sdk, actions: { activatePrayer: async p => { on.push(p); } }, step: s, attacker: { id: 11483, name: "Champion of Scabaras", x, y }, state: {} }); return on; };
     assert.deepEqual(await at(11, 10), ["Protect from Melee"]);
     assert.deepEqual(await at(11, 11), ["Protect from Magic"], "a corner is not beside him"); assert.deepEqual(await at(14, 10), ["Protect from Magic"]);
@@ -11428,10 +11427,10 @@ test("Sins of the Father: the way into Darkmeyer waits for the vyre noble clothe
 test("a box that stays up while the scene's people go on speaking is no reason to leave; one that stays up in silence is", async () => {
     const run = async (speaks, by) => {
         let tick = 100, gave = false, clicks = 0; const start = tick, on = () => tick - start, said = () => (speaks ? Math.floor(Math.min(on(), 75) / 4) : 0);
-        const sdk = { tick: () => tick, waitForTicks: async n => { tick += n; }, getChat: () => (by === "chat" && said() ? [{ serial: said(), type: "game", text: "My Arm: Ow!", tick: start + said() * 4 }] : []),
+        const sdk = fakeSdk({ tick: () => tick, waitForTicks: async n => { tick += n; }, getChat: () => (by === "chat" && said() ? [{ serial: said(), type: "game", text: "My Arm: Ow!", tick: start + said() * 4 }] : []),
             getNearbyNpcs: () => (by === "head" ? [{ index: 1, name: "My Arm", chat: "Ow!", chatTick: said() ? start + said() * 4 : null }] : []),
             getDialog: () => (on() >= 80 ? (gave ? null : { kind: "npc", text: "Lots more hardy gout tubers." }) : { kind: "npc", text: "It may still become diseased." }),
-            continueDialog: () => { clicks += 1; if (on() >= 80) gave = true; } };
+            continueDialog: () => { clicks += 1; if (on() >= 80) gave = true; } });
         await Q.readScene({ sdk }); return { gave, clicks, ticks: on() };
     };
     for (const by of ["chat", "head"]) assert.equal((await run(true, by)).gave, true, by + ": it waited for the end of the scene");
@@ -11448,8 +11447,8 @@ test("The Heart of Darkness: all four asked and none found out, Adrius is the tr
 // Live 26 Dec, The Final Dawn: "Step onto the red teleporter to the north-east.", a tile with nothing to click, looked at from three squares off till the quest was put away.
 test("a tile the guide says to step onto is stepped onto, off it first when it stands there; what can be clicked is left to the click", async () => {
     const tile = { name: "Strange Tile", x: 1332, y: 9382, z: 0, options: [] }, text = "Step onto the red teleporter to the north-east.";
-    const world = (at, works = true) => { const me = { ...at }; let to = null, on = 0; const walks = []; return { me, walks, self: () => 1, location: () => ({ ...me }), walk: (x, y) => { to = { x, y }; walks.push(x + "," + y); },
-        waitForTicks: async () => { if (to && (me.x !== to.x || me.y !== to.y)) { me.x += Math.sign(to.x - me.x); me.y += Math.sign(to.y - me.y); on = 0; } else if (works && me.x === tile.x && me.y === tile.y && walks.length && ++on >= 2) Object.assign(me, { x: 1328, y: 9379, z: 1 }); } }; };
+    const world = (at, works = true) => { const me = { ...at }; let to = null, on = 0; const walks = []; return fakeSdk({ me, walks, self: () => 1, location: () => ({ ...me }), walk: (x, y) => { to = { x, y }; walks.push(x + "," + y); },
+        waitForTicks: async () => { if (to && (me.x !== to.x || me.y !== to.y)) { me.x += Math.sign(to.x - me.x); me.y += Math.sign(to.y - me.y); on = 0; } else if (works && me.x === tile.x && me.y === tile.y && walks.length && ++on >= 2) Object.assign(me, { x: 1328, y: 9379, z: 1 }); } }); };
     const near = world({ x: 1330, y: 9379, z: 0 }); assert.equal(await Q.stepOnto({ sdk: near, loc: tile, text }), true); assert.equal(near.me.z, 1); assert.deepEqual(near.walks, ["1332,9382"]);
     const on = world({ x: 1332, y: 9382, z: 0 }); assert.equal(await Q.stepOnto({ sdk: on, loc: tile, text }), true); assert.equal(on.walks.length, 2, "off, and on again");
     assert.equal(await Q.stepOnto({ sdk: world({ x: 1330, y: 9379, z: 0 }, false), loc: tile, text }), false, "nothing came of it");
@@ -11535,22 +11534,16 @@ test("Heroes' Quest goes on without a partner: a bow, Charlie, his panel, the si
 
 // Live 2026-12-27 (Shield of Arrav): four of the Phoenix Gang stood at the museum with two halves each, and nobody of the other gang.
 test("Shield of Arrav: half of them join the Black Arm Gang, and stay with the guide of the gang they are in", async () => {
-    const { adapt } = require("../../../../living-player/src/Sdk.LivingPlayer.js");
+    const { guide } = require("../../../../living-player/src/Guide.LivingPlayer.js");
     const asked = async (name, varps = {}, key = "shield_of_arrav", more = {}) => {
-        const got = []; const { actions } = adapt({ sdk: { client: { read: { getPlayer: () => ({ name }), getVarp: id => varps[id] ?? 0 }, queries: {}, write: {}, actions: {} } }, actions: { questHelper: async (k, o) => { got.push(o); return { success: true }; } } });
-        await actions.questHelper(key, more); return got[0].variant;
+        const got = [];
+        await guide(fakeSdk({ getPlayer: () => ({ name }), getVarp: id => varps[id] ?? 0, questHelper: async (k, o) => { got.push(o); return { success: true }; } })).ask(key, more); return got[0].variant;
     };
     const PH = "SHIELD_OF_ARRAV_PHOENIX_GANG", BA = "SHIELD_OF_ARRAV_BLACK_ARM_GANG";
     assert.notEqual(await asked("Q07a"), await asked("Q07b"));
     for (const name of ["Q07a", "Q07b"]) { assert.equal(await asked(name, { 145: 9 }), PH); assert.equal(await asked(name, { 146: 3 }), BA); assert.equal(await asked(name, { 145: 8 }), PH); }
     assert.equal(await asked("Q07a", {}, "cooks_assistant"), undefined);
-    // Live 2026-12-27: all four went to the Phoenix Gang. A saved script gets no `actions` beside its sdk: the guide is sdk.client.actions'.
-    const grouped = async name => {
-        const got = [], { actions } = adapt({ sdk: { client: { read: { getPlayer: () => ({ name }), getVarp: () => 0 }, queries: {}, write: {}, actions: { questHelper: async (k, o) => { got.push(o); return { success: true }; } } } } });
-        await actions.questHelper("shield_of_arrav", { timeoutTicks: 20 }); return got[0];
-    };
-    assert.deepEqual([(await grouped("Q07a")).variant, (await grouped("Q07b")).variant].sort(), [BA, PH]);
-    assert.equal((await grouped("Q07a")).timeoutTicks, 20);
+    assert.deepEqual([await asked("Q07a"), await asked("Q07b")].sort(), [BA, PH]);
 });
 
 test("what a quest wants from another player is asked for aloud at the museum, and given to who asks (Shield of Arrav)", async () => {
@@ -11563,11 +11556,11 @@ test("what a quest wants from another player is asked for aloud at the museum, a
     // Two or three of them in one place, each its own client: chat, bags and the ground are what they share.
     const world = () => { let tick = 0, serial = 0; const chat = [], ground = [], all = [];
         const join = (name, x, bag) => { const me = { name, index: all.length + 1, x, y: 3446, z: 0, bag: [...bag], picked: null }; all.push(me);
-            const sdk = { self: () => me, location: () => ({ x: me.x, y: me.y, z: 0 }), getPlayer: () => ({ name, index: me.index }), getInventory: () => me.bag.map((id, slot) => ({ id, slot, name: "item " + id })),
+            const sdk = fakeSdk({ self: () => me, location: () => ({ x: me.x, y: me.y, z: 0 }), getPlayer: () => ({ name, index: me.index }), getInventory: () => me.bag.map((id, slot) => ({ id, slot, name: "item " + id })),
                 getNearbyPlayers: () => all.filter(p => p !== me).map(p => ({ name: p.name, index: p.index, x: p.x, y: p.y, z: 0 })), getChat: () => chat.map(m => ({ ...m })), getGroundItems: () => ground.filter(g => g.owner === me).map(g => ({ ...g })),
                 write: { say: text => chat.push({ serial: ++serial, type: "public", from: name, text }), useItemOnPlayer: (slot, index) => { me.offer = { id: me.bag[slot], to: all.find(p => p.index === index) }; } },
-                waitForTicks: async () => { const t = ++tick; await new Promise(r => setImmediate(r)); return t; } };
-            const actions = { walkTo: async (x) => { me.x = x - 1; return { success: true }; }, pickupItem: async g => { const i = ground.findIndex(o => o.id === g.id && o.owner === me); if (i < 0) return { success: false }; ground.splice(i, 1); me.bag.push(g.id); return { success: true }; } };
+                waitForTicks: async () => { const t = ++tick; await new Promise(r => setImmediate(r)); return t; } });
+            const actions = fakeSdk({ walkTo: async (x) => { me.x = x - 1; return { success: true }; }, pickupItem: async g => { const i = ground.findIndex(o => o.id === g.id && o.owner === me); if (i < 0) return { success: false }; ground.splice(i, 1); me.bag.push(g.id); return { success: true }; } });
             const talk = async () => { const o = me.offer; me.offer = null; if (o && Math.abs(o.to.x - me.x) <= 1) { me.bag.splice(me.bag.indexOf(o.id), 1); ground.push({ id: o.id, owner: o.to, x: me.x, y: me.y, distance: 0 }); } };
             return { me, play: (step, most = 200) => Q.handOver({ sdk, actions, step, talk, most }) }; };
         return { join, chat }; };
@@ -11596,7 +11589,7 @@ test("Hopespear's Will: a goblin potion is brewed again, before the cave and in 
 });
 
 test("what lies there to be looked at is clicked by the guide's own word, however the step is put (Fallen From Grace's hat)", () => {
-    assert.match(require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Questing\.lookAt\(\{ sdk, item, text: step\.helper\?\.text \?\? step\.why, talkOn \}\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /Questing\.lookAt\(\{ sdk, item, text: step\.helper\?\.text \?\? step\.why, talkOn \}\)/);
 });
 
 // Live 2026-12-27 (Heroes' Quest): four walked out of the side room toward Grip, bow in hand, and shot no arrow in three hours.
@@ -11604,10 +11597,10 @@ test("someone behind a slit is shot from its tile alone, once in line, and never
     const play = async ({ row, hits = 3, start = { x: 2781, y: 3197 } }) => {
         let tick = 0, hp = hits, fighting = false; const me = { ...start, z: 0 }, walks = [], shots = [];
         const at = () => ({ index: 7, id: 4919, name: "Grip", x: 2775, y: row(tick), z: 0, options: ["Attack"], distance: 5 });
-        const sdk = { self: () => 1, location: () => ({ ...me }), getNearbyNpcs: () => (hp > 0 ? [at()] : []), attackReach: () => ({ style: "ranged", distance: 7 }), getInventory: () => [], getEquipment: () => [],
+        const sdk = fakeSdk({ self: () => 1, location: () => ({ ...me }), getNearbyNpcs: () => (hp > 0 ? [at()] : []), attackReach: () => ({ style: "ranged", distance: 7 }), getInventory: () => [], getEquipment: () => [],
             projectileClear: (h, from, to) => from.x === 2780 && from.y === 3198 && to.y === 3197, target: () => (fighting ? "grip" : null), index: h => (h === "grip" ? 7 : 1),
-            waitForTicks: async n => { for (let i = 0; i < n; i++) { tick++; if (fighting && tick % 4 === 0 && --hp <= 0) fighting = false; } } };
-        const actions = { walkTo: async (x, y, near) => { walks.push([x, y, near]); Object.assign(me, { x, y }); return { success: true }; }, interactNpc: async (n, option) => { shots.push([n.y, option, me.x, me.y]); fighting = true; return { success: true }; } };
+            waitForTicks: async n => { for (let i = 0; i < n; i++) { tick++; if (fighting && tick % 4 === 0 && --hp <= 0) fighting = false; } } });
+        const actions = fakeSdk({ walkTo: async (x, y, near) => { walks.push([x, y, near]); Object.assign(me, { x, y }); return { success: true }; }, interactNpc: async (n, option) => { shots.push([n.y, option, me.x, me.y]); fighting = true; return { success: true }; } });
         const r = await Q.shootFrom({ sdk, actions, step: { ids: [4919], at: { x: 2780, y: 3198, z: 0 } } });
         return { r, walks, shots };
     };
@@ -11627,7 +11620,7 @@ test("The Great Brain Robbery's wooden cats are got, all ten", () => {
 // Live 2026-12-26 (The Great Brain Robbery): "You should take your diving helmet off before you try to blow the whistle.", on every bot at the crate.
 test("told to take a helmet off, it does, and leaves the rest on", async () => {
     const worn = [{ id: 7534, name: "Fishbowl helmet", slot: 0 }, { id: 7535, name: "Diving apparatus", slot: 1 }, { id: 2, name: "Abyssal whip", slot: 3 }], off = [];
-    const sdk = { getEquipment: () => worn }, actions = { unequipItem: async i => { off.push(i.name); return { success: true }; } };
+    const sdk = fakeSdk({ getEquipment: () => worn }), actions = fakeSdk({ unequipItem: async i => { off.push(i.name); return { success: true }; } });
     assert.deepEqual(await Q.freeHands({ sdk, actions, said: ["You should take your diving helmet off before you try to blow the whistle."] }), ["Fishbowl helmet"]);
     assert.deepEqual(off, ["Fishbowl helmet"]);
 });
@@ -11639,7 +11632,7 @@ test("where sailing there was not enough it goes ashore", () => {
     assert.equal(Q.landNow(sail, Q.failsAt(log, sail)).ashore, true);
     const walk = { do: "qh-walk", at: sail.at };
     assert.equal(Q.landNow(walk, 3), walk);
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /\n    step = Questing\.landNow\(step, Questing\.failsAt\(life\?\.questLog, step\)\);\r?\n    if \(/);
+    assert.match(require("./fixtures/source.cjs").source(), /\n    step = Questing\.landNow\(step, Questing\.failsAt\(life\?\.questLog, step\)\);\r?\n    if \(/);
 });
 
 // Live 2026-12-26 (Crab Quest): past the sharks the crab stood 19 tiles off, out of the list, and the bots tried Home Teleport over and over.
@@ -11653,7 +11646,7 @@ test("a creature the guide names no tile for is looked for in the quest's own co
     const inside = Q.whereItLives(step, { ...map, here });
     assert.equal(inside.at, null);
     assert.equal(Q.inInstance({ here, step: inside, quiet: 5 }), inside);
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Questing\.whereItLives\(helperStep, \{ here,/);
+    assert.match(require("./fixtures/source.cjs").source(), /Questing\.whereItLives\(helperStep, \{ here,/);
 });
 
 // Live 2026-12-26 (My Arm's Big Adventure): the harvest's talk cut short, he only sends them down to Burntmeat, and the guide back to him.
@@ -11684,10 +11677,10 @@ function arboretum({ gallons, tree = 37989, note = true }) {
     const scripts = note ? [{ scriptId: 418, args: ["", "Sentinel Gortstein<br><br>The northern one gives seven gallons, the southern four.<br>It needs " + gallons + " gallons of water."] }] : [];
     const locs = [{ id: 37997, name: "Valve", x: 3621, y: 3364, z: 0, options: ["Turn"] }, { id: 37998, name: "Valve", x: 3621, y: 3359, z: 0, options: ["Turn"] }, { id: tree, name: "Blisterwood tree", x: 3635, y: 3362, z: 0, options: ["Chop"] }];
     let me = { x: 3600, y: 3360, z: 0 };
-    const sdk = { self: () => 1, location: () => me, waitForTicks: async () => {}, getWidgetScripts: () => scripts, isInterfaceOpen: g => g === 187 && Boolean(open), getDialog: () => dialog, continueDialog: () => { dialog = null; },
+    const sdk = fakeSdk({ self: () => 1, location: () => me, waitForTicks: async () => {}, getWidgetScripts: () => scripts, isInterfaceOpen: g => g === 187 && Boolean(open), getDialog: () => dialog, continueDialog: () => { dialog = null; },
         getNearbyLocs: () => locs.filter(l => Math.max(Math.abs(l.x - me.x), Math.abs(l.y - me.y)) <= 20),
-        send: m => { assert.deepEqual([m.type, m.widgetId], ["dialogue_continue", (187 << 16) | 3]); set[open] = m.childIndex; open = null; dialog = { text: "You set the valve to " + m.childIndex + "." }; } };
-    const actions = { interactLoc: async l => { assert.equal(dialog, null); if (l.options[0] === "Turn") open = l.id; else { cut++; return { success: 7 * set[37997] + 4 * set[37998] === gallons }; } return { success: true }; } };
+        send: m => { assert.deepEqual([m.type, m.widgetId], ["dialogue_continue", (187 << 16) | 3]); set[open] = m.childIndex; open = null; dialog = { text: "You set the valve to " + m.childIndex + "." }; } });
+    const actions = fakeSdk({ interactLoc: async l => { assert.equal(dialog, null); if (l.options[0] === "Turn") open = l.id; else { cut++; return { success: 7 * set[37997] + 4 * set[37998] === gallons }; } return { success: true }; } });
     return { set, walked, cut: () => cut, play: (why = "Read the Old Note to find out the amount of water the Blisterwood Tree needs.") => Q.waterTree({ sdk, actions, step: { quest: "sins_of_the_father", why }, walk: async t => { walked.push(t); me = { ...t }; return "ok"; } }) };
 }
 test("Sins of the Father: the valves are set to what the note says, and the tree is cut", async () => {
@@ -11705,14 +11698,14 @@ test("Sins of the Father: the valves are set to what the note says, and the tree
 function swampWorld({ spot, at = { x: 3500, y: 3400, z: 0 }, hp = 99, food = 3, blocked = () => false }) {
     const NAMES = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"], said = []; let me = { ...at }, found = false, feels = 0;
     const say = text => said.push({ serial: said.length + 1, text }), bag = [{ slot: 0, name: "Locator orb" }, { slot: 1, name: "Spade" }, ...Array.from({ length: food }, (_, i) => ({ slot: 2 + i, name: "Shark" }))];
-    const sdk = { self: () => 1, location: () => ({ ...me }), waitForTicks: async () => {}, getInventory: () => bag, getPlayer: () => ({ hitpoints: hp, maxHitpoints: 99 }),
+    const sdk = fakeSdk({ self: () => 1, location: () => ({ ...me }), waitForTicks: async () => {}, getInventory: () => bag, getPlayer: () => ({ hitpoints: hp, maxHitpoints: 99 }),
         useItem: (slot, option) => {
             if (option === "Eat") { bag.splice(bag.findIndex(i => i.slot === slot), 1); hp = Math.min(99, hp + 20); return; }
             const dx = spot[0] - me.x, dy = spot[1] - me.y, near = Math.max(Math.abs(dx), Math.abs(dy)) <= 1;
             if (option === "Dig") { found = near; say(near ? "You find a key piece." : "You dig around, but the ground here does not seem right."); return; }
             assert.equal(option, "Feel"); feels++; hp -= 10; assert.ok(hp > 0, "it killed itself with the orb");
             say(near ? "The locator orb pulses strongly. The key piece must be buried very close by." : "The locator orb glows and pulls you " + NAMES[((Math.round(Math.atan2(dx, dy) / (Math.PI / 4)) % 8) + 8) % 8] + ". It shocks you as you use it.");
-        } };
+        } });
     const walk = async t => { if (blocked(t)) return "No route"; me = { x: t.x, y: t.y, z: 0 }; return "ok"; };
     return { state: () => ({ found, feels, hp }), play: (why = "Use the locator orb in Mort Myre to locate the dig spot. Once you find the spot, dig there.") => Q.followOrb({ sdk, step: { why }, walk, says: () => said.slice(-20), edible: i => i.name === "Shark" }) };
 }
@@ -11746,10 +11739,10 @@ test("The Blood Moon Rises: the castle's shrine is prayed at without the medalli
 // Live 2026-12-26 (Desert Treasure II): the golem's record left open and Dr Banikan's word on it cut short: the name counts only once he is heard out (rsprox 1703).
 test("Desert Treasure II: the record is closed and what is said of it heard to its end", async () => {
     let prompt = null, plaque = false, lines = ["Please specify a search term."], after = () => { prompt = { kind: "text", title: "Enter a term to search for:" }; }, heard = false; const typed = [];
-    const sdk = { getPrompt: () => prompt, getDialog: () => (lines.length ? { text: lines[0], options: /^Do you wish/.test(lines[0]) ? ["Yes.", "No."] : [] } : null), waitForTicks: async () => {}, isInterfaceOpen: g => g === 748 && plaque,
+    const sdk = fakeSdk({ getPrompt: () => prompt, getDialog: () => (lines.length ? { text: lines[0], options: /^Do you wish/.test(lines[0]) ? ["Yes.", "No."] : [] } : null), waitForTicks: async () => {}, isInterfaceOpen: g => g === 748 && plaque,
         closeModal: () => { prompt = null; if (plaque) { plaque = false; lines = [...Array.from({ length: 20 }, (_, i) => "Line " + i), "The last of it.", "Do you wish to specify another search term?"]; after = null; } },
         clickDialog: i => { assert.equal(i, 1, "no other term now"); lines = []; }, continueDialog: () => { if (lines[0] === "The last of it.") heard = true; lines.shift(); if (!lines.length) { const then = after; after = null; then?.(); } },
-        write: { textDialog: value => { typed.push(value); prompt = null; lines = ["Checking...", "Data found. Outputting now."]; after = () => { plaque = true; }; } } };
+        write: { textDialog: value => { typed.push(value); prompt = null; lines = ["Checking...", "Data found. Outputting now."]; after = () => { plaque = true; }; } } });
     await Q.typeWords({ sdk, step: { do: "qh-loc", quest: "desert_treasure_ii", why: 'Operate the golem, and search for the terms : "Perseriya".' } });
     assert.deepEqual([typed, heard, plaque, lines], [["Perseriya"], true, false, []]);
 });
@@ -11782,13 +11775,13 @@ test("a thing to give that did nothing goes to the other one of that name the ne
 // had noted for a step that uses an item: blown 30 times with the helmet on (The Great Brain Robbery).
 test("what the game says in the chat box during a step frees hands and head, whatever the step did", async () => {
     const line = (serial, text) => ({ serial, text, kind: "game", type: 0 }), chat = [line(4, "You must free your hands."), line(6, "You should take your <col=0>diving helmet</col> off before you try to blow the whistle.")];
-    const said = plugin.saidInStep({ getChat: () => chat }, { said: ["Hello"], chatFrom: 5 });
+    const said = plugin.saidInStep(fakeSdk({ getChat: () => chat }), { said: ["Hello"], chatFrom: 5 });
     assert.match(said, /^Hello/);
     assert.doesNotMatch(said, /free your hands/, "said before the step");
     const worn = [{ id: 7534, name: "Fishbowl helmet", slot: 0 }, { id: 4151, name: "Abyssal whip", slot: 3 }];
-    const sdk = { getEquipment: () => worn, getInventory: () => [] }, actions = { unequipItem: async () => ({ success: true }) };
+    const sdk = fakeSdk({ getEquipment: () => worn, getInventory: () => [] }), actions = fakeSdk({ unequipItem: async () => ({ success: true }) });
     assert.deepEqual(await Q.freeHands({ sdk, actions, said }), ["Fishbowl helmet"]);
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /freeHands\(\{ sdk, actions, said: saidInStep\(sdk, result\) \}\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /freeHands\(\{ sdk, actions, said: saidInStep\(sdk, result\) \}\)/);
 });
 
 // Live 2026-12-26 (Troubled Tortugans): on an islet with a mooring and no shipwright, its boat lost at sea: "Board your boat" clicked 50 times.
@@ -11817,7 +11810,7 @@ test("with every boat it has lost at sea and no shipwright in view, it goes to o
     const sam = { index: 1, id: 15363, name: "Shipwright Sam", options: ["Talk-to", "Buy-boat", "Recover-boat"], x: 3024, y: 3204, distance: 1 };
     assert.equal(H.npcFor([{ index: 2, name: "Seaman", options: ["Talk-to"], x: 3024, y: 3205 }, sam], first), sam);
     assert.equal(H.npcOption(first.option, sam.options, first.why), "Recover-boat");
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /step = Questing\.lostBoat\(step, \{ entry: attacked \? null : life\?\.questLog\?\.\[step\.quest\], ports: /);
     assert.match(src, /wantOption === "Recover-boat"\) \{ const by = await Questing\.recoverBoat\(\{ sdk, actions \}\)/);
 });
@@ -11836,8 +11829,8 @@ test("The Heart of Darkness: over the frozen platforms one at a time, each click
 });
 
 test("the bedsheet comes off before Port Phasmatys' barrier, which lets nobody by in it (live 2026-12-26: three bots, 300 tries)", async () => {
-    const off = [], sdk = { getInventory: () => [], getEquipment: () => [{ id: 4285, name: "Bedsheet" }, { id: 552, name: "Ghostspeak amulet" }] };
-    const actions = { unequipItem: async i => { off.push(i.name); return { success: true }; } };
+    const off = [], sdk = fakeSdk({ getInventory: () => [], getEquipment: () => [{ id: 4285, name: "Bedsheet" }, { id: 552, name: "Ghostspeak amulet" }] });
+    const actions = fakeSdk({ unequipItem: async i => { off.push(i.name); return { success: true }; } });
     const take = (why, by = "qh-loc") => Q.offToUse({ sdk, actions, step: { do: by, why } });
     assert.equal(await take("Enter Port Phasmatys. You don't need ecto-tokens for this any more."), "Bedsheet");
     assert.equal(await take("Talk to Gravingas wearing the bedsheet.", "qh-npc"), null);
@@ -11860,8 +11853,8 @@ test("a boss that sleeps is poked awake before it is fought, not taken for someb
     let asleep = true, waited = 0; const clicks = [];
     const vorkath = () => ({ index: 7, id: 8059, name: "Vorkath", x: 2269, y: 4062, hitpoints: 750, options: asleep ? ["Poke"] : ["Attack"], interactingIndex: -1 });
     const other = { index: 9, id: 1, name: "Zombified Spawn", x: 2270, y: 4060, options: ["Attack"], hitpoints: 38 };
-    const sdk = { getNearbyNpcs: () => [other, vorkath()], waitForTicks: async n => { waited += n; if (clicks.length && waited >= 8) asleep = false; } };
-    const actions = { interactNpc: async (n, option) => { clicks.push(n.index + " " + option); return { success: true, message: "Poke Vorkath" }; } };
+    const sdk = fakeSdk({ getNearbyNpcs: () => [other, vorkath()], waitForTicks: async n => { waited += n; if (clicks.length && waited >= 8) asleep = false; } });
+    const actions = fakeSdk({ interactNpc: async (n, option) => { clicks.push(n.index + " " + option); return { success: true, message: "Poke Vorkath" }; } });
     const shows = (n, ids) => ids.includes(n.id), step = { ids: [8059, 8060], option: "Attack" };
     const woken = await Q.rouse({ sdk, actions, step, shows });
     assert.deepEqual(clicks, ["7 Poke"]);
@@ -11949,16 +11942,16 @@ test("Monkey Madness II: Narnode is spoken to about the translation", () => {
 // Live 2026-12-27 (The Blood Moon Rises): "Suggested Settings" opens in place of the quest's own question; nobody answered it, 212 times each.
 test("a notice that opens in the middle of a talk is acknowledged, and the question behind it answered", async () => {
     let at = 0, open = false; const clicks = [], picked = [];
-    const sdk = {
+    const sdk = fakeSdk({
         getDialog: () => (at === 0 ? { kind: "npc", speaker: "Sarius Guile", text: "Before I go though, there's something you need to know." } : at === 2 ? { kind: "options", title: "Start The Blood Moon Rises quest?", options: ["Yes.", "No."] } : null),
         continueDialog: () => { at = 1; open = true; }, clickDialog: n => { picked.push(n); at = 3; }, isInterfaceOpen: id => id === 959 && open,
         clickComponent: uid => { clicks.push([uid >>> 16, uid & 0xffff]); if (uid === ((959 << 16) | 1)) { open = false; at = 2; } }, waitForTicks: async () => {}, getVarbit: () => 0,
-    };
+    });
     await Q.readScene({ sdk, actions: {}, quiet: 4, prefer: ["yes."] });
     assert.deepEqual(clicks, [[959, 1]]);
     assert.equal(picked.length, 1, "Start the quest? is answered");
     // One that stays open is not clicked for good.
-    let n = 0; await Q.readScene({ sdk: { ...sdk, getDialog: () => null, isInterfaceOpen: () => true, clickComponent: () => { n++; } }, actions: {}, quiet: 4 });
+    let n = 0; await Q.readScene({ sdk: fakeSdk({ ...sdk, getDialog: () => null, isInterfaceOpen: () => true, clickComponent: () => { n++; } }), actions: {}, quiet: 4 });
     assert.ok(n > 0 && n <= 2, String(n));
 });
 
@@ -11979,7 +11972,7 @@ test("in Harmony's gas the diving gear goes on before a step and stays on", () =
     assert.deepEqual(Q.neededHere({ x: 3787, y: 2821, z: 0 }), ["Fishbowl helmet", "Diving apparatus"]);
     assert.deepEqual(Q.neededHere(null), []);
     const src = pluginSource();
-    assert.match(src, /\.\.\.Questing\.wornHere\(sdk\.location\(sdk\.self\(\)\), sdk\.getInventory\(\)\)\]\)\) \{/);
+    assert.match(src, /\.\.\.Questing\.wornHere\(sdk\.client\.read\.location\(sdk\.client\.read\.self\(\)\), bagItems\(sdk\)\)\]\)\) \{/);
     assert.match(src, /locked: \[\.\.\.\(fighting\?\.needsWorn \?\? \[\]\), \.\.\.Questing\.neededHere\(/);
 });
 
@@ -11993,13 +11986,13 @@ test("every way the game says the bag is full is heard as one", () => {
 
 test("a warning a quest's click opens is answered yes (The Feud: Shantay Pass's desert warning, the gate clicked for ever)", async () => {
     let asking = true; const said = [];
-    const sdk = { self: () => 1, location: () => ({ x: 3304, y: 3117, z: 0 }), getDialog: () => null, getWarning: () => (asking ? { warning: 10, question: true } : null), waitForTicks: async () => {} };
-    const actions = { answerWarning: async yes => { said.push(yes); asking = false; return { success: true }; } };
+    const sdk = fakeSdk({ self: () => 1, location: () => ({ x: 3304, y: 3117, z: 0 }), getDialog: () => null, getWarning: () => (asking ? { warning: 10, question: true } : null), waitForTicks: async () => {} });
+    const actions = fakeSdk({ answerWarning: async yes => { said.push(yes); asking = false; return { success: true }; } });
     const act = async () => ({ success: true, result: "interface" });
     assert.equal((await Q.walkedTo({ sdk, actions, act })).success, true);
     assert.deepEqual(said, [true]);
     await Q.walkedTo({ sdk, actions, act });
     assert.deepEqual(said, [true], "another interface is not a warning");
-    const older = { ...sdk, getWarning: undefined };
+    const older = fakeSdk({ ...sdk, getWarning: undefined });
     assert.equal((await Q.walkedTo({ sdk: older, actions: {}, act })).result, "interface", "an SDK without the read");
 });

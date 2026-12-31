@@ -116,7 +116,7 @@ test("a Quest Helper step's verdict: complete, moved on, or stuck on the same st
 
 // A quest item is got as Production gets a material: the bank, a spawn, shop or the Exchange, gathered, then a monster that drops it.
 test("a quest item it cannot buy or gather is fought for: the nearest monster it can fight that drops it", () => {
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     const getting = src.slice(src.indexOf("const getting = s => {"), src.indexOf("let ready = asked?.success"));
     const order = ["Helper.getFrom(", "Life.toolStep(", "gatherFor(", "droppedBy(", "fightForItem("].map(s => getting.indexOf(s));
     assert.ok(order.every(i => i > 0), "every way is tried: " + order);
@@ -137,7 +137,7 @@ test("a step's NPC by the name its words give when none in view has Quest Helper
 });
 
 test("a Quest Helper click the game answers \"I can't reach that!\" walks up, opens doors and clicks again (live: Mid 4 at Father Urhney's shack)", () => {
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const throughDoors = async \(click, redo, target, \{ timeoutToo = false \} = \{\}\) => \{/);
     assert.match(src, /result\.click = await throughDoors\(await actions\.interactNpc\(npc, option, \{ timeoutTicks: 30 \}\), \(\) => actions\.interactNpc\(again\(\), option/);
     assert.match(src, /const go = \(\) => Questing\.walkedTo\(\{ sdk, actions, act: \(\) => actions\.interactLoc\(loc, option, \{ timeoutTicks: 30 \}\), loc \}\);[^\n]*\n\s*result\.click = await throughDoors\(await go\(\), go, loc\)/);
@@ -213,13 +213,13 @@ test("keyFor indexes a catalog once and answers from the index, with the same pr
 });
 
 test("a Quest Helper follow step walks after the NPC while it moves and stops once it has stood still a while (A Ruff Situation's dog)", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     const i = src.indexOf('if (step.do === "qh-follow") {');
     assert.ok(i > 0, "the executor plays qh-follow");
     const body = src.slice(i, i + 7000);
     assert.match(body, /actions\.walkTo\(\w+\.x, \w+\.y/);
     assert.match(body, /still < FOLLOW_STILL/);
-    assert.match(body, /sdk\.getDialog\?\.\(\)/, "a scene or a line on the way ends the follow (watched)");
+    assert.match(body, /sdk\.client\.read\.getDialog\?\.\(\)/, "a scene or a line on the way ends the follow (watched)");
     // Where it stopped, it is clicked (its first option that is not Examine): live 2026-12-22, the dog stood at the den's door and Quest
     // Helper still showed the follow until the player interacted with her.
     assert.match(body, /stoppedStill[\s\S]{0,400}actions\.interactNpc\(/);
@@ -383,7 +383,7 @@ test("once the quest has been made something of what it brought, the kit is not 
     const ctx = { questKey: "goblin_diplomacy", questName: "Goblin Diplomacy", count: () => 2 };
     assert.equal(H.prep(result, ctx)?.do, "qh-get");
     assert.equal(H.prep(result, { ...ctx, made: ["Blue goblin mail"] }), null);
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Helper\.prep\(asked\.result, \{ made: life\?\.questLog\?\.\[key\]\?\.made,/);
+    assert.match(require("./fixtures/source.cjs").source(), /Helper\.prep\(asked\.result, \{ made: life\?\.questLog\?\.\[key\]\?\.made,/);
 });
 
 // Death Plateau's five stones, all named "Stone ball" and told apart by their ids alone, lie beside the mechanism (aq1, 2026-12-23: four
@@ -471,6 +471,6 @@ test("in a quest's copy a potion the step lists is gone without; anywhere else i
     assert.equal(H.goesWithout({ here: copy, name: "Rusty key", item: "Rusty key", cooling: true }), true, "no way home for now");
     assert.equal(H.goesWithout({ here: out, name: "Rusty key", item: "Rusty key", cooling: true }), false);
     assert.equal(H.goesWithout({ here: out, name: "Rusty key", lost: new Set(["Rusty key"]) }), true);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /without: \(n, item\) => Helper\.goesWithout\(\{ here, name: n, item, lost, cooling: /);
 });

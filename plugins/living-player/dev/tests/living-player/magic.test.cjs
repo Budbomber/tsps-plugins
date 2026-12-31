@@ -58,7 +58,7 @@ test("a spell of another spellbook: it prays for the book first, when the quest 
     const pinned = Production.next({ ...both, book: "normal", pin: "Smoke Rush" });
     assert.deepStrictEqual([pinned.do, pinned.book, pinned.why], ["book", "ancient", "Pray at the altar in the Jaldraocht Pyramid: Smoke Rush needs the ancient spellbook"]);
     // A row that names no book is as before (Wind Strike above).
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Production\.next\(\{[^\n]*\bbook: spellbookNow\(\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /Production\.next\(\{[^\n]*\bbook: spellbookNow\(\)/);
 });
 
 test("without runes it buys them at a shop that stocks them, with coins; with none it does not cast", () => {
@@ -79,9 +79,9 @@ test("a cast is judged by the Magic XP it gave; no monster in view is unreachabl
 });
 
 test("the monster a cast aims at fighting back is no reason to flee (the watchdog skips the cast target)", () => {
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(!attacker \|\| attacker\.index === casting\.target\) continue;/);
-    assert.match(src, /casting\.target = target\.index;\s*const before = xpOf\(\);\s*sdk\.write\.spellOnNpc\(target\.index, step\.spell\);/);
+    assert.match(src, /casting\.target = target\.index;\s*const before = xpOf\(\);\s*sdk\.client\.write\.spellOnNpc\(target\.index, step\.spell\);/);
 });
 
 // Live 26 Dec: a free bot never enchanted, superheated or tanned by spell; only a method asked for by name did.
@@ -99,6 +99,6 @@ test("the book changes at the altar: judged by the book it is on after, and an a
     assert.strictEqual(Activity.verdict(step, snap, snap, { step, bookNow: "lunar" }).status, Activity.STATUS.SUCCESS);
     assert.strictEqual(Activity.verdict(step, snap, snap, { step, bookNow: "normal" }).status, Activity.STATUS.FAILED);
     assert.strictEqual(Activity.verdict(step, snap, snap, { step, bookNow: "normal", walk: "failed: No route" }).status, Activity.STATUS.UNREACHABLE);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /step\.do === "book"[\s\S]{0,1800}places = Places\.note\(places, step\.k, result\.bookNow === step\.book, now\)/);
 });

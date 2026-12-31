@@ -45,7 +45,7 @@ function wantsToSmith({ rules, persona, level = 1 }) {
 const { byFloor } = require("./World.LivingPlayer");
 /**
  * The nearest placed objects of this name it has not learned to avoid, on its floor (else any floor). A site the map marks with
- * `quests` (sdk.read.objectSites: Doric's anvils before Doric's Quest) is skipped until `questDone` says each is done.
+ * `quests` (sdk.client.read.objectSites: Doric's anvils before Doric's Quest) is skipped until `questDone` says each is done.
  */
 function nearest(world, name, here, places = {}, now = 0, kind = "furnace", questDone = () => true) {
     return byFloor(world.sites(name, here, 12, { anyFloor: true }).filter(p => (p.quests ?? []).every(q => questDone(q))), here).map(p => ({ name: p.name, x: p.x, y: p.y, z: p.z ?? 0, k: Places.key(kind, p.x, p.y), d: Math.max(Math.abs(p.x - here.x), Math.abs(p.y - here.y)) }))

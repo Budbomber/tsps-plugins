@@ -1,11 +1,11 @@
 "use strict";
 
 // Combat styles: which of melee, Ranged and Magic a character trains, and the kit each needs. Pure. Every fact about an item or a
-// spell comes from TSPS through the SDK (`sdk.data.item`: bonuses, weapon tab, the ammunition a bow fires; `read.skillMethods`:
+// spell comes from TSPS through the SDK (`sdk.data.db.item`: bonuses, weapon tab, the ammunition a bow fires; `read.skillMethods`:
 // combat spells with their level and runes; `queries.canCast`), never from a table here.
 
 const lower = s => String(s ?? "").toLowerCase();
-// Equipment bonus positions in sdk.data.item(id).bonuses (stab, slash, crush, magic, ranged attack; five defences; melee, ranged,
+// Equipment bonus positions in sdk.data.db.item(id).bonuses (stab, slash, crush, magic, ranged attack; five defences; melee, ranged,
 // magic strength; prayer).
 const B = { magic: 3, ranged: 4, rangedStrength: 11, magicDamage: 12 };
 const STYLES = ["melee", "ranged", "magic"];
@@ -27,7 +27,7 @@ function choose({ levels = {}, persona = {}, rules = {}, current = null, can = (
     return allowed.sort((a, b) => score(a) - score(b) || STYLES.indexOf(a) - STYLES.indexOf(b))[0];
 }
 
-/** The style a wielded weapon fights with, from its weapon tab and ranged record (sdk.data.item). */
+/** The style a wielded weapon fights with, from its weapon tab and ranged record (sdk.data.db.item). */
 function styleOf(def) {
     if (!def) return "melee";
     if (def.ranged) return "ranged";
@@ -39,7 +39,7 @@ function styleOf(def) {
  * The ranged kit to fight with: the best weapon it may wield (`canWear(id)`) with ammunition that weapon fires, from `owned` items
  * (`{ id, name, where: "worn"|"carried"|"bank", count }`) and `sold` items (`{ id, name, price }`, shops it can reach). A bow needs
  * arrows it fires; a thrown weapon is its own ammunition. Each choice says where it comes from. Null when no weapon can be had.
- * `item(id)` is sdk.data.item. Ammunition from a shop counts only when the coins left after a bought weapon pay for a trip's worth
+ * `item(id)` is sdk.data.db.item. Ammunition from a shop counts only when the coins left after a bought weapon pay for a trip's worth
  * (`ammoMin`), less what it owns of it (audit 2026-12-20: five coins and arrows at two each made a kit, and a request for 200). It buys the
  * best a tenth of those coins pay for, else the cheapest (seen live: 82,216 coins for 43 rune arrows at Ranged 40).
  */

@@ -1,4 +1,5 @@
 "use strict";
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert");
 const { possessions } = require("../../../../living-player/src/Possessions.LivingPlayer.js");
@@ -118,7 +119,7 @@ test("its bait is whichever of the kinds it has; none banked or carried is bough
     // Leaping trout and leather boots are not "Raw ..." and are put away all the same.
     const full = next(input(48, [{ name: "Barbarian rod", amount: 1 }], { pin: trout, full: true, raw: ["Leaping trout"], persona: { ...persona, aspiration: "x", thrift: 10 } }));
     assert.deepEqual([full.do, full.items], ["bank", ["Leaping trout"]]);
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /: lifeStep\(pinned\?\.capability === "fish"/);
+    assert.match(require("./fixtures/source.cjs").source(), /: lifeStep\(pinned\?\.capability === "fish"/);
 });
 
 test("a full load is sold at a fishing shop by a wealth-minded character", () => {
@@ -331,7 +332,7 @@ test("an errand for coins: what it withdrew to sell is kept until sold (live: Bo
     assert.strictEqual(Life.sellingAfter(s, { do: "sell" }, 3000), null, "sold");
     assert.deepStrictEqual([...Life.sellingNow(s, 1000 + 21 * 60000)], [], "forgotten after 20 minutes");
     assert.strictEqual(Life.sellingAfter(null, { do: "withdraw", forMethod: "cooking", items: ["Raw shrimps"] }, 1000), null);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Fighting\.makeRoom\(\{ carried: inv\.map\(i => i\.name\)\.filter\(n => !selling\.has/);
 });
 
@@ -366,7 +367,7 @@ test("cash: a float by thrift, the rest banked when at a bank, a trip only for a
 });
 
 test("cash wiring: a shop or Exchange buy takes its coins out first, a big stack is banked, and any bank visit puts the extra away", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     const { purchaseCost, reserve } = require("../../../../living-player/src/Supplies.LivingPlayer.js"), X = require("../../../../living-player/src/Exchange.LivingPlayer.js");
     const cost = (step, facts = {}) => purchaseCost({ do: "buy", ...step }, { persona, ...facts });
     assert.strictEqual(cost({ via: "shop", amount: 2 }, { value: 100 }), 2 * 155);
@@ -384,7 +385,7 @@ test("cash wiring: a shop or Exchange buy takes its coins out first, a big stack
 });
 
 test("the plugin: a fishing spot behind a requirement is gated and the next taken; gated spots count as unknown", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     // Which spot is taken, and what is passed over: reachableSpot (activity.test.cjs). Here: what it passed over is remembered.
     assert.match(src, /for \(const s of chosen\.gated\) \{ places = Places\.gate\(places, s\.x, s\.y, now\);/);
     assert.match(src, /spotKnown: \(kind, ids\) => [^\n]*!Places\.gatedNear\(places, s\.x, s\.y, now\)/);
@@ -404,7 +405,7 @@ test("a fisher with a few hundred coins buys the fly rod and the feathers it can
 });
 
 test("the plugin: stranded upstairs goes home; the exchange counts bank stacks by count (Bot 7154, Mid 5, 2026-12-20)", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Life\.strandedNow\(life, now, here\) && [^\n]*\(awayFromHome \|\| \(here\.z \?\? 0\) > 0\)[^\n]*step = \{ do: "home"/);
     assert.match(src, /const inBank = n => [^\n]*reduce\(\(t, i\) => t \+ \(i\.amount \?\? i\.count \?\? 1\), 0\)/);
 });
@@ -417,7 +418,7 @@ test("Home Teleport's cooldown is remembered from the game's refusal and the bot
     assert.equal(homeCooldownAfter(until, { do: "lap" }, {}, now + 60000), until, "kept while it runs");
     assert.equal(homeCooldownAfter(until, { do: "lap" }, {}, until + 1), null, "forgotten once over");
     assert.equal(homeCooldownAfter(until, { do: "home" }, { home: "teleported" }, now), null, "cleared by a cast that worked");
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     // Both places a home step is chosen (the stranded check and a silent instance) go through Life.homeOrWait.
     assert.equal((src.match(/step = Life\.homeOrWait\(step, life\?\.homeCooldown, now, casts\)/g) ?? []).length, 2);
     assert.match(src, /homeCooldown: Life\.homeCooldownAfter\(life\?\.homeCooldown, step\.step, step, Date\.now\(\)\)/);
@@ -515,7 +516,7 @@ test("while Home Teleport cools down, a teleport it has the runes for is cast in
     assert.ok(TOWNS.includes("Varrock Teleport") && TOWNS.every(n => / Teleport$/.test(n)));
     // The free spell cools down all the same.
     assert.equal(homeCooldownAfter(until, { do: "home", spell: "Varrock Teleport" }, { home: "teleported" }, now), until);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /spellOnTarget\?\.\(step\.spell \?\? "Lumbridge Home Teleport"\)/);
 });
 
@@ -581,7 +582,7 @@ test("a purchase its coins may cover takes all of them out; one they cannot cove
 });
 
 test("cash wiring: what it cannot pay for is earned first, before any walk", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /cannotPay\(\{ carried: poss\.coins\.carried \?\? 0, banked: poss\.coins\.banked, least, banks: policy\.bank !== false \}\)\)\n\s+step = \{ do: "idle", why: "no way found to obtain "/);
     assert.match(src, /cashFor\(\{ carried: coinsHeld\(sdk\), banked: poss\.coins\.banked, need: buyCost\(step\), least: buyLeast\(step\), persona \}\)/);
 });
@@ -591,13 +592,14 @@ test("cash wiring: what it cannot pay for is earned first, before any walk", () 
 test("what a shop asks is worked out from the item's shop value, not its Exchange price", () => {
     const W = require("../../../../living-player/src/World.LivingPlayer.js"), G = require("../../../../living-player/src/Gathering.LivingPlayer.js");
     const ITEMS = { 1933: { id: 1933, name: "Pot of flour", value: 94, highAlch: 6 }, 1359: { id: 1359, name: "Rune axe", value: 7243, highAlch: 7680 }, 1931: { id: 1931, name: "Pot", value: 15, highAlch: 0 } };
-    const sdk = { itemValue: id => ITEMS[id] ? { id, guide: ITEMS[id].value, highAlch: ITEMS[id].highAlch } : null, npcClusters: () => [], shops: () => [{ name: "Food Store", keepers: [{ name: "Wydin" }], stock: [] }] };
-    const world = W.of(sdk, { item: id => ITEMS[id] ?? null, cache: { obj: n => ({ pot_of_flour: 1933, rune_axe: 1359 })[n] ?? null } });
+    const sdk = fakeSdk({ itemValue: id => ITEMS[id] ? { id, guide: ITEMS[id].value, highAlch: ITEMS[id].highAlch } : null, npcClusters: () => [], shops: () => [{ name: "Food Store", keepers: [{ name: "Wydin" }], stock: [] }],
+        item: id => ITEMS[id] ?? null, obj: n => ({ pot_of_flour: 1933, rune_axe: 1359 })[n] ?? null });
+    const world = W.of(sdk);
     assert.deepStrictEqual([world.shopValue(1933), world.shopValue(1359), world.shopValue(1931), world.shopValue(5)], [10, 12800, 1, null]);
-    assert.strictEqual(W.of({}, { item: id => ITEMS[id] }).shopValue(1933), 94, "an SDK that cannot say: the item's value");
+    assert.strictEqual(W.of(fakeSdk({ item: id => ITEMS[id] })).shopValue(1933), 94, "no price listed: the item's value");
     assert.strictEqual(G.shopFor({ world, name: "Pot of flour", poss: { coins: { carried: 0, banked: 25, spendable: 25 } } })?.do, "buy");
     assert.strictEqual(G.shopFor({ world, name: "Rune axe", poss: { coins: { carried: 8000, banked: 0, spendable: 8000 } } }), null);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /purchaseCost\(s, \{ guide: buyGuide\(id\), value: world\.shopValue\(id\)/);
     assert.match(src, /leastCost\(s, \{ guide: buyGuide\(id\), value: world\.shopValue\(id\)/);
 });
@@ -615,7 +617,7 @@ test("what a way asked for stays in the bag once it carries it: not banked for f
     const set = new Map([...bag.slice(3, 26).map(n => [n.toLowerCase(), 1]), ...now1]);
     const room = Inv.gettingFood({ do: "withdraw", items: ["Shark"], amounts: { Shark: 2 }, preparing: "food for Rag and Bone Man II" }, { carried: bag, bank: true, count: n => bag.filter(b => b === n).length, questItems: set, yielding: set });
     assert.ok(!(room.items ?? []).includes("Waterskin(4)"), JSON.stringify(room.items));
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /\.\.\.\(helperItems\?\.all \?\? \[\]\), \.\.\.onTheWay\b[^\n]*?\]\), yielding: helperItems\?\.step \? new Map\(\[\.\.\.helperItems\.step, \.\.\.onTheWay\b[^\n]*?\]\) : null/);
     assert.match(src, /wayKept: Life\.wayKeptAfter\(life\?\.wayKept, step, Date\.now\(\)\)/);
 });
@@ -639,7 +641,7 @@ test("hemmed in by dangers: errands refused three times from one region are gone
     assert.equal(hemmedAfter(three, { step: { do: "buy" }, walk: "ok" }, { x: 3164, y: 3487, z: 0 }, now), null, "it got through after all");
     assert.equal(hemmedAfter(two, again, { x: 3000, y: 3300, z: 0 }, now).n, 1, "another region starts over");
     assert.equal(hemmedAfter(null, { step: { do: "buy" }, walk: "failed: No route" }, gnome, now), null);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Life\.hemmedNow\(life, step, here, now\) && awayFromHome [^\n]*step = \{ do: "home"/);
     assert.match(src, /hemmed: Life\.hemmedAfter\(life\?\.hemmed, step, /);
 });
@@ -656,7 +658,7 @@ test("the stranded mark lapses after ten minutes and with an opened bank (wave 3
     assert.equal(strandedAfter(5, { bankOpened: true }, now), null);
     assert.equal(strandedAfter(5, { step: { do: "qh-loc" } }, now), 5);
     assert.equal(strandedAfter(undefined, {}, now), null);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /!attacked && !Life\.strandedNow\(life, now, here\) && policy\.bank !== false/);
     assert.match(src, /stranded: Life\.strandedAfter\(life\?\.stranded, step, Date\.now\(\)\)/);
     // It was found where it stood then: gone from there, it holds no more (live 2026-12-23: Holy Grail, no bank in the Fisher Realm, then
@@ -738,12 +740,12 @@ test("a quest item whose spawn it found empty is bought, near by or on the Excha
 
 test("what it may wear: its levels and the quest the game asks for first (live 2026-12-23: dragon battleaxes and halberds bought by accounts without Heroes' Quest or Regicide)", () => {
     const W = require("../../../../living-player/src/World.LivingPlayer.js"), calls = [];
-    const world = W.of({}, { canWearWithStats: (stats, id, questDone) => { calls.push(stats); return !questDone || questDone(id === 1377 ? "Heroes' Quest" : "Regicide"); } });
+    const world = W.of(fakeSdk({ canWearWithStats: (stats, id, questDone) => { calls.push(stats); return !questDone || questDone(id === 1377 ? "Heroes' Quest" : "Regicide"); } }));
     const done = q => q === "Regicide";
     assert.deepStrictEqual([world.canWear({ attack: 60 }, 1377, done), world.canWear({ attack: 60 }, 3204, done), world.canWear({ attack: 60 }, 1377)], [false, true, true]);
     assert.deepStrictEqual(calls[0], [60, 1, 1, 10, 1, 1, 1]);
     // Every place the character asks passes the quests it has done.
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.deepStrictEqual((src.match(/world\.canWear\([^)]*\)/g) ?? []).filter(c => !/questDone/.test(c)), []);
 });
 
@@ -751,11 +753,10 @@ test("what the game tells it, on whichever chat channel: a trapdoor's \"totally 
     const W = require("../../../../living-player/src/World.LivingPlayer.js");
     const chat = [{ serial: 1, type: "game", text: "Nothing interesting happens." }, { serial: 2, type: "typed", chatType: 105, from: null, text: "This trapdoor seems totally locked." },
         { serial: 3, type: "typed", from: "Doorman", text: "You're locked out." }, { serial: 4, type: "public", from: "Bob", text: "it's locked" }];
-    const sdk = { getChat: ({ types, limit = 100 }) => chat.filter(m => !types || types.includes(m.type)).slice(-limit) };
+    const sdk = fakeSdk({ getChat: ({ types, limit = 100 }) => chat.filter(m => !types || types.includes(m.type)).slice(-limit) });
     assert.deepStrictEqual(W.gameSays(sdk, 20).map(m => m.serial), [1, 2]);
     assert.deepStrictEqual(W.gameSays(sdk, 1).map(m => m.serial), [2], "an NPC's line does not use up the number asked for");
-    assert.deepStrictEqual(W.gameSays({}, 5), []);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.doesNotMatch(src, /types: \["game"\]/, "no read hears only one channel");
 });
 
@@ -771,7 +772,7 @@ test("no bank found yet, three times from the same spot: it is stranded there", 
     assert.equal(bankMissed(bankMissAfter(m, miss(here))), true);
     assert.equal(bankMissAfter(m, miss({ x: 2600, y: 3032 })).n, 1, "somewhere else: anew");
     assert.equal(bankMissAfter(m, { bankOpened: true }), null);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /bankMiss: Life\.bankMissAfter\(/);
     assert.match(src, /Life\.bankMissed\(/);
 });
@@ -784,7 +785,7 @@ test("a tool a shop failed to sell is still looked for on the ground and on the 
     assert.deepStrictEqual(left(() => false), ["spawn", "shop", "ge"]);
     assert.deepStrictEqual(left((n, via) => via !== "ge"), ["spawn", "ge"]);
     assert.deepStrictEqual(left(() => true), ["spawn"]);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const buyFailed = \(name, via = "shop"\) => /);
 });
 
@@ -812,8 +813,8 @@ test("a tool's shop far past the Exchange comes after the Exchange it can pay, k
     assert.equal(shopFirst(offer, () => listed, far), offer, "nor does the game's own list bring the far shop back");
     assert.equal(shopFirst(offer, () => ({ ...listed, keepers: ["Bob"] }), far).via, "shop");
     const src = f => require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/" + f), "utf8");
-    for (const f of ["LivingPlayer.plugin.js", "Gathering.LivingPlayer.js"])
-        assert.ok(src(f).split("\n").filter(l => /shopFirst\(/.test(l)).every(l => /tooFar\)/.test(l)), f + ": every shopFirst is told which shops are too far");
+    for (const [f, text] of [["the player", require("./fixtures/source.cjs").source()], ["Gathering", src("Gathering.LivingPlayer.js")]])
+        assert.ok(text.split("\n").filter(l => /shopFirst\(/.test(l)).every(l => /tooFar\)/.test(l)), f + ": every shopFirst is told which shops are too far");
 });
 
 test("a shop the game lists comes before the Exchange's guide price; a route the economy knows stays", () => {
@@ -829,7 +830,7 @@ test("under the ground with no bank in reach it goes home once an errand has fai
     assert.equal(nothingBelow(errand, below, 3), true); assert.equal(nothingBelow(errand, below, 2), false, "another bank may answer yet");
     assert.equal(nothingBelow({ do: "qh-loc" }, below, 9), false, "what is played there is no errand");
     assert.equal(nothingBelow(errand, { x: 3200, y: 3200, z: 0 }, 9), false); assert.equal(nothingBelow(errand, { x: 6500, y: 9559, z: 0 }, 9), false, "not out of a quest's own copy");
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /\|\| Life\.nothingBelow\(step, here, Questing\.errandFails\(life\?\.questLog, step\)\);/);
+    assert.match(require("./fixtures/source.cjs").source(), /\|\| Life\.nothingBelow\(step, here, Questing\.errandFails\(life\?\.questLog, step\)\);/);
 });
 
 // Live 2026-12-24, Isafdar (Roving Elves): "failed: No route from (2203, 3169, 0) to" one bank after another, fourteen times.
@@ -841,7 +842,7 @@ test("no route to a bank, three times from the same spot: it is stranded there",
     assert.equal(bankMissed(bankMissAfter(twice, miss(2203))), true);
     assert.deepEqual(bankMissAfter(twice, miss(2203, "failed: Travel timed out at (2203, 3169, 0)")), twice, "a slow walk is no closed way");
     assert.deepEqual(bankMissAfter(twice, { ...miss(2203), bankAt: null }), twice, "a walk to somewhere else says nothing of banks");
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /No route from[^\n]*result\.from = [^\n]*Life\.bankMissed\(/);
 });
 
@@ -858,7 +859,7 @@ test("a fishing row's own tool finds its spots; one with none goes by its NPCs; 
     const step = L.next({ level: 62, pin: row("Raw guppy", { option: "Small Net", spot: "Small Net/Big Net", npcIds: [10686, 10687] }, { level: 7 }), poss: possessions({ inventory: [{ name: "Small fishing net", amount: 1 }] }),
         persona: { likes: {} }, here: { x: 3222, y: 3218, z: 0 }, spotKnown: (kind, ids) => (asked.push(ids), Boolean(ids)) });
     assert.deepEqual([asked, step.do, step.npcIds], [[[10686, 10687]], "fish", [10686, 10687]]);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /spotKnown: \(kind, ids\) => !kind \|\| \(\(ids\?\.length \? World\.clusters\(sdk, "ids", /);
     const eel = L.rowMethod(row("Infernal eel", { option: "Bait", spot: "Bait", tool: "INFERNAL_EEL_ROD", wear: ["Ice gloves", "Smiths gloves (i)"] }, { tools: [["Oily fishing rod"], ["Ice gloves", "Smiths gloves (i)"]] }), n => n === "Smiths gloves (i)");
     assert.deepEqual([eel.tools, eel.wear], [["Oily fishing rod", "Smiths gloves (i)"], ["Ice gloves", "Smiths gloves (i)"]]);
@@ -877,7 +878,7 @@ test("a charter ship to its place of work is a fare like any other: asked, fetch
     const step = { do: "interact", area }, fares = [{ x: 1863, y: 3295, amount: 3400, at: 1 }];
     assert.equal(withFare(step, fares, { here: { x: 3200, y: 3200 }, carried: 400, banked: 19600, now: 2 }).do, "withdraw");
     assert.equal(withFare(step, fares, { here: { x: 3200, y: 3200 }, carried: 7000, banked: 13000, now: 2 }).fare, 6800);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /pays: \/\^qh-\/\.test\(step\.do\) \|\| step\.fare > 0 \}/, "with the fare in the bag the walk takes the ship");
 });
 
@@ -890,7 +891,7 @@ test("a quest's step in the desert waits for water too, once there is none left 
     assert.equal(tripWant({ "shantay pass": { name: "Shantay pass", amount: 1, at: 1 } }, { do: "qh-walk" }, inv(), no)?.name ?? null, null, "the pass is the walk's own business");
     assert.equal(tripWant(memory, { do: "qh-npc" }, inv(), () => true), null, "nobody sells it");
     assert.equal(tripWant(memory, { do: "bank" }, inv(), no), null);
-    const plugin = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const plugin = require("./fixtures/source.cjs").source();
     assert.match(plugin, /Life\.tripWant\(life\?\.travelItems, step, inv, buyFailed\)/);
     // Live 2026-12-25 (Desert Treasure I): what the way takes comes out of its bank when it has one there, and a fight for a quest's item leaves it in the bag.
     const { tripStep } = require("../../../../living-player/src/Life.LivingPlayer.js"), pick = { name: "Bronze pickaxe", amount: 1 }, buy = () => ({ do: "buy", item: "Bronze pickaxe", via: "ge" });
@@ -911,7 +912,7 @@ test("the coins stay in the bag while it sees to its water for a quest", () => {
     assert.equal(banks(trip), true, "an errand of nobody's: banked, taken out again for the quest, and so round (live 2026-12-26)");
     assert.equal(banks(Questing.forQuest(trip, quest)), false);
     assert.equal(Questing.forQuest(trip, { do: "gather" }), trip, "work's own errand is as it was");
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /if \(trip\) step = Questing\.forQuest\(trip, step\);/);
+    assert.match(require("./fixtures/source.cjs").source(), /if \(trip\) step = Questing\.forQuest\(trip, step\);/);
 });
 
 test("empty waterskins are thrown away before full ones are bought", () => {
@@ -923,7 +924,7 @@ test("empty waterskins are thrown away before full ones are bought", () => {
     assert.deepEqual(guard(out, { price: () => 60 }).items, ["Waterskin(0)"]);
     assert.equal(tripStep(water, { buy, carried: ["Coins", "Waterskin(1)"] }).do, "buy");
     assert.equal(tripStep({ name: "Shantay pass", amount: 1 }, { buy: () => ({ do: "buy" }), carried }).do, "buy", "only before more of them");
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Life\.tripStep\(want, \{ carried: inv\.map\(i => i\.name\), /);
+    assert.match(require("./fixtures/source.cjs").source(), /Life\.tripStep\(want, \{ carried: inv\.map\(i => i\.name\), /);
 });
 
 // Live 2026-12-29 (200 characters, eight hours): nine sat in the Ardougne sewers for up to six hours. The way out needs a quest or 31 Thieving, and a place
@@ -935,5 +936,5 @@ test("shut in under the ground it is away from home, as it is above", () => {
     assert.equal(away({ x: 6500, y: 9723, z: 0 }, { do: "withdraw" }), false, "not out of a quest's own copy");
     assert.equal(away({ x: 2633, y: 3323, z: 0 }, { do: "withdraw", quest: "biohazard" }), true);
     assert.equal(away({ x: 3230, y: 3230, z: 0 }, { do: "withdraw" }), false, "beside Lumbridge");
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /const awayFromHome = Life\.away\(here, step\) \|\| Life\.nothingBelow\(/);
+    assert.match(require("./fixtures/source.cjs").source(), /const awayFromHome = Life\.away\(here, step\) \|\| Life\.nothingBelow\(/);
 });

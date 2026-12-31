@@ -440,7 +440,7 @@ const bankMissed = miss => (miss?.n ?? 0) >= BANK_MISSES;
 const RUN_FROM = 20;
 /** The run orb clicked on again before a step, as a player does: a click across a room goes at the setting, unlike a long walk, which asks for it. */
 function runOn(sdk) {
-    try { const me = sdk.self(); if (sdk.running(me) === false && sdk.runEnergy(me) >= RUN_FROM) sdk.write.setRun(true); } catch { /* an SDK that does not say */ }
+    try { const me = sdk.client.read.self(); if (sdk.client.read.running(me) === false && sdk.client.read.runEnergy(me) >= RUN_FROM) sdk.client.write.setRun(true); } catch { /* an SDK that does not say */ }
 }
 
 module.exports = { away, wayKeptAfter, wayKept, hemmedAfter, hemmedNow, tripWant, tripStep, pennedNow, pennedAfter, fareAsked, faresAfter, withFare, rowMethod, nothingBelow, runOn, routesLeft, shopFirst, pastExchange, bankMissAfter, bankMissed, strandedNow, strandedAfter, strandedFromAfter, travelItemsAfter, TRAVEL_KEEP, failedFor, upgradeSpend, sellingAfter, homeCooldownAfter, homeOrWait, TOWNS, sellingNow, FISHING, ITEM_ID, methods, afterCatch, next, toolStep, unaffordableAfter };

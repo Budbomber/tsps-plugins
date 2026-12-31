@@ -5,7 +5,7 @@
 // steps all ask here, so cooked meat is food to every one of them and a trip for two shrimps is nobody's idea of a batch.
 //
 // Heals are the game's (OSRS Wiki, Food; a cake's three bites together). A server's own table wins when the caller has one
-// (`healOf`: sdk.data.foodBite), so a food TSPS heals differently is judged as it plays.
+// (`healOf`: sdk.data.server.foodBite), so a food TSPS heals differently is judged as it plays.
 const lower = s => String(s ?? "").toLowerCase();
 const FOODS = [
     ["Shark", 20], ["Monkfish", 16], ["Swordfish", 14], ["Bass", 13], ["Lobster", 12], ["Cake", 12], ["Tuna", 10], ["Salmon", 9],

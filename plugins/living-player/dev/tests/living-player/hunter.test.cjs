@@ -46,8 +46,8 @@ test("next: caught for an item, the trap step stops at the count wanted; enough 
     assert.equal(H.enough(step, [{ name: "Red feather", amount: 1 }]), false);
     assert.equal(H.enough(step, [{ name: "Red feather", amount: 1 }, { name: "red feather" }]), true);
     assert.equal(H.enough({ do: "trap" }, []), false, "a session of hunting has no count");
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
-    assert.equal(src.split("!Hunter.enough(step, sdk.getInventory())").length, 3, "both trap loops");
+    const src = require("./fixtures/source.cjs").source();
+    assert.equal(src.split("!Hunter.enough(step, bagItems(sdk))").length, 3, "both trap loops");
 });
 
 test("react: Check a caught trap, Dismantle a fallen one, Take one lying on the ground, wait on one still set", () => {
@@ -131,6 +131,6 @@ test("a bag full of logs is made room in before a deadfall is set: full, it caug
     assert.deepEqual(H.surplus({ inputs, bag: bag(20, 2) }), [], "room enough");
     assert.deepEqual(H.surplus({ inputs, bag: bag(3, 25) }).map(i => i.slot), [27], "two are kept for its traps");
     assert.deepEqual(H.surplus({ inputs: [], bag: bag(26, 2) }), []);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(step\.site\) for \(const spare of Hunter\.surplus\(/);
 });

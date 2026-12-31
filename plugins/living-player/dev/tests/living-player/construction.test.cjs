@@ -1,5 +1,6 @@
 "use strict";
 // Construction in its own house: buy the house, enter in building mode, Build a piece on a space, Remove it, again. The pure part.
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const C = require("../../../../living-player/src/Construction.LivingPlayer.js");
@@ -171,7 +172,7 @@ test("no planks: logs and the fee to a sawmill operator; logs from the bank; log
     const w = step(full(), poss({ Hammer: 1, Saw: 1, "Bronze nails": 30 }, { Logs: 20 }, 2000));
     assert.deepEqual([w.do, w.items], ["withdraw", ["Logs"]]);
     const chop = { do: "gather", skill: "woodcutting", why: "gathers logs" };
-    assert.equal(step(full(), poss({ Hammer: 1, Saw: 1, "Bronze nails": 30 }, {}, 2000), { gather: (item) => (item === "Logs" ? chop : null) }), chop);
+    assert.equal(step(full(), poss({ Hammer: 1, Saw: 1, "Bronze nails": 30 }, {}, 2000), fakeSdk({ gather: (item) => (item === "Logs" ? chop : null) })), chop);
     const broke = step(full(), poss(logs, {}, 50));
     assert.notEqual(broke.action, "sawmill", "the fee needs coins");
 });
@@ -221,7 +222,7 @@ test("a pinned room is built in its house, once it has one and the coins", () =>
 test("the house portals are found by the cache's own names", () => {
     const ids = { poh_rimmington_portal: 15478, poh_taverly_portal: 15477, poh_kourend_portal: 28822, poh_exit_portal: 4525 };
     const sites = [{ name: "Portal", id: 15478, x: 2951, y: 3222, z: 0 }, { name: "Portal", id: 4525, x: 7, y: 7, z: 0 }, { name: "Portal", id: 99, x: 5, y: 5, z: 0 }, { name: "Portal", id: 28822, x: 1740, y: 3515, z: 0 }, { name: "Portal", id: 15477, x: 2891, y: 3463, z: 0 }];
-    const sdk = { data: { cache: { objects: Object.assign(() => null, { PORTAL_51: 15478 }), loc: n => ids[n] ?? null, objectSites: () => sites } } };
+    const sdk = fakeSdk({ data: { cache: { objects: Object.assign(() => null, { PORTAL_51: 15478 }), loc: n => ids[n] ?? null, objectSites: () => sites } } });
     sdk.objectSites = sdk.data.cache.objectSites;
     assert.deepEqual(World.of(sdk, sdk.data).housePortals().map(p => [p.town, p.id, p.x]), [["rimmington", 15478, 2951], ["hosidius", 28822, 1740], ["taverley", 15477, 2891]]);
 });
@@ -256,7 +257,7 @@ test("a piece made from the one before it: the whole chain's planks, and the pie
 
 test("building one: each piece on the last by Upgrade, on the space it was begun on; a refusal ends it", async () => {
     const clicks = [];
-    const actions = { buildFurniture: async (what, slot, o = {}) => { clicks.push([what instanceof RegExp ? what.source : what.id, slot, o.option ?? "Build"]); return { success: true, built: { id: 100 + clicks.length, name: "x" }, space: { name: "Wardrobe space" } }; } };
+    const actions = fakeSdk({ buildFurniture: async (what, slot, o = {}) => { clicks.push([what instanceof RegExp ? what.source : what.id, slot, o.option ?? "Build"]); return { success: true, built: { id: 100 + clicks.length, name: "x" }, space: { name: "Wardrobe space" } }; } });
     const plan = { first: [{ name: OAK.name, spaces: OAK.at.spaces }, { name: CARVED.name, spaces: CARVED.at.spaces }], spaces: TEAK.at.spaces };
     const r = await C.buildPiece({ actions, step: plan });
     assert.deepEqual(clicks, [["^Wardrobe space$", 1, "Build"], [101, 2, "Upgrade"], [102, 3, "Upgrade"]]);
@@ -269,11 +270,11 @@ test("building one: each piece on the last by Upgrade, on the space it was begun
 // asked for adamantite, and nothing was built.
 test("a space that will not take the piece: another of the same name is tried, each kind once", async () => {
     const stands = [{ name: "Armour space", id: 15385, x: 1, y: 1, options: ["Build"] }, { name: "Armour space", id: 15384, x: 6, y: 1, options: ["Build"] }, { name: "Armour space", id: 15385, x: 9, y: 1, options: ["Build"] }, { name: "Rug space", id: 5, x: 2, y: 2, options: ["Build"] }];
-    const run = async takes => { const asked = []; const r = await C.buildPiece({ sdk: { getNearbyLocs: () => stands }, step: { first: [], spaces: [{ name: "Armour space", slot: 2 }] },
+    const run = async takes => { const asked = []; const r = await C.buildPiece({ sdk: fakeSdk({ getNearbyLocs: () => stands }), step: { first: [], spaces: [{ name: "Armour space", slot: 2 }] },
         actions: { buildFurniture: async (what, slot) => { const at = what instanceof RegExp ? stands[0] : what; asked.push(at.id); return at.id === takes ? { success: true, built: { id: 7 }, space: at } : { success: false, reason: "not_built", space: at }; } } }); return [asked, r.success]; };
     assert.deepEqual(await run(15384), [[15385, 15384], true]);
     assert.deepEqual(await run(1), [[15385, 15384], false], "the third is of a kind already asked");
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /buildOnce = \(\) => Construction\.buildPiece\(\{ sdk, actions, step \}\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /buildOnce = \(\) => Construction\.buildPiece\(\{ sdk, actions, step \}\)/);
 });
 
 test("a second skill it lacks (a rune case's Runecraft) rules a piece out; the pin says which", () => {
@@ -341,20 +342,20 @@ test("house memory: stairs it left standing are its own, and the way down is use
 test("down the entrance, up again to leave: each click until it is on the other floor; at a stair to nowhere the room is asked for", async () => {
     let z = 1, dug = false, asked = null, open = false; const clicks = [];
     const locs = () => (z === 1 ? [{ name: "Oak trapdoor", x: 1, y: 1, options: open ? ["Go-down", "Close"] : ["Open", "Remove"] }] : [{ name: "Ladder", x: 1, y: 1, options: ["Climb", "Remove"] }]);
-    const sdk = { self: () => 1, location: () => ({ x: 6500, y: 100, z }), waitForTicks: async () => {}, getNearbyLocs: locs, getDialog: () => asked };
-    const actions = { interactLoc: async (l, option) => { clicks.push(option); if (option === "Open") open = true; else if (option === "Go-down") { if (dug) z = 0; else asked = { options: ["Yes", "No"] }; } else if (option === "Climb") z = 1; return { success: true }; },
-        navigateDialog: async answers => { clicks.push(...answers); asked = null; dug = true; return { success: true }; } };
+    const sdk = fakeSdk({ self: () => 1, location: () => ({ x: 6500, y: 100, z }), waitForTicks: async () => {}, getNearbyLocs: locs, getDialog: () => asked });
+    const actions = fakeSdk({ interactLoc: async (l, option) => { clicks.push(option); if (option === "Open") open = true; else if (option === "Go-down") { if (dug) z = 0; else asked = { options: ["Yes", "No"] }; } else if (option === "Climb") z = 1; return { success: true }; },
+        navigateDialog: async answers => { clicks.push(...answers); asked = null; dug = true; return { success: true }; } });
     const down = { piece: "Oak trapdoor", options: ["Go-down", "Open"] };
     assert.equal(await C.goDown({ sdk, actions, down, dig: false }), "nothing below");
     assert.equal(await C.goDown({ sdk, actions, down, dig: true }), "ok");
     assert.deepEqual([z, dug], [0, true]);
     assert.equal(await C.goUp({ sdk, actions }), "ok");
     assert.equal(z, 1);
-    assert.equal(await C.goDown({ sdk: { ...sdk, getNearbyLocs: () => [] }, actions, down, dig: false }), "no Oak trapdoor in the house");
+    assert.equal(await C.goDown({ sdk: fakeSdk({ ...sdk, getNearbyLocs: () => [] }), actions, down, dig: false }), "no Oak trapdoor in the house");
 });
 
 test("the plugin goes down for a room or a piece below, builds the way down and leaves it standing, and climbs up before the portal", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const leave = async \(\) => \{\s*const up = await Construction\.goUp\(\{ sdk, actions \}\);/);
     assert.match(src, /step\.action === "dig"/); assert.match(src, /Construction\.goDown\(\{ sdk, actions, down: step\.down, dig: true \}\)/);
     assert.match(src, /result\.stairsBuilt = step\.method/); assert.match(src, /result\.stairsGone = step\.down\.piece/);
@@ -365,7 +366,7 @@ test("the plugin goes down for a room or a piece below, builds the way down and 
 });
 
 test("the house is left by its portal's Enter: a number is no option of it", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /actions\.interactLoc\(\/\^portal\$\/i, "Enter"/);
     assert.doesNotMatch(src, /interactLoc\([^,()]*, \d/);
 });
@@ -397,8 +398,8 @@ test("inside its own house anything but building starts by leaving through the p
     assert.equal(C2.outFirst({ here, step: { do: "construct", action: "buy-house" }, locs: [portal] })?.action, "leave");
     assert.equal(C2.outFirst({ here, step: bank, locs: [{ name: "Portal", options: ["Enter"] }] }), null);
     assert.equal(C2.outFirst({ here: { x: 3200, y: 3200, z: 0 }, step: bank, locs: [portal] }), null);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
-    assert.match(src, /const outOfHouse = Construction\.outFirst\([\s\S]{0,300}else if \(outOfHouse\) step = outOfHouse;[\s\S]{0,700}else if \(\(here\?\.x \?\? 0\) >= Questing\.INSTANCE_X/);
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /const outOfHouse = Construction\.outFirst\([\s\S]{0,500}else if \(outOfHouse\) step = outOfHouse;[\s\S]{0,1000}else if \(\(here\?\.x \?\? 0\) >= Questing\.INSTANCE_X/);
 });
 
 test("a piece's materials leave the bank in one trip, as many whole pieces' worth as the bag takes (live 2026-12-25: one plank or stone a trip, thirty trips, nothing built)", () => {
@@ -425,7 +426,7 @@ test("the sawmill's menu names the wood and its price, not the log (live 2026-12
     const menu = ["Wood - 100gp", "Oak - 250gp", "Teak - 500gp", "Rosewood - 7,500gp"], pick = log => menu.filter(m => C.millLabel(log).test(m));
     assert.deepEqual([pick("Logs"), pick("Oak logs"), pick("Teak logs"), pick("Rosewood logs")], [["Wood - 100gp"], ["Oak - 250gp"], ["Teak - 500gp"], ["Rosewood - 7,500gp"]]);
     assert.ok(C.millLabel("Oak logs").test("Oak logs") && C.millLabel("Logs").test("Logs") && C.millLabel("Oak").test("Oak"), "the names as they were");
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /makeFromMenu\(Construction\.millLabel\(step\.menu\), 28/);
+    assert.match(require("./fixtures/source.cjs").source(), /makeFromMenu\(Construction\.millLabel\(step\.menu\), 28/);
 });
 
 test("a space another piece stands on: that one comes out first, and the last one built stays (live 2026-12-25: the oubliette's Oak ladder)", () => {
@@ -433,7 +434,7 @@ test("a space another piece stands on: that one comes out first, and the last on
     const w = world({ methods: { construction: [ladder("Oak ladder", "Oak plank", 1), ladder("Teak ladder", "Teak plank", 2), OAK] } });
     const plan = step(w, poss({ Hammer: 1, Saw: 1, "Teak plank": 10 }), { level: 80, pin: "Teak ladder", house: { owned: true, rooms: ["oubliette"] } });
     assert.deepEqual([plan.action, plan.others], ["build", ["Oak ladder"]]);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     // In the game all three are a plain "Ladder" (13328-13330; live 2026-12-25: "No Ladder space" beside the one to take out).
     const loc = (name, more = {}) => ({ name, options: ["Climb", "Remove-room", "Remove"], x: 1, y: 1, distance: 3, ...more });
     const it = { method: "Teak ladder", others: ["Oak ladder"] };

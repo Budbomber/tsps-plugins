@@ -160,6 +160,6 @@ Quests and refinement are a community effort. When a character gets stuck, [open
 
 By Budbomber. The code is under the BSD 2-Clause licence, as TSPS is.
 
-- Facts about the game come from the [Old School RuneScape Wiki](https://oldschool.runescape.wiki), under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). **That licence does not allow commercial use**, and it covers data in this plugin (`src/data`).
+- Facts about the game are by the [Old School RuneScape Wiki](https://oldschool.runescape.wiki) contributors, under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). **This Wiki material is for non-commercial use only.** It is built into the plugin (`src/data`, and single values elsewhere), so this covers the plugin as you install it.
 - Item and monster data come from [osrsreboxed-db](https://github.com/RSPSApp/osrsreboxed-db).
 - Quest steps come from [Quest Helper](https://github.com/Zoinkwiz/quest-helper) by Zoinkwiz (BSD 2-Clause), which runs on your server and is not part of this download.

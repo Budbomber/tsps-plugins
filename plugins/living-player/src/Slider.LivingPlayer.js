@@ -52,8 +52,8 @@ const BOARDS = ["reinitialisation_inv", "trail_puzzleinv"];
  * again. `{ moves, done }`, or null when none is open.
  */
 async function play({ sdk, most = 400 }) {
-    const pieces = () => (sdk.getInterfaces?.() ?? []).filter(i => i.type !== 1).flatMap(i => sdk.interfaceComponents?.(i.groupId) ?? []).find(c => c.name === "pieces");
-    const read = () => { for (const name of BOARDS) { const id = sdk.inv?.(name); const items = id == null ? [] : sdk.getWidgetItems?.(id) ?? []; const board = boardOf(items); if (board) return { board, items }; } return null; };
+    const pieces = () => (sdk.client.read.getInterfaces?.() ?? []).filter(i => i.type !== 1).flatMap(i => sdk.client.read.interfaceComponents?.(i.groupId) ?? []).find(c => c.name === "pieces");
+    const read = () => { for (const name of BOARDS) { const id = sdk.data.cache.inv?.(name); const items = id == null ? [] : sdk.client.read.getWidgetItems?.(id) ?? []; const board = boardOf(items); if (board) return { board, items }; } return null; };
     if (!pieces() || !read()) return null;
     let moves = 0, stuck = 0;
     while (moves < most && stuck < 3) {
@@ -64,10 +64,10 @@ async function play({ sdk, most = 400 }) {
         let board = seen.board;
         for (const cell of clicks) {
             const piece = board[cell], gap = board.indexOf(null), id = seen.items.find(i => seen.board[i.slot] === piece)?.id;
-            sdk.clickComponentWithOption(open.uid, 1, cell, id ?? -1);
+            sdk.client.write.clickComponentWithOption(open.uid, 1, cell, id ?? -1);
             const want = [...board]; want[gap] = piece; want[cell] = null;
             let now = null;
-            for (let t = 0; t < 4; t++) { await sdk.waitForTicks(1); if (!pieces()) return { moves: moves + 1, done: true }; now = read()?.board; if (now && now.join() === want.join()) break; }
+            for (let t = 0; t < 4; t++) { await sdk.client.actions.waitForTicks(1); if (!pieces()) return { moves: moves + 1, done: true }; now = read()?.board; if (now && now.join() === want.join()) break; }
             if (now?.join() !== want.join()) { stuck++; break; }
             moves++; stuck = 0; board = want;
         }

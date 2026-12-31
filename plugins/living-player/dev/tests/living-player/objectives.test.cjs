@@ -1,4 +1,5 @@
 "use strict";
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -81,7 +82,7 @@ test("a diary task's needs come from TSPS's methods, and the tab's done count sa
 });
 
 test("the player entry plays the diary task its ambition has ready, and remembers it once the tab counted it", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /diaries: Objectives\.DIARY_TASKS\.map\(r => \(\{ key: r\.key, needs: Objectives\.diaryNeeds\(r, world\), done: Boolean\(life\?\.diaryDone\?\.\[r\.key\]\) \|\| Objectives\.diaryAside\(life\?\.diaryStuck, r\.key, Date\.now\(\)\) \}\)\)/);
     assert.match(src, /DIARY_TASKS\.find\(r => r\.key === \(params\.diary \|\| \(asked \? null : planned\?\.diaryReady\)\) && !life\?\.diaryDone\?\.\[r\.key\] && \(r\.key === params\.diary \|\| !Objectives\.diaryAside\(/);
     assert.match(src, /diaryDone: step\.diary\?\.counted && step\.step\?\.diary/);
@@ -158,7 +159,7 @@ test("the diary journal's struck-through lines say which rows are done, a task w
 });
 
 test("a journal is read up to its line count (varp 334), not into the lines a longer journal left behind", async () => {
-    const { readJournals } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { readJournals } = require("./fixtures/source.cjs").player();
     // Every diary the tab lists, in its order. Lumbridge's journal (read before Falador's) is longer: its last line, struck, stays
     // at a place past Falador's count.
     const order = ["Karamja", "Ardougne", "Falador", "Fremennik", "Kandarin", "Desert", "Lumbridge & Draynor", "Morytania", "Varrock", "Wilderness", "Western Provinces", "Kourend & Kebos"];
@@ -167,7 +168,7 @@ test("a journal is read up to its line count (varp 334), not into the lines a lo
         Falador: ["Falador Diary", "", "<col=000000>Browse Sarah's Farm Shop."],
     };
     const text = new Map(); let open = null, varp = 0;
-    const sdk = {
+    const sdk = fakeSdk({
         diaryStates: () => order.map((name, diary) => ({ diary, name })),
         clickComponentWithOption: (_c, _o, slot) => {
             open = order[slot]; const lines = journals[open] ?? [open + " Diary"];
@@ -175,14 +176,14 @@ test("a journal is read up to its line count (varp 334), not into the lines a lo
         },
         waitForTicks: async () => {}, getVarp: id => (id === 334 ? varp : 0),
         getWidgetText: c => text.get(c) ?? null, isInterfaceOpen: () => true, clickComponent: () => {},
-    };
+    });
     const done = await readJournals(sdk);
     // Falador's own line is not struck: Lumbridge's leftover struck line past Falador's count must not count for it.
     assert.ok(!done.some(k => k.startsWith("diary:falador:")), JSON.stringify(done));
 });
 
 test("each run reads the diary journals once before choosing, and keeps what they show done", () => {
-    const src = fs.readFileSync(path.join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /async function readJournals\(sdk\)/);
     assert.match(src, /readJournals\(sdk\)\.catch\(\(\) => \[\]\)[\s\S]{0,400}diaryDone: \{ \.\.\.\(life\?\.diaryDone \?\? \{\}\)/);
 });
@@ -209,7 +210,7 @@ test("diary lap tasks: one lap of the course the task names, its level from the 
     const resumed = O.diaryStep(draynor, { world: W.fake({ ...{ methods: { agility: [lap("Draynor Village Rooftop", "draynor", 1)] } }, courses: world.courses(), starts: {} }), here: roof, levels: { agility: 1 }, nearby });
     assert.deepEqual([resumed.do, resumed.resumeAt, resumed.laps, resumed.area.z], ["lap", 1, 1, 3]);
     // The lap executor stops after the laps a diary task needs.
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Agility\.runLaps\(step, \{/, "runLaps stops at step.laps (agility.test)");
 });
 
@@ -225,16 +226,16 @@ test("every diary task row names the diary and tier the game's tab lists it unde
 
 // Repair brief, hardcoded values: the diary journal's widgets. A journal that did not open leaves the text of the last one read.
 test("a diary journal that does not open, or opens on another diary, marks nothing done; a slow one is waited for", async () => {
-    const { readJournals } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { readJournals } = require("./fixtures/source.cjs").player();
     const line = "<str>Browse Sarah's Farm Shop.</str>";
     const read = async ({ opens = true, title = "Falador Diary", late = 0 }) => {
         let ticks = 0, asked = false, clicks = 0;
         const shown = () => asked && opens && ticks >= late;
-        const sdk = {
+        const sdk = fakeSdk({
             diaryStates: () => [{ diary: 0, name: "Falador" }], clickComponentWithOption: () => { asked = true; ticks = 0; }, clickComponent: () => { clicks += 1; asked = false; },
             waitForTicks: async n => { ticks += n; }, getVarp: id => (id === 334 ? 2 : 0), isInterfaceOpen: id => id === 741 && shown(),
             getWidgetText: c => (opens && !shown() ? null : c === ((741 << 16) | 2) ? title : c === ((741 << 16) | 5) ? line : ""),
-        };
+        });
         return { done: (await readJournals(sdk)).filter(k => k.startsWith("diary:falador:")), clicks };
     };
     const good = await read({});

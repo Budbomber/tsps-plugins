@@ -18,7 +18,7 @@ const FOOD = [
     { raw: "Raw swordfish", cooked: "Swordfish", burnt: "Burnt swordfish", min: 45 },
 ];
 
-// Ranges and stoves as the map places them (sdk.read.objectSites, a RegExp: only clickable ones). There was a table of six here; one had
+// Ranges and stoves as the map places them (sdk.client.read.objectSites, a RegExp: only clickable ones). There was a table of six here; one had
 // no option on TSPS (Falador's 40297), so a bot walked to it and failed (seen live: Hazel failed three ranges with 25 raw shrimps).
 const RANGE_NAMES = /^(range|cooking range|stove)$/i;
 

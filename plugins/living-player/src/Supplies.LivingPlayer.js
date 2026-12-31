@@ -193,7 +193,7 @@ function travelKit({ from, to, magic = 1, spellbook = "normal", members = true, 
     return { ...best, items: Object.keys(best.amounts), why: "takes runes for " + best.spell + " out of the bank: it saves about " + best.saves + " tiles of walking" };
 }
 
-/** What an item sells for on the Exchange, by its facts (`item`: sdk.data.item) and prices (`value`: read.itemValue); null for one that cannot be
+/** What an item sells for on the Exchange, by its facts (`item`: sdk.data.db.item) and prices (`value`: read.itemValue); null for one that cannot be
  *  traded, which has a guide price all the same, or whose guide of 1 marks no market. */
 const marketPrice = (item, value) => (item?.tradeable !== false && value?.guide > 1 ? value.guide : null);
 module.exports = { toldToBuy, marketPrice, purchaseCost, leastCost, cannotPay, buySlots, reserve, shortfalls, cashFloat, cashToBank, cashErrand, cashFor, teleportRunes, hasTeleportRunes, teleportSupply, questBuy, travelKit, TRAVEL_MIN_TRIP };

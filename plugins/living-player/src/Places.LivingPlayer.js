@@ -216,7 +216,7 @@ function guildDenial(messages, since) {
 const guildKey = at => "guild:" + [at.x, at.y, at.z ?? 0].join(",");
 function shopAllowed(places, at, sdk) {
     const need = places[guildKey(at)]?.ranged;
-    return !need || (sdk.getSkills().find(s => /^ranged$/i.test(s.name))?.level ?? 0) >= need;
+    return !need || (sdk.client.read.getSkills().find(s => /^ranged$/i.test(s.name))?.level ?? 0) >= need;
 }
 
 // A dangerous crossing blocks this approach for five minutes, not the destination from every direction.

@@ -1,4 +1,5 @@
 "use strict";
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert");
 const G = require("../../../../living-player/src/Gathering.LivingPlayer.js");
@@ -14,9 +15,9 @@ test("stock sales without a gathering haul cannot crash or create phantom hauls"
 test("a nearby spot needs the requested tool, option, floor and walking access", () => {
     const spots = [1,2,3,4,5].map(index => ({ index, name: "Fishing spot", distance: index,
         options: [index === 1 ? "Cage" : "Net"], z: index === 2 ? 1 : 0 }));
-    const sdk = { self: () => 0, location: () => ({ z: 0 }), getNearbyNpcs: () => spots,
+    const sdk = fakeSdk({ self: () => 0, location: () => ({ z: 0 }), getNearbyNpcs: () => spots,
         npcsNear: () => spots, index: h => h.index, fishingOption: (h, tool) => h.index !== 3 && tool === "NET" ? 1 : 0,
-        canReachEntity: (_, h) => h.index !== 4, getNearbyLocs: () => spots, canReachObject: (_, o) => o.index === 4 };
+        canReachEntity: (_, h) => h.index !== 4, getNearbyLocs: () => spots, canReachObject: (_, o) => o.index === 4 });
     assert.equal(G.usableTarget(sdk, /spot/, "Net", true, "NET"), spots[4]);
     assert.equal(G.usableTarget(sdk, /spot/, "Net", true, "HARPOON"), null);
     assert.equal(G.usableTarget(sdk, /spot/, "Net", false), spots[3]);
@@ -269,9 +270,9 @@ test("fireSpot: a clear own tile is used; an occupied one gives the nearest free
     assert.strictEqual(G.fireSpot(here, () => false), null);
 });
 
-test("the burn executor looks at the tile (sdk.fireTileClear) before lighting and moves to a free one", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
-    assert.match(src, /const fireClear = t => \{ try \{ return sdk\.fireTileClear\?\.\(sdk\.self\(\)/);
+test("the burn executor looks at the tile (sdk.client.queries.fireTileClear) before lighting and moves to a free one", () => {
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /const fireClear = t => \{ try \{ return sdk\.client\.queries\.fireTileClear\?\.\(sdk\.client\.read\.self\(\)/);
     const burn = src.slice(src.indexOf('} else if (step.do === "burn")'), src.indexOf('} else if (step.do === "cook")'));
     assert.ok(burn.indexOf("if (!fireClear(stand))") > 0 && burn.indexOf("if (!fireClear(stand))") < burn.indexOf("actions.burnLogs"), "looks before it lights");
     assert.match(burn, /Gathering\.fireSpot\(stand, fireClear/);
@@ -322,7 +323,7 @@ test("a site where it was attacked lately, or next to it, is skipped (live: Bot 
 });
 
 test("a gather walk that failed for want of a route notes its block cut off; a slow walk does not", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(\/\^failed\/\.test\(String\(walk \?\? ""\)\) && typeof plan === "function"\) \{\s*const r = await plan\(area\.x, area\.y, area\.z \?\? 0, REACH\)\.catch\(\(\) => null\);\s*if \(r && r\.result !== "planned" && r\.reason !== "search-limit"\) \{\s*places = Places\.note\(places, Places\.cutKey\(area\.x, area\.y\), false, now\);/);
     // Past a requirement: the gate is noted too, for every site beyond it.
     assert.match(src, /if \(r\.result === "needs-requirements"\) \{ places = Places\.gate\(places, area\.x, area\.y, now\);/);
@@ -336,7 +337,7 @@ test("a gather walk that failed for want of a route notes its block cut off; a s
 test("a gather that got nothing at all sets its whole block aside, so the next site is outside it (live: Crafting Guild silver twice)", () => {
     const Places = require("../../../../living-player/src/Places.LivingPlayer.js");
     const World = require("../../../../living-player/src/World.LivingPlayer.js");
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(got === 0 && !result\.fareAsked && !\/\^\(left\|watched\): \/\.test\(String\(result\.gathered \?\? ""\)\)\) places = Places\.note\(places, Places\.cutKey\(step\.area\.x, step\.area\.y\), false, now\);/);
     const rocks = [[2941, 3285], [2941, 3288], [3176, 3365]].map(([x, y]) => ({ name: "Silver rocks", x, y, z: 0 }));
     const w = World.fake({ sites: { "Silver rocks": rocks } });
@@ -360,7 +361,7 @@ test("underground, banks, fishing spots and shops are looked for from the surfac
     const W = require("../../../../living-player/src/World.LivingPlayer.js");
     assert.deepStrictEqual(W.surface({ x: 2893, y: 9832, z: 0 }), { x: 2893, y: 3432, z: 0 });
     assert.deepStrictEqual(W.surface({ x: 3106, y: 3160, z: 1 }), { x: 3106, y: 3160, z: 1 });
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Banks\.banksToTry\(\{ world, here: World\.surface\(here\)/);
     assert.match(src, /World\.clusters\(sdk, "fishingSpots", \[step\.spot\], World\.surface\(here\)\)/);
     assert.match(src, /const nearestKeepers = \(sdk, names, at, [^)]*here = World\.surface\(at\), access = \{\}\)/);
@@ -464,7 +465,7 @@ test("toolOrder: from TSPS's best down for axes and pickaxes, as listed for othe
 test("diary tools come in toolOrder's order, and fall back to a shop the game lists", () => {
     const src = f => require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/" + f), "utf8").replace(/\r\n/g, "\n");
     assert.match(src("Objectives.LivingPlayer.js"), /for \(const n of toolOrder\(world, tool\)\.order\) \{ const got = getItem\(n\); if \(got\) return got; \}/);
-    assert.match(src("LivingPlayer.plugin.js"), /getItem: name => Life\.shopFirst\(Life\.toolStep\(\{[^}]*forMethod: "diary"[^}]*\}\), \(\) => \(buyFailed\(name\) \? null : Gathering\.shopFor\(\{ world, poss, name, forMethod: "diary" \}\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /getItem: name => Life\.shopFirst\(Life\.toolStep\(\{[^}]*forMethod: "diary"[^}]*\}\), \(\) => \(buyFailed\(name\) \? null : Gathering\.shopFor\(\{ world, poss, name, forMethod: "diary" \}\)/);
 });
 
 test("toolOrder skips tiers its levels do not allow: from an unobtainable no-requirement axe (Echo) it goes to the iron axe, not the rune axe", () => {
@@ -533,9 +534,9 @@ test("watcherOf's margin: a patrolling guard just past the radius may walk in be
     const owner = { name: "Silk merchant", x: 2663, y: 3321, z: 0 };
     assert.equal(G.watcherOf(watch, [owner], me, () => true, 2), null, "an owner 6 tiles off stays behind its stall");
     // The plugin asks with the margin, and looks far enough to see those guards.
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const GUARD_MARGIN = 2;/);
-    assert.match(src, /Gathering\.watcherOf\(watch, sdk\.getNearbyNpcs\?\.\(\{ radius: \(watch\.radius \?\? 5\) \+ GUARD_MARGIN \+ 1 \}\) \?\? \[\], [^;]*, clear, margin\);/);
+    assert.match(src, /Gathering\.watcherOf\(watch, sdk\.client\.read\.getNearbyNpcs\?\.\(\{ radius: \(watch\.radius \?\? 5\) \+ GUARD_MARGIN \+ 1 \}\) \?\? \[\], [^;]*, clear, margin\);/);
 });
 
 test("it fletches only what the logs it carries can make: an oak shield takes two oak logs (live 2026-12-20: Fresh 1 and LpFish1 threw every cycle with one log left)", () => {
@@ -549,7 +550,7 @@ test("it fletches only what the logs it carries can make: an oak shield takes tw
     assert.notStrictEqual(last.product, "Oak shield", "one log: the next product down");
     assert.strictEqual(last.per, 1);
     // The fletch step clicks only while the logs make one more.
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const per = step\.per \?\? 1;\r?\n\s+for \(let tries = 0; tries < 3 && logs\(\) >= per; tries\+\+\)/);
 });
 
@@ -563,7 +564,7 @@ test("a walk that failed past a requirement gates every site near it at once (li
     assert.ok(Places.gatedNear(r.places, 3175, 2915, now + 5 * 3600 * 1000), "and still out hours later");
     assert.ok(Places.avoid(r.places, Places.cutKey(3169, 2902), now));
     assert.strictEqual(Places.walkNeeds({}, "failed: Travel timed out at (1, 2, 0)", area, now), null);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const needsOnWay = onlyItems \? null : Places\.walkNeeds\(places, walk, area, now\);/);
     assert.strictEqual(Places.itemNeeds(walk.replace(/^.* needs: /, "")), null, "a crossbow and a grapple are gear, not a toll: still gated");
 });
@@ -699,7 +700,7 @@ test("exchange: ask price, slots per world, and a sale that fills or is left out
     const fake = ({ fills, offers = [] }) => {
         let inv = [{ name: "Yew logs", amount: 300, noted: true }], state = { isOpen: true, offers: [...offers] };
         return {
-            sdk: { getInventory: () => inv, getGEState: () => state, waitForTicks: async () => {} },
+            sdk: fakeSdk({ getInventory: () => inv, getGEState: () => state, waitForTicks: async () => {} }),
             actions: {
                 openGE: async () => ({ success: true }),
                 collectGE: async () => { state.offers = state.offers.filter(o => !o.finished); return { success: true }; },
@@ -836,18 +837,18 @@ test("a new character mines where nothing stronger hunts it (40 fresh accounts, 
     const spawns = [["giant rat", 6, 3230, 3150], ["cow", 9, 3300, 3280], ["goblin", 2, 3400, 3300]];
     const at = (keys, by, from) => spawns.filter(n => keys.includes(String(n[by])) && from.z === 0).map(([, , x, y]) => ({ x, y, z: 0, count: 3, distance: Math.max(Math.abs(x - from.x), Math.abs(y - from.y)) }));
     const rock = (x, y) => ({ id: 1, name: "Copper rocks", x, y, z: 0 });
-    const w = World.of({
+    const w = World.of(fakeSdk({
         npcClusterKeys: kind => spawns.map(n => String(n[kind === "combatLevels" ? 1 : 0])),
         npcClusters: (kind, keys, from) => at(keys, kind === "combatLevels" ? 1 : 0, from),
         monsters: ({ npc }) => ({ "giant rat": [{ combatLevel: 6, aggressive: true }, { combatLevel: 26, aggressive: true }], cow: [{ combatLevel: 9, aggressive: false }], goblin: [{ combatLevel: 2, aggressive: true }] })[npc] ?? [],
         objectSites: () => [rock(3229, 3148), rock(3302, 3282)],
-    });
+    }));
     const here = { x: 3222, y: 3218, z: 0 }, method = { name: "copper rocks", target: ["Copper rocks"] };
     const chosen = combat => G.placeFor(w, method, here, {}, 1e9, () => true, 1000, { combat }).x;
     assert.equal(chosen(3), 3302, "beside the cows, further off: they are not aggressive");
     assert.equal(chosen(20), 3229, "past twice the rats' level they ignore it: the nearest again");
     assert.equal(chosen(null), 3229, "an unknown level changes nothing");
-    const only = World.of({ npcClusterKeys: () => ["giant rat", "6"], npcClusters: (kind, keys, from) => at(["giant rat", "6"], kind === "combatLevels" ? 1 : 0, from), monsters: () => [{ combatLevel: 6, aggressive: true }], objectSites: () => [rock(3229, 3148)] });
+    const only = World.of(fakeSdk({ npcClusterKeys: () => ["giant rat", "6"], npcClusters: (kind, keys, from) => at(["giant rat", "6"], kind === "combatLevels" ? 1 : 0, from), monsters: () => [{ combatLevel: 6, aggressive: true }], objectSites: () => [rock(3229, 3148)] }));
     assert.equal(G.placeFor(only, method, here, {}, 1e9, () => true, 1000, { combat: 3 }).x, 3229, "the only place there is: still a place");
 });
 
@@ -865,7 +866,7 @@ test("a diary's own tree is waited for: everybody wants the one Dying tree (23 D
     const G = require("../../../../living-player/src/Gathering.LivingPlayer.js");
     assert.strictEqual(G.patience({ do: "gather", method: "normal tree" }), 5);
     assert.ok(G.patience({ do: "gather", diary: "diary:varrock:easy:dying-tree" }) >= 25, "a tree is back within a minute or so");
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /!danger\.flee && fails < patience\)/);
 });
 
@@ -902,7 +903,7 @@ test("a thief watched where it stands goes round the stall to a side nobody sees
     assert.equal(G2.quietSide({ stall, me, watcherAt: seenAt([{ x: 10, y: 11 }]), blocked: t => t.y === 11 }), null);
     assert.equal(G2.quietSide({ stall, me, watcherAt: seenAt([]), blocked: () => false }), null);
     assert.equal(G2.quietSide({ stall: null, me, watcherAt: () => null, blocked: () => false }), null);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Gathering\.quietSide\(/);
 });
 
@@ -913,7 +914,7 @@ test("what the method it was asked for uses is kept, whatever it likes: its inpu
     for (const n of ["Fishing bait", "feather", "Barbarian rod"]) assert.strictEqual(of(trout)(n), "for leaping trout");
     assert.strictEqual(of(trout)("Logs"), null);
     assert.strictEqual(of(null)("Fishing bait"), null);
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Account\.keeps\(\{[^}]*\bmethod: /);
+    assert.match(require("./fixtures/source.cjs").source(), /Account\.keeps\(\{[^}]*\bmethod: /);
 });
 
 // Live 2026-12-25: five clicks on Volcanic sulphur, "You'll choke on the fumes if you try to mine without protection."
@@ -933,7 +934,7 @@ test("volcanic sulphur is mined with a mask on: it is got like a tool, and put o
 // Live 2026-12-25: the seed and spice stalls offer "Steal from", the skill row says "Steal-from": five misses (not_found) beside them.
 test("a stall whose menu writes the option with a space is found, and clicked by its own label", () => {
     const stall = { name: "Seed Stall", distance: 1, x: 3079, y: 3253, z: 0, options: [null, "Steal from"] };
-    const sdk = { self: () => 0, location: () => ({ z: 0 }), getNearbyLocs: () => [stall], canReachObject: () => true };
+    const sdk = fakeSdk({ self: () => 0, location: () => ({ z: 0 }), getNearbyLocs: () => [stall], canReachObject: () => true });
     assert.equal(G.usableTarget(sdk, /^Seed Stall$/i, "Steal-from", false), stall);
     assert.equal(G.labelOf(stall, "Steal-from"), "Steal from");
     assert.equal(G.labelOf({ options: ["Steal-from"] }, "Steal-from"), "Steal-from");

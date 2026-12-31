@@ -2,7 +2,7 @@
 
 // Gear upgrades, as a player keeps a best-in-slot list for each style at its levels and works toward it (owner, 2026-12-20: for its
 // current and banked styles, bought or hunted, "hunting items that can be bought sometimes can make players money"). Pure. Every fact
-// about an item comes from TSPS through the SDK (`sdk.data.item`: equipSlot, bonuses, weapon tab, value; `canWearWithStats`), shops
+// about an item comes from TSPS through the SDK (`sdk.data.db.item`: equipSlot, bonuses, weapon tab, value; `canWearWithStats`), shops
 // from `read.shops`, drops and their chance per kill from `read.drops`: no gear table here.
 //
 // One step at a time, the biggest gain first: wear a better item it carries, take a better one out of the bank, else buy it or hunt
@@ -10,10 +10,10 @@
 // the loot is worth. A thrifty or combat-loving character leans to hunting, an impatient or rich one to buying.
 
 const lower = s => String(s ?? "").toLowerCase();
-// sdk.data.item equipSlot numbers (the game's equipment slots).
+// sdk.data.db.item equipSlot numbers (the game's equipment slots).
 const SLOT = { head: 0, cape: 1, neck: 2, weapon: 3, body: 4, shield: 5, legs: 7, hands: 9, feet: 10, ring: 12 };
 const SLOTS = Object.keys(SLOT);
-// Bonus positions in sdk.data.item(id).bonuses.
+// Bonus positions in sdk.data.db.item(id).bonuses.
 const B = { stab: 0, slash: 1, crush: 2, magic: 3, ranged: 4, dStab: 5, dSlash: 6, dCrush: 7, dMagic: 8, dRanged: 9, strength: 10, rangedStrength: 11, magicDamage: 12, prayer: 13 };
 // A gain smaller than this is not worth a trip (a +1 is a rounding of a player's attention).
 const MIN_GAIN = 2;
@@ -21,7 +21,7 @@ const MIN_GAIN = 2;
 // the map for a Cape of Legends, and ten minutes went on shopping before the first fight).
 const WORTH_BUYING = 0.04;
 
-/** The style a weapon fights with (sdk.data.item): ranged by its ammunition record, magic by a staff's tab, else melee. */
+/** The style a weapon fights with (sdk.data.db.item): ranged by its ammunition record, magic by a staff's tab, else melee. */
 function weaponStyle(def) {
     if (!def) return "melee";
     if (def.ranged) return "ranged";
@@ -63,7 +63,7 @@ function buyOrHunt({ price = null, rarity = null, killsPerHour = 60, lootPerKill
 }
 
 /**
- * The next gear step for a style, or null. `worn`: { slot name: def } (sdk.data.item of what it wears); `candidates`: items it could
+ * The next gear step for a style, or null. `worn`: { slot name: def } (sdk.data.db.item of what it wears); `candidates`: items it could
  * have, `{ def, where: "carried"|"bank"|"shop"|"ge"|"drop", price?, npc?, rarity?, keepers?, lootPerKill? }`; `canWear(id)`; `coins` it
  * can spend; `members` world. Steps: { do: "equip", item, slot } | { do: "withdraw", from: "bank", items, forMethod: "gear" } |
  * { do: "buy", item, via: "shop"|"ge", price, keepers? } | { do: "hunt", npc, item, rarity }; each with `gear: { slot, from, to, gain }`.

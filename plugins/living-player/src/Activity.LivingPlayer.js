@@ -3,6 +3,7 @@
 // One result vocabulary for every activity step, judged from what changed in the game, never from whether a click was sent.
 // Pure: the plugin takes a snapshot before and after a step (inventory, coins, XP, where it stands) and asks for the verdict.
 
+const { bagItems } = require("./Bag.LivingPlayer");
 const STATUS = Object.freeze({
     SUCCESS: "SUCCESS", IN_PROGRESS: "IN_PROGRESS", MISSING_REQUIREMENTS: "MISSING_REQUIREMENTS", MISSING_SUPPLIES: "MISSING_SUPPLIES",
     UNAFFORDABLE: "UNAFFORDABLE", UNREACHABLE: "UNREACHABLE", UNSAFE: "UNSAFE", INTERRUPTED: "INTERRUPTED", UNSUPPORTED: "UNSUPPORTED", FAILED: "FAILED",
@@ -534,10 +535,10 @@ function diagnostics({ step = {}, chose = {}, parents = [], inventory = [], wiel
 
 // Measure immediately around a transaction. Healing earlier in the cycle can hide a withdrawal.
 async function received(sdk, name, transact) {
-    const count = () => sdk.getInventory().reduce((n, i) => n + (lower(i.name) === lower(name) ? (i.amount ?? i.count ?? 1) : 0), 0);
+    const count = () => bagItems(sdk).reduce((n, i) => n + (lower(i.name) === lower(name) ? (i.amount ?? i.count ?? 1) : 0), 0);
     const before = count();
     const reply = await transact();
-    if (reply?.success && count() <= before) await sdk.waitForTicks(1);
+    if (reply?.success && count() <= before) await sdk.client.actions.waitForTicks(1);
     return { reply, gained: Math.max(0, count() - before) };
 }
 

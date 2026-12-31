@@ -1,8 +1,9 @@
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert");
 const D = require("../../../../living-player/src/Danger.LivingPlayer.js");
 const Places = require("../../../../living-player/src/Places.LivingPlayer.js");
-const { reachOrWalk } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+const { reachOrWalk } = require("./fixtures/source.cjs").player();
 
 const me = { index: 4 };
 const goblin = { name: "Goblin", index: 20, combatLevel: 5, interactingIndex: 4, options: ["Attack"], hitpoints: 5, x: 10, y: 10 };
@@ -36,9 +37,9 @@ test("the place it was attacked is remembered and avoided, longer each time it h
 });
 
 test("while it is leaving no new click goes out: gather, walk and the rest refuse and the step ends", async () => {
-    const sdk = { getChat: () => [], waitForTicks: async () => {} };
+    const sdk = fakeSdk({ getChat: () => [], waitForTicks: async () => {} });
     let stop = null, clicks = 0;
-    const actions = reachOrWalk({ gather: async () => { clicks++; return { success: true }; }, walkTo: async () => { clicks++; return { success: true }; } }, sdk, () => stop);
+    const actions = reachOrWalk(fakeSdk({ gather: async () => { clicks++; return { success: true }; }, walkTo: async () => { clicks++; return { success: true }; } }), sdk, () => stop);
     assert.strictEqual((await actions.gather(/^tree$/i, "Chop down")).success, true);
     stop = "leaving: Goblin";
     const g = await actions.gather(/^tree$/i, "Chop down"), w = await actions.walkTo(1, 1, 1);
@@ -71,7 +72,7 @@ test("died: the game's death lines say it died and whether a gravestone holds it
 });
 
 test("a death during a step leaves a grave to go back to, and the recover step loots TSPS's Grave NPC", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source().replace(/\r\n/g, "\n");
     // Where it last stood alive, frozen at the respawn jump.
     // The tile before the LAST jump (the respawn), not the first (a ladder down to a dungeon is a jump too).
     assert.match(src, /if \(lastAlive && Math\.max\(Math\.abs\(me\.x - lastAlive\.x\), Math\.abs\(me\.y - lastAlive\.y\)\) > 30\) beforeJump = lastAlive;/);
@@ -81,7 +82,7 @@ test("a death during a step leaves a grave to go back to, and the recover step l
     assert.doesNotMatch(src, /jumped = true/);
     assert.match(src, /const death = Danger\.died\(World\.gameSays\(sdk, 30\)\.filter\(m => \(m\.serial \?\? 0\) > stepSince\)\);/);
     const recover = src.slice(src.indexOf('} else if (step.do === "recover") {'), src.indexOf('} else if (step.do === "gather") {'));
-    assert.match(recover, /sdk\.findNearbyNpc\?\.\(\/\^grave\$\/i\)/);
+    assert.match(recover, /sdk\.client\.read\.findNearbyNpc\?\.\(\/\^grave\$\/i\)/);
     assert.match(recover, /actions\.interactNpc\(\/\^grave\$\/i, "Loot"/);
 });
 
@@ -90,25 +91,25 @@ test("at its own grave it stays for the Loot click while healthy, and the grave 
     assert.strictEqual(D.respond({ attacker: scorpion, level: 3, hp: 0.8, rules: { combat: true }, doing: "recover" }), "ignore");
     assert.strictEqual(D.respond({ attacker: scorpion, level: 3, hp: 0.3, rules: { combat: true }, doing: "recover" }), "flee", "not when hurt");
     assert.strictEqual(D.respond({ attacker: scorpion, level: 3, hp: 0.8, rules: { combat: true, fleeWhenAttacked: true }, doing: "recover" }), "flee", "a hardcore account still leaves");
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source().replace(/\r\n/g, "\n");
     assert.match(src, /result\.graveDone = !grave \|\| \/\^looted\/\.test\(String\(result\.loot \?\? ""\)\);/);
 });
 
 test("after a kill the fight waits for the drop to land before looting, and still loots a kill it leaves at low health when nothing fights it (live: Bot 7547 got no beef from three cows)", async () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n").replace(/\r\n/g, "\n");
-    assert.match(src, /if \(result\.left && !\(outcome\.killed && !sdk\.getPlayer\?\.\(\)\?\.inCombat\)\) break;/);
-    assert.match(src, /if \(sdk\.getInventory\(\)\.length >= 28 \|\| result\.left\) break;/);
+    const src = require("./fixtures/source.cjs").source().replace(/\r\n/g, "\n");
+    assert.match(src, /if \(result\.left && !\(outcome\.killed && !sdk\.client\.read\.getPlayer\?\.\(\)\?\.inCombat\)\) break;/);
+    assert.match(src, /if \(bagItems\(sdk\)\.length >= 28 \|\| result\.left\) break;/);
     const block = src.match(/            if \(outcome\.killed\) \{\n[\s\S]*?\n            \}\n/)[0];
     // A fake client: an old bone already lies there; the beef appears three ticks after the kill.
     let tick = 0;
-    const sdk = {
+    const sdk = fakeSdk({
         waitForTicks: async () => { tick += 1; },
         getGroundItems: () => [{ name: "Bones", x: 1, y: 1 }, ...(tick >= 3 ? [{ name: "Raw beef", x: 2, y: 2 }] : [])],
-    };
+    });
     await new Function("sdk", "outcome", "return (async () => {\n" + block + "})();")(sdk, { killed: true });
     assert.strictEqual(tick, 3);
     tick = 0;
-    await new Function("sdk", "outcome", "return (async () => {\n" + block + "})();")({ ...sdk, getGroundItems: () => [] }, { killed: true });
+    await new Function("sdk", "outcome", "return (async () => {\n" + block + "})();")(fakeSdk({ ...sdk, getGroundItems: () => [] }), { killed: true });
     assert.strictEqual(tick, 8, "gives up after 8 ticks when nothing drops");
     tick = 0;
     await new Function("sdk", "outcome", "return (async () => {\n" + block + "})();")(sdk, { killed: false });
@@ -122,7 +123,7 @@ test("at a quest's loc with food in the bag it eats and stays; without food, or 
     assert.strictEqual(Danger.respond({ attacker: skeleton, level: 13, hp: 0.6, doing: "use-on-loc", food: 0 }), "flee");
     assert.strictEqual(Danger.respond({ attacker: skeleton, level: 13, hp: 0.2, doing: "use-on-loc", food: 4 }), "flee");
     assert.strictEqual(Danger.respond({ attacker: skeleton, level: 13, hp: 0.6, doing: "gather", food: 4 }), "flee", "only where it must be");
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(food && \(me\.hitpoints \?\? maxHp\) \/ maxHp < 0\.5\) \{ try \{ await actions\.eatFood\(Fighting\.FOOD\); \} catch \{ \} \}/);
 });
 
@@ -134,11 +135,11 @@ test("a quest errand where monsters of its level or above live takes food first,
     assert.strictEqual(world.monstersNear({ x: 2893, y: 9831, z: 1 }, 13).length, 0, "another floor");
     // The real one asks the SDK for every combat level at or above its own and keeps clusters within the radius.
     const calls = [];
-    const real = World.of({ npcClusterKeys: () => ["2", "13", "22"], npcClusters: (kind, keys, at) => { calls.push([kind, keys, at]); return [{ x: 2890, y: 9828, z: 0, count: 6, distance: 3 }, { x: 2950, y: 9828, z: 0, count: 4, distance: 57 }]; } });
+    const real = World.of(fakeSdk({ npcClusterKeys: () => ["2", "13", "22"], npcClusters: (kind, keys, at) => { calls.push([kind, keys, at]); return [{ x: 2890, y: 9828, z: 0, count: 6, distance: 3 }, { x: 2950, y: 9828, z: 0, count: 4, distance: 57 }]; } }));
     assert.deepStrictEqual(real.monstersNear({ x: 2893, y: 9831, z: 0 }, 13).map(c => c.distance), [3]);
     assert.deepStrictEqual(calls[0], ["combatLevels", ["13", "22"], { x: 2893, y: 9831, z: 0 }]);
     assert.deepStrictEqual(real.monstersNear({ x: 2893, y: 9831, z: 0 }, 50), []);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(\(step\.do === "use-on-loc" \|\| step\.do === "talk"\) && step\.at && policy\.combat !== false\) \{/);
     assert.match(src, /world\.monstersNear\?\.\(step\.at, Fighting\.combatLevel\(lvAll\)\)/);
     assert.match(src, /preparing: "food for " \+ \(step\.questName \?\? "an errand"\)/);
@@ -170,7 +171,7 @@ test("getting food with a full bag banks everything but the food (live: Bot 7547
 });
 
 test("a quest errand that killed it makes that quest need the killer's combat level; the planner trains first and the quest waits (live: Bot 5178 died twice at the Cauldron of Thunder)", () => {
-    const { questCombatAfter, withQuestCombat } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { questCombatAfter, withQuestCombat } = require("./fixtures/source.cjs").player();
     const Questing = require("../../../../living-player/src/Questing.LivingPlayer.js");
     const Progression = require("../../../../living-player/src/Progression.LivingPlayer.js");
     const died = { died: { x: 2888, y: 9830, z: 0 }, killer: { name: "Skeleton", level: 22 }, step: { do: "use-on-loc", quest: "druidic_ritual" } };
@@ -190,7 +191,7 @@ test("a quest errand that killed it makes that quest need the killer's combat le
     const expanded = Progression.expand({ lookup: k => k === entry.key ? withQuestCombat(entry, { [entry.key]: 22 }) : null, requirementsOf: () => [] }, entry.key, { combat: 13 });
     assert.ok(expanded.needs.some(n => n.kind === "combat" && n.level === 22), JSON.stringify(expanded));
     // Questing.next passes over a quest it is too weak for.
-    const step = Questing.next({ quest: "druidic_ritual", skip: (id) => id === "druidic_ritual", done: () => false, has: () => false, getItem: () => null, where: () => null, site: () => null, varp: () => 0, fight: () => null });
+    const step = Questing.next(fakeSdk({ quest: "druidic_ritual", skip: (id) => id === "druidic_ritual", done: () => false, has: () => false, getItem: () => null, where: () => null, site: () => null, varp: () => 0, fight: () => null }));
     assert.notStrictEqual(step?.quest, "druidic_ritual");
 });
 
@@ -206,7 +207,7 @@ test("it does not go back to a grave where something far stronger killed it (liv
 });
 
 test("a banker or booth is reached with one reach-2 search, not a dozen that run to the cap (live: five no-route searches from Port Sarim, ~75 s)", async () => {
-    const { reachableNear, byRoute } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { reachableNear, byRoute } = require("./fixtures/source.cjs").player();
     const calls = [];
     // The banker's own tile (3090,3243) is behind the booth: only a reach of 2 arrives, at 3092,3243.
     const plan = async (x, y, z, options = {}) => {
@@ -224,13 +225,13 @@ test("a banker or booth is reached with one reach-2 search, not a dozen that run
 });
 
 test("fishing walks to the spot's own floor, not the floor it stands on (live: Bot 5178 on the castle's floor 2 planned 26 routes to the swamp on floor 2)", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const spotZ = spot\.z \?\? 0;\n\s+result\.walk = result\.shore \? await walkTile\(result\.shore, 1, walkMs\(result\.shore\)\) : await walkTile\(\{ x: spot\.x, y: spot\.y, z: spotZ \}/);
     assert.doesNotMatch(src, /\{ x: spot\.x, y: spot\.y, z: here\.z/);
 });
 
 test("choosing a bank stops searching once a nearer bank's route beats the next one's straight-line distance, and plans to the tile beside its booth (live: 107 s for the Tutorial Island bank)", async () => {
-    const { nearestBank } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { nearestBank } = require("./fixtures/source.cjs").player();
     const World = require("../../../../living-player/src/World.LivingPlayer.js");
     const world = World.fake({ sites: { "Bank booth": [{ name: "Bank booth", x: 3208, y: 3220, z: 0 }, { name: "Bank booth", x: 3120, y: 3124, z: 0 }] } });
     const asked = [];
@@ -241,7 +242,7 @@ test("choosing a bank stops searching once a nearer bank's route beats the next 
 });
 
 test("byRoute does not search a keeper whose half distance cannot beat a route it already planned (live: desert and Morytania shops from Lumbridge)", async () => {
-    const { byRoute } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { byRoute } = require("./fixtures/source.cjs").player();
     const asked = [];
     const plan = async (x, y) => { asked.push(x + "," + y); return x === 3211 ? { result: "planned", legs: [], cost: 30 } : { result: "needs-requirements" }; };
     const near = { x: 3211, y: 3247, z: 0, d: 32 }, desert = { x: 3359, y: 2987, z: 0, d: 384 }, mid = { x: 3240, y: 3250, z: 0, d: 50 };
@@ -251,8 +252,8 @@ test("byRoute does not search a keeper whose half distance cannot beat a route i
 });
 
 test("low health means flee only when a monster faces it: a banker or guard facing it is no attack", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
-    assert.match(src, /const attackers = Danger\.threats\(\{ npcs: sdk\.getNearbyNpcs\?\.\(\{ radius: 10 \}\) \?\? \[\], me \}\)/);
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /const attackers = Danger\.threats\(\{ npcs: sdk\.client\.read\.getNearbyNpcs\?\.\(\{ radius: 10 \}\) \?\? \[\], me \}\)/);
     assert.match(src, /const attacked = attackers\.length > 0;/);
     assert.match(src, /const lowHealth = attacked && /);
     assert.doesNotMatch(src, /const (lowHealth|attacked) = Boolean\(me\.inCombat\)/);
@@ -265,30 +266,30 @@ test("low health means flee only when a monster faces it: a banker or guard faci
 });
 
 test("a better-paying shop is worth a walk only 100 tiles past the nearest general store (live: desert fish shops from Port Sarim)", () => {
-    const { worthTheWalk } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { worthTheWalk } = require("./fixtures/source.cjs").player();
     const here = { x: 3012, y: 3224 };
     const keepers = [{ keeper: "Gerrant", d: 2 }, { keeper: "Ali Morrisane", d: 1 + 347 + 237 }, { keeper: "Nardah fish", d: 402 + 318 }, { keeper: "Draynor", d: 90 }];
     const stores = [{ x: 3014, y: 3247 }, { x: 2955, y: 3387 }];
     assert.deepStrictEqual(worthTheWalk(keepers, stores, here).map(k => k.keeper), ["Gerrant", "Draynor"]);
     assert.strictEqual(worthTheWalk(keepers, [], here).length, 4, "no store known: every keeper as before");
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const allKeepers = nearestKeepers\(sdk, step\.keepers, here, places, now, "sell", policy\.wilderness\);\s+const keepers = worthTheWalk\(allKeepers, generalStores, here\);/);
 });
 
 test("what no general store buys goes to the shops that stock it further off, nearest first (live: Roofer's 185 feathers)", () => {
-    const { worthTheWalk, furtherKeepers } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { worthTheWalk, furtherKeepers } = require("./fixtures/source.cjs").player();
     const here = { x: 3180, y: 3290 };
     const all = [{ keeper: "Nardah fish", d: 700 }, { keeper: "Gerrant", d: 230 }, { keeper: "Catherby", d: 420 }];
     const near = worthTheWalk(all, [{ x: 3211, y: 3247 }], here);
     assert.deepStrictEqual(near, [], "every fishing shop is past the walk a general store saves");
     assert.deepStrictEqual(furtherKeepers(all, near).map(k => k.keeper), ["Gerrant", "Catherby"]);
     assert.deepStrictEqual(furtherKeepers(all, [all[1]]).map(k => k.keeper), ["Catherby", "Nardah fish"], "not the ones it tried already");
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(leftToSell\(\)\) \{\s+const far = await byRoute\(plan, furtherKeepers\(allKeepers, keepers\)/, "the sell step tries them after the general stores");
 });
 
 test("a bank with no way there is noted in Places, so the next choice skips it, after a restart too (live: the Tutorial Island bank again)", async () => {
-    const { nearestBank } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { nearestBank } = require("./fixtures/source.cjs").player();
     const World = require("../../../../living-player/src/World.LivingPlayer.js");
     const Places = require("../../../../living-player/src/Places.LivingPlayer.js");
     const world = World.fake({ sites: { "Bank booth": [{ name: "Bank booth", x: 3120, y: 3124, z: 0 }, { name: "Bank booth", x: 3122, y: 3124, z: 0 }, { name: "Bank booth", x: 3092, y: 3245, z: 0 }] } });
@@ -306,7 +307,7 @@ test("a bank with no way there is noted in Places, so the next choice skips it, 
     const limited = [];
     await nearestBank(world, async x => (x === 3120 || x === 3122 ? { result: "no-route", reason: "search-limit" } : { result: "planned", legs: [], cost: 110 }), here, { now, missed: limited });
     assert.deepStrictEqual(limited, []);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /kinds: deposit \? \["bank", "deposit"\] : \["bank"\], missed \}\); \} \}\);\s+if \(climbed\) result\.climbed = climbed;\s+for \(const k of missed\) places = Places\.note\(places, k, false, now\);/);
 });
 
@@ -320,12 +321,12 @@ test("a grave Loot cannot reach is tried again from right beside it, sides first
     assert.ok(!tiles.some(t => t.x === 3252 && t.y === 3233), "the blocked side below is never a place to stand");
     assert.ok(tiles.every(t => !blocked(t)));
     // The recover step does it: on "can't reach" it walks beside the grave and clicks Loot again, not again from the same spot.
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Danger\.besideGrave\(grave,[^)]*\)[\s\S]{0,200}actions\.walkTo\(side\.x, side\.y[\s\S]{0,200}looted = await loot\(\)/);
 });
 
 test("selling skips a store where something attacked it lately (live 2026-12-18: Bot 5178, a Jail guard at 2948,3215)", () => {
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /generalStoreKeepers", \["keeper"\], here\) \?\? \[\]\)\.filter\(a => \(policy\.wilderness \|\| !WILD\(a\)\) && !Danger\.dangerNear\(places, a, Places, now\)\)/);
     assert.match(src, /const nearestKeepers = [\s\S]{0,600}!Danger\.dangerNear\(places, k\.at, Places, now\)/);
     // And the area noted on fleeing is the one dangerNear finds at the store's tile.
@@ -341,7 +342,7 @@ test("a low-health flee does not run to a bank the attacker can reach: away from
     assert.strictEqual(D.inReachOf({ x: 3185, y: 3436 }, wizard), false);
     const away = D.awayFrom({ x: 3092, y: 3244, z: 0 }, wizard, 20);
     assert.strictEqual(D.inReachOf(away, wizard), false);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     const flee = src.slice(src.indexOf('} else if (step.do === "flee") {'), src.indexOf('} else if (step.do === "recover" && step.from === "death")'));
     assert.match(flee, /if \(attacker\) places = Places\.note\(places, Danger\.areaKey\(here, Places\), false, now\);/);
     assert.match(flee, /bank && !\(attacker && Danger\.inReachOf\(bank, attacker\)\) && !Danger\.onRoute\(\[bank\], remembered\) \? bank : ways\.find\(clear\)/);
@@ -383,14 +384,14 @@ test("a route that passes a remembered danger is found, and the detours lie off 
 });
 
 test("the walk goes around remembered dangers, and the memory is kept after each step", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const walkTile = async \(tile, tolerance, ms, depth = 0, rush = null\)[\s\S]{0,4000}Danger\.toAvoid\(life\?\.dangers[\s\S]{0,2500}Danger\.detours\(at, tile, hit\)[\s\S]{0,900}walkTile\(by, 3, ms, depth \+ 1, rush\)[\s\S]{0,300}if \(refuse\(hit\)\) return "failed: danger on the way/);
     assert.match(src, /result\.fled = \{ name:/);
     assert.match(src, /dangers: Danger\.beaten\(Danger\.rememberAfter\(life\?\.dangers, step, Date\.now\(\)\), step\.step, step\)/);
 });
 
 test("to its gravestone it goes straight in (the danger round the grave is neither avoided nor refused), and once looted it runs off", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /open = d => !Danger\.onRoute\(\[at\], \[d\]\) && !\(rush && Danger\.onRoute\(\[rush\], \[d\]\)\);/);
     assert.match(src, /const met = Danger\.toAvoid\([^\n]*\.filter\(open\);/);
     assert.match(src, /const packs = [^\n]*filter\(d => open\(d\) && /);
@@ -406,13 +407,13 @@ test("escapes: straight away from the attacker first, then half aside, then at r
     assert.ok(ways.every(w => w.x >= 100 || w.y !== 100), "never back toward the attacker");
     assert.strictEqual(new Set(ways.map(w => w.x + "," + w.y)).size, 5);
     // Draynor (live 2026-12-20: Lapper): the flee picks a way clear of remembered danger and walks with no danger refusal (depth 2).
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /ways\.find\(clear\)/);
     assert.match(src, /result\.walk = await Danger\.runFrom\(\{ first: tile, here, attacker, blocked: tileBlocked, walk: t => walkTile\(t, 3, 90000, 2\) \}\);/);
 });
 
 test("bank choice: a reachable sixth bank is found past five gated ones, and more left to search is not 'stranded' (audit 2026-12-20)", async () => {
-    const { nearestBank } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { nearestBank } = require("./fixtures/source.cjs").player();
     const World = require("../../../../living-player/src/World.LivingPlayer.js");
     const Places = require("../../../../living-player/src/Places.LivingPlayer.js");
     const booths = [0, 1, 2, 3, 4, 5].map(i => ({ name: "Bank booth", x: 3200 + i * 20, y: 3220, z: 0 }));
@@ -435,7 +436,7 @@ test("bank choice: a reachable sixth bank is found past five gated ones, and mor
 });
 
 test("bank choice: a cheaper bank upstairs is not pruned by the climb's weight, and banks on two floors are remembered apart (audit 2026-12-20)", async () => {
-    const { nearestBank } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { nearestBank } = require("./fixtures/source.cjs").player();
     const World = require("../../../../living-player/src/World.LivingPlayer.js");
     const Banks = require("../../../../living-player/src/Banks.LivingPlayer.js");
     const Places = require("../../../../living-player/src/Places.LivingPlayer.js");
@@ -452,7 +453,7 @@ test("bank choice: a cheaper bank upstairs is not pruned by the climb's weight, 
 });
 
 test("a keeper search the limit stopped, or that threw, is unknown: the item is set aside for this decision, not remembered as unreachable", async () => {
-    const { byRoute, unreachableToRemember } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { byRoute, unreachableToRemember } = require("./fixtures/source.cjs").player();
     const keeper = { x: 3014, y: 9718, z: 0, d: 300 };
     const limited = await byRoute(async () => ({ result: "no-route", reason: "search-limit" }), [keeper], 0);
     assert.deepStrictEqual([limited.length, limited.unsure], [0, true]);
@@ -505,7 +506,7 @@ test("a monster that attacks during a fight with something else is dealt with: f
 });
 
 test("byRoute says why each place it searched was left out (live 2026-12-21: Kestrel 2282 near Lumbridge, 'no range or fire known nearby' with three ranges searched and none failed)", async () => {
-    const { byRoute } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { byRoute } = require("./fixtures/source.cjs").player();
     const toll = { kind: "transport", transport: { name: "Open Gate", from: [3267, 3227, 0] } };
     const answers = {
         "3271,3180": { result: "planned", cost: 108, legs: [{ kind: "walk" }, toll, { kind: "walk" }] },
@@ -546,7 +547,7 @@ test("the fight its quest asks for is not left before it began, unless it is nea
     assert.equal(see(0.36, () => true), null);
     assert.equal(see(0.2, () => true)?.index, 9);
     assert.equal(see(0.36, () => false)?.index, 9);
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Danger\.looming\(\{[^\n]*own: n => Questing\.ownFight\(step, n\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /Danger\.looming\(\{[^\n]*own: n => Questing\.ownFight\(step, n\)/);
 });
 
 // Live 2026-12-25, Darkness of Hallowvale: level 126, all its health and no food, left Safalaan on the walls for a level-151 Vyrewatch
@@ -563,17 +564,16 @@ test("a talk is not left for what would need many hits to bring it down", () => 
     // A quest's click on a thing is as short (A Night at the Theatre's skeleton among the Araxytes, left 20 times over, live 2026-12-25).
     for (const doing of ["qh-loc", "qh-use", "qh-take"]) assert.equal(see(99, doing), null, doing);
     assert.equal(see(60, "qh-loc")?.index, 9); assert.equal(see(99, "qh-walk")?.index, 9, "a walk is no click"); assert.equal(see(99, "qh-npc")?.index, 9, "nor is a fight");
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /const r = Danger\.respond\(\{ attacker, level: myLevel, hitpoints: sdk\.getPlayer\?\.\(\)\?\.hitpoints \?\? null, [^\n]*doing: Questing\.watchedAs\(step\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /const r = Danger\.respond\(\{ attacker, level: myLevel, hitpoints: sdk\.client\.read\.getPlayer\?\.\(\)\?\.hitpoints \?\? null, [^\n]*doing: Questing\.watchedAs\(step\)/);
 });
 
 test("the step watchdog leaves for a monster it sees coming (Danger.looming with the wiki's aggressive flag), not only once hit", () => {
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const aggressiveNpc = n => \{ try \{ return world\.monsters\(\{ npc: n\.id \?\? n\.name \}\)\.some\(m => m\.aggressive\)/);
     assert.match(src, /const seen = Danger\.looming\(\{ npcs, me, level: myLevel[^\n]*aggressive: aggressiveNpc \}\);\n\s+if \(seen && seen\.index !== casting\.target\) \{[\s\S]{0,300}danger\.flee = \{ \.\.\.seen, seen: true \}; continue;/);
     const W = require("../../../../living-player/src/World.LivingPlayer.js");
-    const world = W.of({ monsters: q => q.npc === 2510 ? [{ id: 2510, aggressive: true }] : [] });
+    const world = W.of(fakeSdk({ monsters: q => q.npc === 2510 ? [{ id: 2510, aggressive: true }] : [] }));
     assert.strictEqual(world.monsters({ npc: 2510 })[0].aggressive, true);
-    assert.deepStrictEqual(W.of({}).monsters({ npc: 2510 }), [], "an SDK without the read: nothing is aggressive");
     assert.match(D.describe({ name: "Giant rat", combatLevel: 26, seen: true }, { x: 1, y: 2 }, "left"), /^Giant rat \(level 26\) came near it at 1,2/);
 });
 
@@ -623,8 +623,8 @@ test("a long way past monsters far above its level is refused before it sets off
     const D = require("../../../../living-player/src/Danger.LivingPlayer.js"), W = require("../../../../living-player/src/World.LivingPlayer.js");
     const spawns = { "white wolf": [{ x: 2850, y: 3480, z: 0 }, { x: 2850, y: 3495, z: 0 }], scorpion: [{ x: 3300, y: 3300, z: 0 }], guard: [{ x: 2965, y: 3390, z: 0 }] };
     const LEVEL = { "white wolf": 25, scorpion: 14, guard: 21 };
-    const world = W.of({ npcClusterKeys: () => Object.keys(spawns), monsters: ({ npc }) => [{ combatLevel: LEVEL[npc], aggressive: npc !== "guard" }],
-        npcClusters: (kind, keys, near) => near.z !== 0 ? [] : keys.flatMap(k => kind === "attackableNames" ? spawns[k] ?? [] : Object.keys(LEVEL).filter(n => String(LEVEL[n]) === k).flatMap(n => spawns[n])) }, {});
+    const world = W.of(fakeSdk({ npcClusterKeys: () => Object.keys(spawns), monsters: ({ npc }) => [{ combatLevel: LEVEL[npc], aggressive: npc !== "guard" }],
+        npcClusters: (kind, keys, near) => near.z !== 0 ? [] : keys.flatMap(k => kind === "attackableNames" ? spawns[k] ?? [] : Object.keys(LEVEL).filter(n => String(LEVEL[n]) === k).flatMap(n => spawns[n])) }), {});
     const way = (x, from, to) => Array.from({ length: to - from + 1 }, (_, i) => ({ x, y: from + i, z: 0 }));
     const check = (tiles, level) => D.deadlyWay(tiles, { level, hunted: world.hunted });
     assert.deepStrictEqual(check(way(2850, 3400, 3520), 3), { x: 2850, y: 3476, z: 0 });
@@ -632,7 +632,7 @@ test("a long way past monsters far above its level is refused before it sets off
     assert.strictEqual(check(way(2965, 3340, 3440), 3), null, "a guard minds its own business");
     assert.strictEqual(check(way(2850, 3400, 3520), 30), null, "a level-30 is not so far below them");
     assert.strictEqual(check([], 3), null);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Danger\.deadlyWay\([^\n]*\n\s+if \(deadly\) return "failed: danger on the way \(/);
 });
 
@@ -646,7 +646,7 @@ test("what is left of a walk after a detour is checked however short, unless it 
     assert.strictEqual(ask({ x: 2874, y: 3425 }, { x: 2840, y: 3433 }, 0), false, "a short walk is watched, not planned");
     assert.strictEqual(ask({ x: 3000, y: 3425 }, { x: 2840, y: 3433 }, 0), true);
     assert.strictEqual(ask({ x: 2860, y: 3425 }, { x: 2840, y: 3433 }, 1), false, "among them already: out of there is always allowed");
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Danger\.checksWay\(at, tile, \{ depth, level: [^\n]+hunted: world\.hunted \}\)/);
 });
 
@@ -655,16 +655,16 @@ test("what is left of a walk after a detour is checked however short, unless it 
 test("only the spawns that attack on sight themselves hunt it, where the SDK tells them apart", () => {
     const W = require("../../../../living-player/src/World.LivingPlayer.js");
     const rows = { 22: [{ x: 3000, y: 3300, z: 0 }], 25: [{ x: 2850, y: 3480, z: 0 }], 3: [{ x: 3200, y: 3200, z: 0 }] };
-    const old = { monsters: () => [{ combatLevel: 22, aggressive: true }] };
-    const world = W.of({ ...old, npcClusterKeys: kind => (kind === "hunters" ? Object.keys(rows) : ["guard"]),
-        npcClusters: (kind, keys, near) => near.z !== 0 ? [] : kind === "hunters" ? keys.flatMap(k => rows[k] ?? []) : [{ x: 2956, y: 3382, z: 0 }] }, {});
+    const old = fakeSdk({ monsters: () => [{ combatLevel: 22, aggressive: true }] });
+    const world = W.of(fakeSdk({ ...old, npcClusterKeys: kind => (kind === "hunters" ? Object.keys(rows) : ["guard"]),
+        npcClusters: (kind, keys, near) => near.z !== 0 ? [] : kind === "hunters" ? keys.flatMap(k => rows[k] ?? []) : [{ x: 2956, y: 3382, z: 0 }] }), {});
     const at = (x, y, level, min) => world.hunted({ x, y, z: 0 }, level, 5, min);
     assert.strictEqual(at(2956, 3382, 3, 18), false, "Falador's guards");
     assert.strictEqual(at(3000, 3300, 3, 18), true);
     assert.strictEqual(at(2850, 3480, 51, 18), false, "more than twice its level: ignored");
     assert.strictEqual(at(3200, 3200, 3, 18), false, "below what was asked");
     // An SDK without the kind: by name and level, as before.
-    const before = W.of({ ...old, npcClusterKeys: kind => { if (kind === "hunters") throw new Error("No NPC cluster kind"); return ["guard"]; }, npcClusters: (kind, keys, near) => near.z ? [] : [{ x: 2956, y: 3382, z: 0 }] }, {});
+    const before = W.of(fakeSdk({ ...old, npcClusterKeys: kind => { if (kind === "hunters") throw new Error("No NPC cluster kind"); return ["guard"]; }, npcClusters: (kind, keys, near) => near.z ? [] : [{ x: 2956, y: 3382, z: 0 }] }), {});
     assert.strictEqual(before.hunted({ x: 2956, y: 3382, z: 0 }, 3, 5, 18), true);
 });
 
@@ -674,9 +674,9 @@ test("an SDK without the hunters kind: the spawns of the aggressive monsters' ow
     const facts = { guard: [{ id: 10, combatLevel: 22, aggressive: false }, { id: 11, combatLevel: 22, aggressive: true }], "white wolf": [{ id: 12, combatLevel: 25, aggressive: true }], "quest boss": [{ id: 13, combatLevel: 30, aggressive: true }] };
     const ids = { 10: [{ x: 2956, y: 3382, z: 0, count: 5 }], 11: [{ x: 3000, y: 3300, z: 0, count: 1 }], 12: [{ x: 2850, y: 3480, z: 0, count: 4 }], 13: [{ x: 3100, y: 3100, z: 0, count: 3 }] };
     const names = { guard: [{ x: 2956, y: 3382, z: 0 }, { x: 3000, y: 3300, z: 0 }], "white wolf": [{ x: 2850, y: 3480, z: 0 }] };
-    const world = W.of({ monsters: ({ npc }) => facts[npc] ?? [],
+    const world = W.of(fakeSdk({ monsters: ({ npc }) => facts[npc] ?? [],
         npcClusterKeys: kind => { if (kind === "hunters") throw new Error("No NPC cluster kind"); return Object.keys(facts); },
-        npcClusters: (kind, keys, at) => at.z !== 0 ? [] : keys.flatMap(k => (kind === "ids" ? ids : kind === "attackableNames" ? names : {})[k] ?? []) }, {});
+        npcClusters: (kind, keys, at) => at.z !== 0 ? [] : keys.flatMap(k => (kind === "ids" ? ids : kind === "attackableNames" ? names : {})[k] ?? []) }), {});
     const at = (x, y) => world.hunted({ x, y, z: 0 }, 3, 5, 18);
     assert.strictEqual(at(2956, 3382), false, "Falador's guards");
     assert.strictEqual(at(3000, 3300), true, "the aggressive one of the same name and level");
@@ -703,7 +703,7 @@ test("what killed it is what was there, not the last thing that attacked it some
 // Live 2026-12-25 (Fossil Island, Weiss, Baba Yaga's house): the eight nearest as the crow flies are caves and islands with no way there, each
 // answered at once; the bank a boat goes to was the next one, and it "knew no bank".
 test("the nearest banks are all cut off: it goes on to the first one with a way there", async () => {
-    const { nearestBank } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { nearestBank } = require("./fixtures/source.cjs").player();
     const world = { sites: () => Array.from({ length: 30 }, (_, i) => ({ name: "Bank booth", x: 3000 + i * 20, y: 3255, z: 0 })), npcsOffering: () => [] }, here = { x: 2990, y: 3255, z: 0 };
     const missed = [], asked = [];
     const bank = await nearestBank(world, async x => { asked.push(x); return x < 3400 ? { result: "no-route" } : { result: "planned", legs: [], cost: 700 }; }, here, { now: 0, missed });
@@ -713,7 +713,7 @@ test("the nearest banks are all cut off: it goes on to the first one with a way 
 });
 
 test("where no bank at all can be reached, it is the place that is closed off: no bank is remembered as unreachable", async () => {
-    const { nearestBank } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { nearestBank } = require("./fixtures/source.cjs").player();
     const sites = [{ name: "Bank booth", x: 3208, y: 3221, z: 2 }, { name: "Bank booth", x: 3092, y: 3243, z: 0 }, { name: "Bank booth", x: 3253, y: 3420, z: 0 }];
     const world = { sites: () => sites, npcsOffering: () => [] }, here = { x: 3094, y: 3255, z: 3 };
     for (const answer of ["no-route", "needs-requirements"]) {
@@ -796,7 +796,7 @@ test("at the bank's counter it does its few clicks, whatever followed it there (
     assert.strictEqual(D.atCounter({ x: 3218, y: 3219, z: 2 }, at), false);
     assert.strictEqual(D.atCounter({ x: 3209, y: 3219, z: 2 }, null), false);
     // What it was leaving on the way is judged again at the counter, before the click, and the watcher goes on.
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(danger\.flee && atItsBank\(\)\) \{[\s\S]{0,300}atBank: true \}\) === "ignore"\) danger\.flee = null;\s+\}\s+const opened = /);
     assert.match(src, /if \(danger\.flee\) continue;/);
 });
@@ -822,7 +822,7 @@ test("a danger left far behind is over: the rest of the trip goes on (23 Dec: a 
     assert.strictEqual(D.leftBehind(fled, { x: 3020, y: 3275, z: 0 }, []), false, "still near");
     assert.strictEqual(D.leftBehind(fled, { x: 2462, y: 3382, z: 0 }, [{ index: 1 }]), false, "something is on it now");
     assert.strictEqual(D.leftBehind(null, { x: 2462, y: 3382, z: 0 }, []), false);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(danger\.flee && Danger\.leftBehind\(danger\.fleeAt, [^\n]*danger\.flee = null;/);
 });
 
@@ -831,7 +831,7 @@ test("a danger left far behind is over: the rest of the trip goes on (23 Dec: a 
 test("a pack far above its level that the map shows is walked around before it ever attacked; never a reason to refuse", () => {
     const D = require("../../../../living-player/src/Danger.LivingPlayer.js"), W = require("../../../../living-player/src/World.LivingPlayer.js");
     const rows = { 20: [{ x: 3227, y: 3369, z: 0, count: 5 }], 25: [{ x: 3100, y: 3300, z: 0, count: 1 }], 14: [{ x: 3300, y: 3300, z: 0, count: 9 }] };
-    const world = W.of({ npcClusterKeys: kind => (kind === "hunters" ? Object.keys(rows) : []), npcClusters: (kind, keys, near) => near.z === 0 && kind === "hunters" ? keys.flatMap(k => rows[k] ?? []) : [] }, {});
+    const world = W.of(fakeSdk({ npcClusterKeys: kind => (kind === "hunters" ? Object.keys(rows) : []), npcClusters: (kind, keys, near) => near.z === 0 && kind === "hunters" ? keys.flatMap(k => rows[k] ?? []) : [] }), {});
     assert.deepStrictEqual(world.packs(3).map(p => [p.x, p.y]), [[3227, 3369]], "not one alone, nor what is little above it");
     assert.deepStrictEqual(world.packs(41), [], "more than twice their level: they leave it alone");
     const [pack] = D.mapped(world.packs(3));
@@ -842,8 +842,8 @@ test("a pack far above its level that the map shows is walked around before it e
     assert.strictEqual(D.refuses(pack, { level: 3 }), false);
     assert.strictEqual(D.refuses({ level: 40, name: "x" }, { level: 3 }), true, "a remembered one still is");
     // An SDK without the kind knows no packs.
-    assert.deepStrictEqual(W.of({ npcClusterKeys: () => { throw new Error("No NPC cluster kind"); } }, {}).packs(3), []);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    assert.deepStrictEqual(W.of(fakeSdk({ npcClusterKeys: () => { throw new Error("No NPC cluster kind"); } }), {}).packs(3), []);
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const packs = [^\n]*DEADLY_BELOW[^\n]*Danger\.mapped\(world\.packs\?\.\(mine\)/);
     assert.match(src, /Danger\.onRoute\(route, met\) \?\? Danger\.onRoute\(route, packs\)/, "a remembered danger is judged first");
 });
@@ -867,7 +867,7 @@ test("no way straight off: it runs to ground it can stand on, the farthest from 
     assert.match(shut.walk, /^failed: No route/);
     assert.ok(shut.tried.length > 1 && shut.tried.length <= 4, String(shut.tried.length));
     // Stopped for another reason: that stands.
-    const held = []; await D.runFrom({ first, here, attacker: titan, blocked: t => !land(t), walk: async t => { held.push(t); return "failed: danger there"; } });
+    const held = []; await D.runFrom(fakeSdk({ first, here, attacker: titan, blocked: t => !land(t), walk: async t => { held.push(t); return "failed: danger there"; } }));
     assert.strictEqual(held.length, 1);
 });
 
@@ -875,7 +875,7 @@ test("it died in a quest's own copy of a place: its things are at the door it we
     const now = 1e12, portal = { x: 1823, y: 3689, z: 0 }, pier = { x: 1676, y: 5920, z: 0 }, judge = { x: 8238, y: 1856, z: 0 };
     assert.deepStrictEqual(D.died(["Oh dear, you are dead!", "Some of your items have been added to your previous gravestone."]), { kept: true, merged: true });
     const said = ["Oh dear, you are dead!"]; let ticks = 0;
-    await D.graveSaid({ waitForTicks: async () => { if (++ticks === 3) said.push("Some of your dropped items are being held in a gravestone, near where you died."); } }, () => said);
+    await D.graveSaid(fakeSdk({ waitForTicks: async () => { if (++ticks === 3) said.push("Some of your dropped items are being held in a gravestone, near where you died."); } }), () => said);
     assert.strictEqual(ticks, 3, "the stone's line comes later");
     // In by the portal, a scene that moves it on: the door is still the portal.
     let door = D.doorAfter({}, { stood: portal, jumped: pier });
@@ -901,19 +901,19 @@ test("it died in a quest's own copy of a place: its things are at the door it we
     assert.deepStrictEqual(D.wearAfter({ wear: owed }, {}, ["Fire cape"], now + 1000), { names: ["Abyssal whip"], at: now });
     assert.strictEqual(D.wearAfter({ wear: owed }, {}, kit, now + 1000), null);
     assert.strictEqual(D.wearAfter({ wear: owed }, {}, [], now + D.GRAVE_MS + 1), null, "the stone is gone by now");
-    const put = [], actions = { equipItem: async re => { put.push(bag.find(i => re.test(i.name)).name); return { success: true }; } };
+    const put = [], actions = fakeSdk({ equipItem: async re => { put.push(bag.find(i => re.test(i.name)).name); return { success: true }; } });
     const bag = [{ name: "Abyssal whip" }, { name: "Shark" }];
-    assert.deepStrictEqual(await D.wearAgain({ sdk: { getInventory: () => bag }, actions, wear: owed }), ["Abyssal whip"]);
+    assert.deepStrictEqual(await D.wearAgain({ sdk: fakeSdk({ getInventory: () => bag }), actions, wear: owed }), ["Abyssal whip"]);
     assert.deepStrictEqual(put, ["Abyssal whip"]);
-    assert.strictEqual(await D.wearAgain({ sdk: { getInventory: () => bag }, actions, wear: owed, text: "UNEQUIP ALL COMBAT GEAR and enter the camp." }), null);
-    assert.strictEqual(await D.wearAgain({ sdk: { getInventory: () => bag }, actions, wear: null }), null);
+    assert.strictEqual(await D.wearAgain({ sdk: fakeSdk({ getInventory: () => bag }), actions, wear: owed, text: "UNEQUIP ALL COMBAT GEAR and enter the camp." }), null);
+    assert.strictEqual(await D.wearAgain({ sdk: fakeSdk({ getInventory: () => bag }), actions, wear: null }), null);
 });
 
 // Live 2026-12-25 (aq3, Hopespear's Will): "Your inventory is too full" at its own stone every 30 seconds for good, its armour unworn in the bag beside twelve sharks, in a crypt with no bank.
 test("a full bag at its gravestone: what it can wear goes on, else spare food is dropped, so the stone can give its things back", async () => {
     const client = (names, worn = []) => { let bag = names.map((name, slot) => ({ name, slot, options: name === "Shark" ? ["Eat", "Drop"] : /whip|spear/i.test(name) ? ["Wield", "Drop"] : /plate|boots/i.test(name) ? ["Wear", "Drop"] : ["Drop"] }));
         const did = []; const take = i => { bag = bag.filter(b => b !== i); };
-        return { did, size: () => bag.length, sdk: { getInventory: () => bag, getEquipment: () => worn, waitForTicks: async () => {} , useItem: (slot, option) => { const i = bag.find(b => b.slot === slot); did.push(option + " " + i.name); take(i); } },
+        return { did, size: () => bag.length, sdk: fakeSdk({ getInventory: () => bag, getEquipment: () => worn, waitForTicks: async () => {} , useItem: (slot, option) => { const i = bag.find(b => b.slot === slot); did.push(option + " " + i.name); take(i); } }),
             actions: { equipItem: async re => { const i = bag.find(b => re.test(b.name)); did.push("on " + i.name); take(i); worn.push(i); return { success: true }; } } }; };
     const sharks = Array(20).fill("Shark"), fill = (n, name = "Rune essence") => Array(n).fill(name);
 
@@ -945,9 +945,9 @@ test("a grave with no way to it twice waits while it goes on, and is asked for a
 // Live 2026-12-24: four of four came back to Elvarg's lair with their armour in the bag. They had died while running off after the step,
 // which was past the step's own check for a death: no grave noted, and nothing to put on again.
 test("a death while it runs off is seen by the step's check for one, with the tile it fell on", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n").replace(/\r\n/g, "\n"), flee = src.indexOf("const seen = sdk.getNearbyNpc?.(danger.flee.index) ?? danger.flee;"), check = src.indexOf("const death = Danger.died("), over = src.indexOf("    settled = true;");
+    const src = require("./fixtures/source.cjs").source().replace(/\r\n/g, "\n"), flee = src.indexOf("const seen = sdk.client.read.getNearbyNpc?.(danger.flee.index) ?? danger.flee;"), check = src.indexOf("const death = Danger.died("), over = src.indexOf("    settled = true;");
     assert.ok(flee > 0 && flee < over && over < check, "runs off, then the check");
-    assert.match(src, /while \(!settled && session\.over\?\.done !== true && Date\.now\(\) < sessionEnd0\) \{\s+const me = sdk\.getPlayer/, "its tile is followed until then");
+    assert.match(src, /while \(!settled && session\.over\?\.done !== true && Date\.now\(\) < sessionEnd0\) \{\s+const me = sdk\.client\.read\.getPlayer/, "its tile is followed until then");
     assert.match(src, /if \(danger\.flee && !Danger\.died\(/, "the dead do not run");
     const worn = ["Bandos chestplate"], after = D.wearAfter({ wornLast: worn }, { died: { x: 2847, y: 9635, z: 0 } }, [], 5);
     assert.deepEqual(after, { names: worn, at: 5 });
@@ -962,7 +962,7 @@ test("a quest's talk is had though a dangerous one is near, until it attacks (li
     assert.equal(see(step, 0)?.index, 9, "with nothing to eat it still leaves");
     assert.equal(see({ ...step, option: "Attack" }, 5)?.index, 9);
     assert.equal(see({ ...step, do: "qh-loc" }, 5)?.index, 9);
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Danger\.looming\(\{[^\n]*doing: Questing\.watchedAs\(step\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /Danger\.looming\(\{[^\n]*doing: Questing\.watchedAs\(step\)/);
 });
 
 test("who died of thirst was killed by no monster: the place is not one to keep away from (Enakhra's Lament, live 2026-12-25: \"something killed it near 3192,2927\", its quarry shut for hours)", () => {
@@ -974,7 +974,7 @@ test("who died of thirst was killed by no monster: the place is not one to keep 
     const at = { x: 3192, y: 2927, z: 0 };
     assert.deepEqual(D.rememberAfter([], { died: at, killer: null, thirst: true }, 5), []);
     assert.equal(D.rememberAfter([], { died: at, killer: null }, 5).length, 1);
-    const plugin = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const plugin = require("./fixtures/source.cjs").source();
     assert.match(plugin, /if \(death && result\.died && !result\.thirst\) places = /);
 });
 
@@ -1003,7 +1003,7 @@ test("in a copy of a place, with food, it finishes a quest's click beside what i
     const loom = x => D.looming({ npcs: [{ ...skeleton, x: x + 2 }], me: { index: 4, x, y: 1658, hitpoints: 60 }, level: 110, hp: 0.6, rules: { combat: true }, persona: { bravery: 20 }, doing: "qh-loc", food: 19, aggressive: () => true });
     assert.equal(loom(8229), null, "nor is one it sees coming left");
     assert.ok(loom(3229));
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const r = Danger\.respond\(\{[^\n]*shut: Danger\.inCopy\(me\)/, "the watch says where it stands");
 });
 
@@ -1013,7 +1013,7 @@ test("under the ground, the same lock on the way to every bank searched is no wa
     const world = { sites: () => Array.from({ length: 30 }, (_, i) => ({ name: "Bank booth", x: 2700 + i * 40, y: 2900, z: 0 })), npcsOffering: () => [] };
     const lock = extra => ({ result: "needs-requirements", needs: [{ menu: "Open Ancient Gate", unmet: ["varbit 1=2"] }, ...extra] });
     const below = { x: 2763, y: 9320, z: 0 }, above = { x: 2763, y: 2920, z: 0 };
-    const { nearestBank } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { nearestBank } = require("./fixtures/source.cjs").player();
     const missed = async (plan, here) => { const m = []; assert.equal(await nearestBank(world, plan, here, { now: 0, missed: m }), null); return m.more ?? 0; };
     let n = 0;
     assert.equal(await missed(async () => lock([{ menu: "Travel " + n++, unmet: ["30 coins"] }]), below), 0, "shut in");
@@ -1035,7 +1035,7 @@ test("a grave of a death in a copy is looked for where the place is on the map, 
     assert.strictEqual(D.graveAfter({ grave }, { ...recover, graveDone: true, graveSeen: true }, now + 9), null, "looted");
     assert.strictEqual(D.graveAfter({ grave: second }, { ...recover, graveDone: true, graveSeen: false }, now + 9), null, "nor there: gone");
     assert.deepStrictEqual(D.graveAfter({ door }, { ...step, diedOn: step.died }, now), second, "a copy the map does not tell of: the way in, as before");
-    assert.match(require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /fellOn = onMap\(sdk, \{ x: me\.x[\s\S]*result\.diedOn = fellOn/);
+    assert.match(require("./fixtures/source.cjs").source(), /fellOn = onMap\(sdk, \{ x: me\.x[\s\S]*result\.diedOn = fellOn/);
 });
 
 // Live 2026-12-27 (The Final Dawn, three of four): Ennius killed them three times, was beaten the fourth, and the stairs beside him were refused for hours.

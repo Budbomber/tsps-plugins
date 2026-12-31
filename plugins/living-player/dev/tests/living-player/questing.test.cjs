@@ -1,4 +1,5 @@
 "use strict";
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert");
 const Q = require("../../../../living-player/src/Questing.LivingPlayer.js");
@@ -77,8 +78,8 @@ test("Druidic Ritual: Kaqemeex, Sanfew, a fight for each raw meat, the cauldron,
     const map = { Kaqemeex: { x: 2925, y: 3486, z: 0 }, Sanfew: { x: 2899, y: 3429, z: 1 }, "Cauldron of Thunder": { x: 2893, y: 9831, z: 0 } };
     const levels = { attack: 20, strength: 20, defence: 20, hitpoints: 20 };
     const fight = (names, item) => F.fightFor({ name: names[0], level: names[0] === "Black bear" ? 19 : 2, levels, rules: { combat: true }, at: { x: 1, y: 1, z: 0 }, need: item });
-    const step = (stage, carried = []) => Q.next({ quest: "druidic_ritual", has: n => carried.includes(n), varp: () => stage, where: n => map[n] ?? null,
-        site: n => map[n] ?? null, fight, getItem: () => null });
+    const step = (stage, carried = []) => Q.next(fakeSdk({ quest: "druidic_ritual", has: n => carried.includes(n), varp: () => stage, where: n => map[n] ?? null,
+        site: n => map[n] ?? null, fight, getItem: () => null }));
     assert.deepStrictEqual([step(0).do, step(0).npc, step(0).room], ["talk", "Kaqemeex", 1]);
     assert.deepStrictEqual([step(1).do, step(1).npc], ["talk", "Sanfew"]);
     const first = step(2);
@@ -101,24 +102,24 @@ test("Druidic Ritual: a bear too strong for it is not fought; without a way, it 
     const F = require("../../../../living-player/src/Fighting.LivingPlayer.js");
     assert.strictEqual(F.fightFor({ name: "Black bear", level: 19, levels: {}, rules: { combat: true }, at: { x: 1, y: 1 }, need: "Raw bear meat" }), null, "combat level 3 against 19");
     assert.strictEqual(F.fightFor({ name: "Cow", level: 2, levels: {}, rules: { combat: false }, at: { x: 1, y: 1 }, need: "Raw beef" }), null, "a build that does not fight");
-    const s = Q.next({ quest: "druidic_ritual", has: n => ["Enchanted beef", "Enchanted rat", "Enchanted chicken"].includes(n), varp: () => 2, where: () => null, site: () => null, fight: () => null, getItem: () => null });
+    const s = Q.next(fakeSdk({ quest: "druidic_ritual", has: n => ["Enchanted beef", "Enchanted rat", "Enchanted chicken"].includes(n), varp: () => 2, where: () => null, site: () => null, fight: () => null, getItem: () => null }));
     assert.deepStrictEqual([s.do, s.why], ["idle", "no black bear or grizzly bear it may fight for raw bear meat"]);
-    const lost = Q.next({ quest: "druidic_ritual", has: () => false, varp: () => 0, where: () => null, getItem: () => null });
+    const lost = Q.next(fakeSdk({ quest: "druidic_ritual", has: () => false, varp: () => 0, where: () => null, getItem: () => null }));
     assert.deepStrictEqual([lost.do, lost.why], ["idle", "no Kaqemeex known on the map"]);
 });
 
 test("a quest talk that the game answers \"I can't reach that!\" walks to the NPC (the planner opens the doors) and asks again", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     const i = src.indexOf("try { talked = await actions.talkTo(");
     const retry = src.slice(i, i + 900);
     // throughDoors: a timeout or "I can't reach that!" walks up (approach) to the NPC it answered with, and asks again.
-    assert.match(retry, /talked = await throughDoors\(talked, \(\) => actions\.talkTo\([\s\S]{0,120}talked\?\.npc \?\? sdk\.findNearbyNpc[\s\S]{0,80}\{ timeoutToo: true \}\)/);
+    assert.match(retry, /talked = await throughDoors\(talked, \(\) => actions\.talkTo\([\s\S]{0,120}talked\?\.npc \?\? sdk\.client\.read\.findNearbyNpc[\s\S]{0,80}\{ timeoutToo: true \}\)/);
     assert.match(src, /cantReach\(click\) \|\| \(timeoutToo[\s\S]{0,120}return click;[\s\S]{0,60}return Questing\.wayTo\(\{ click, redo,[\s\S]{0,200}approach: \(\) => approach\(target\)/);
 });
 
 test("The Restless Ghost follows the chain guided live (Ghosty, 2026-12-18): Aereck, Urhney's amulet, worn, the ghost at its opened coffin, the skull, the coffin", () => {
     const where = npc => ({ "Father Aereck": { x: 3243, y: 3208, z: 0 }, "Father Urhney": { x: 3146, y: 3174, z: 0 } })[npc] ?? null;
-    const at = (stage, held = [], wearing = []) => Q.next({ quest: "restless_ghost", varp: v => (v === 107 ? stage : 0), where, has: holding(...held), worn: n => wearing.includes(n), getItem });
+    const at = (stage, held = [], wearing = []) => Q.next(fakeSdk({ quest: "restless_ghost", varp: v => (v === 107 ? stage : 0), where, has: holding(...held), worn: n => wearing.includes(n), getItem }));
     const s0 = at(0);
     assert.deepStrictEqual([s0.do, s0.npc], ["talk", "Father Aereck"]);
     const s1 = at(1);
@@ -137,11 +138,11 @@ test("The Restless Ghost follows the chain guided live (Ghosty, 2026-12-18): Aer
     assert.deepStrictEqual([altar.do, altar.loc, altar.option, altar.at, altar.via.option], ["loc", "Altar", ["Search"], { x: 3120, y: 9566, z: 0 }, "Climb-down"]);
     const coffin = at(4, ["Ghost's skull"], ["Ghostspeak amulet"]);
     assert.deepStrictEqual([coffin.do, coffin.loc, coffin.option], ["loc", "Coffin", ["Open", "Search"]]);
-    assert.strictEqual(Q.next({ quest: "restless_ghost", varp: () => 5, where, has: holding(), getItem, done: n => true }), null);
+    assert.strictEqual(Q.next(fakeSdk({ quest: "restless_ghost", varp: () => 5, where, has: holding(), getItem, done: n => true })), null);
 });
 
 test("a talk that opens a loc first (the ghost's coffin) looks that loc up by the step's own name and option", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     const i = src.indexOf("if (step.opens) {");
     const block = src.slice(i, src.indexOf("\n            }\n", i));
     // Live 2026-12-21: a perf edit made it read an undefined `door`, so every coffin step threw before the coffin opened.
@@ -155,14 +156,14 @@ test("a talk that opens a loc first (the ghost's coffin) looks that loc up by th
 test("The Restless Ghost: an amulet in the bank is fetched, not asked of Urhney (live 2026-12-21: 23 bots heard \"you've got it stored somewhere\" on a loop)", () => {
     const where = npc => ({ "Father Urhney": { x: 3146, y: 3174, z: 0 } })[npc] ?? null;
     for (const stage of [2, 3]) {
-        const banked = Q.next({ quest: "restless_ghost", varp: v => (v === 107 ? stage : 0), where, has: holding(), worn: () => false, getItem, stored: n => (n === "Ghostspeak amulet" ? 1 : 0) });
+        const banked = Q.next(fakeSdk({ quest: "restless_ghost", varp: v => (v === 107 ? stage : 0), where, has: holding(), worn: () => false, getItem, stored: n => (n === "Ghostspeak amulet" ? 1 : 0) }));
         assert.deepStrictEqual([banked.do, banked.item], ["fetch", "Ghostspeak amulet"]);
     }
     // At stage 1 Urhney has not given one: a banked amulet (stocked) still needs his talk to move the quest on.
-    const start = Q.next({ quest: "restless_ghost", varp: v => (v === 107 ? 1 : 0), where, has: holding(), worn: () => false, getItem, stored: () => 1 });
+    const start = Q.next(fakeSdk({ quest: "restless_ghost", varp: v => (v === 107 ? 1 : 0), where, has: holding(), worn: () => false, getItem, stored: () => 1 }));
     assert.strictEqual(start.npc, "Father Urhney");
     // No way to fetch it: Urhney, as before.
-    const none = Q.next({ quest: "restless_ghost", varp: v => (v === 107 ? 2 : 0), where, has: holding(), worn: () => false, getItem: () => null, stored: () => 1 });
+    const none = Q.next(fakeSdk({ quest: "restless_ghost", varp: v => (v === 107 ? 2 : 0), where, has: holding(), worn: () => false, getItem: () => null, stored: () => 1 }));
     assert.strictEqual(none.npc, "Father Urhney");
 });
 
@@ -178,15 +179,15 @@ test("a quest loc step is judged by what it brought or the quest tab; options cl
 });
 
 test("the executor plays the new steps: loc in the errands, the ladder before it, the coffin opened before the ghost is talked to", () => {
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /\["milk", "pick", "mill", "flour", "talk", "shear", "spin", "loc"\]\.includes\(step\.do\)/);
     assert.match(src, /\} else if \(step\.do === "loc"\) \{[\s\S]{0,400}await climbVia\(\);/);
     assert.match(src, /if \(step\.opens\) \{[\s\S]{0,500}interactLoc\(shut, (step\.opens\.option|opt)/);
-    assert.match(src, /worn: n => \(sdk\.getEquipment\?\.\(\) \?\? \[\]\)\.some/);
+    assert.match(src, /worn: n => \(sdk\.client\.read\.getEquipment\?\.\(\) \?\? \[\]\)\.some/);
 });
 
 test("underground with its errand on the surface, it climbs out by a ladder offering Climb-up (live: Spook stuck at the altar with the skull)", () => {
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     const body = src.slice(src.indexOf("const climbVia = async"), src.indexOf("result.quest = step.questName;"));
     assert.match(body, /Questing\.climbOut\(here, step\.at\)/);
     assert.match(body, /findNearbyLoc\?\.\(\/\^\(ladder\|staircase\|stairs\)\$\/i, \{ radius: 32, option: "Climb-up" \}\)/);
@@ -194,21 +195,21 @@ test("underground with its errand on the surface, it climbs out by a ladder offe
 });
 
 test("asked to quest with a quest as its wish, it plays that quest, not the first unfinished one (live: Spook fetched an egg)", () => {
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const wishedQuest = params\.activity === "questing" \? Object\.entries\(Questing\.QUESTS\)\.find\(\(\[, q\]\) => q\.key === params\.wish\)/);
     assert.match(src, /if \(!auto\) chose = \{ activity: params\.activity, why: \["asked to"\], \.\.\.\(wishedQuest \? \{ quest: wishedQuest \} : \{\}\), \.\.\.\(helperQuest \? \{ helperQuest \} : \{\}\) \};/);
     assert.match(src, /const helperQuest = helperWish \?\? helperAfter;/);
     // A wish with no walkthrough of its own goes to Quest Helper (Helper.LivingPlayer.js).
     assert.match(src, /const helperWish = params\.activity === "questing" && params\.wish && !wishedQuest \? String\(params\.wish\) : null;/);
     assert.ok(Object.entries(Q.QUESTS).some(([id, q]) => id === "restless_ghost" && q.key === "quests/the-restless-ghost"));
-    const step = Q.next({ quest: "restless_ghost", varp: () => 0, where: () => ({ x: 1, y: 1, z: 0 }), has: holding(), getItem });
+    const step = Q.next(fakeSdk({ quest: "restless_ghost", varp: () => 0, where: () => ({ x: 1, y: 1, z: 0 }), has: holding(), getItem }));
     assert.strictEqual(step.npc, "Father Aereck");
 });
 
 test("Romeo & Juliet follows the chain guided live (Rosaline, 2026-12-18): Romeo, Juliet's message, Romeo, Father Lawrence, the bush, the Apothecary, Juliet, Romeo", () => {
     const where = npc => ({ Romeo: { x: 3211, y: 3424, z: 0 }, "Father Lawrence": { x: 3254, y: 3484, z: 0 }, Apothecary: { x: 3195, y: 3404, z: 0 } })[npc] ?? null;
     const site = loc => (loc === "Cadava bush" ? { x: 3271, y: 3367, z: 0 } : null);
-    const at = (stage, held = []) => Q.next({ quest: "romeo_and_juliet", varp: v => (v === 144 ? stage : 0), where, site, has: holding(...held), getItem });
+    const at = (stage, held = []) => Q.next(fakeSdk({ quest: "romeo_and_juliet", varp: v => (v === 144 ? stage : 0), where, site, has: holding(...held), getItem }));
     assert.deepStrictEqual([at(0).do, at(0).npc, at(0).prefer.at(-1)], ["talk", "Romeo", "ok, thanks."]);
     // Juliet is not on the map's NPC index: her tile is where she was seen, upstairs; she hands over the message, so room for it.
     const juliet = at(10);
@@ -240,10 +241,10 @@ test("a talk still out of reach opens the nearest shut door or gate and asks aga
 });
 
 test("an item used on a loc out of reach opens the shut door before it (live: Hazel at the Cauldron of Thunder's prison door, three times)", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /d < 3 && !used[\s\S]{0,200}Places\.blockingDoor[\s\S]{0,1800}openBarrier\(destination\)[\s\S]{0,60}used = await useOn\(step\.item\);/);
     // A prison door is clicked again and again (each Open wakes a suit; then it opens), not run from on the way in, and every meat dipped.
-    assert.match(src, /if \(\/prison\/i\.test\(String\(door\.name\)\)\) \{[\s\S]{0,500}casting\.dash = true;\s*for \(let c = 0; c < 4; c\+\+\) \{[\s\S]{0,320}interactLoc\(shut, "Open", \{ timeoutTicks: 4 \}\); await sdk\.waitForTicks\(1\);/);
+    assert.match(src, /if \(\/prison\/i\.test\(String\(door\.name\)\)\) \{[\s\S]{0,500}casting\.dash = true;\s*for \(let c = 0; c < 4; c\+\+\) \{[\s\S]{0,320}interactLoc\(shut, "Open", \{ timeoutTicks: 4 \}\); await sdk\.client\.actions\.waitForTicks\(1\);/);
     assert.match(src, /for \(const m of step\.more \?\? \[\]\) \{ await useOn\(m\.item\);/);
     assert.match(src, /if \(r === "flee" && !casting\.dash\) \{[\s\S]{0,140}danger\.flee = attacker; continue; \}/);
 });
@@ -262,19 +263,19 @@ test("a talk with lines but no menu is progress, not a failure (live: Benvolio's
     const step = { do: "talk", npc: "Father Lawrence", skill: "questing" };
     assert.strictEqual(A.verdict(step, snap(), snap(), { step, said: [], lines: 14 }).status, A.STATUS.IN_PROGRESS);
     assert.strictEqual(A.verdict(step, snap(), snap(), { step, said: [], lines: 0 }).status, A.STATUS.FAILED);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
-    assert.match(src, /\} else \{ sdk\.continueDialog\(\); lines \+= 1; \}/);
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /\} else \{ sdk\.client\.write\.continueDialog\(\); lines \+= 1; \}/);
     assert.match(src, /result\.lines = lines;/);
 });
 
 test("a scene is watched, never walked out of (live: Benvolio walked off in the crypt's pause and stood there with no line to continue)", async () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     // Continue only, until quiet; options by the quest's own preferences, else an accepting answer (Questing.answerFor).
     assert.match(src, /Questing\.readScene\(\{ sdk, actions, result, most, quiet, prefer, quiz: step\.quiz \?\? \[\], unless: step\.unless \?\? \[\], heard, tries, ear, full: \(\) => noRoom\(sdk, since\), text: step\.why \?\? "",\s+struck: /);
     // The game said the bag is full: the scene ends there (live 2026-12-22: A Ruff Situation stage 40 replayed its scene for hours).
     const Q = require("../../../../living-player/src/Questing.LivingPlayer.js");
     const pauses = ["a", null, null, null, "b", null]; let at = 0; const said = [], result = {};
-    const sdk = { getDialog: () => (pauses[at] ? { kind: "npc", text: pauses[at] } : null), continueDialog: () => said.push(pauses[at]), waitForTicks: async () => { at += 1; } };
+    const sdk = fakeSdk({ getDialog: () => (pauses[at] ? { kind: "npc", text: pauses[at] } : null), continueDialog: () => said.push(pauses[at]), waitForTicks: async () => { at += 1; } });
     assert.strictEqual(await Q.readScene({ sdk, result, quiet: 18 }), 2);
     assert.deepStrictEqual(said, ["a", "b"]);
     at = 0; said.length = 0;
@@ -321,15 +322,15 @@ test("raw meat a started quest needs is not a catch to bank or cook (live 2026-1
     for (const meat of ["raw beef", "raw rat meat", "raw bear meat", "raw chicken"]) assert.ok(open.has(meat), meat);
     assert.equal(I.questItems(Q.QUESTS, () => false).has("raw beef"), false, "no quest open: raw beef is a catch again");
     // The plugin's raw list (the catch Life.next banks or cooks) leaves those out.
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const questRaw = Inventory\.questItems\(Questing\.QUESTS, \(k, q\) => Boolean\(life\?\.questsStarted\?\.\[q\.key\]\)[^\n]*\n\s+const raw = \[\.\.\.new Set\(inv\.filter\(item => \/\^raw \/i\.test\(item\.name\) && !questRaw\.has\(item\.name\.toLowerCase\(\)\)\)/);
 });
 
 test("a quest item the economy has no route for is bought where the game's shop list stocks it, from every coin it has (Bot 7947: shears, 2026-12-20)", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /\?\? Gathering\.shopFor\(\{ world, poss: \{ \.\.\.poss, coins: \{ \.\.\.poss\.coins, spendable: \(poss\.coins\.carried \?\? 0\) \+ \(poss\.coins\.banked \?\? 0\) \} \}, name, forMethod: "questing" \}\) \}\)/);
     const G = require("../../../../living-player/src/Gathering.LivingPlayer.js");
-    const world = { shops: () => [{ currency: "coins", keepers: [{ name: "Shop keeper" }] }], item: () => ({ value: 1 }), itemId: () => 1735 };
+    const world = fakeSdk({ shops: () => [{ currency: "coins", keepers: [{ name: "Shop keeper" }] }], item: () => ({ value: 1 }), itemId: () => 1735 });
     const poss = { coins: { carried: 2, banked: 0, spendable: 2 } };
     assert.deepStrictEqual(G.shopFor({ world, poss, name: "Shears", forMethod: "questing" }), { do: "buy", item: "Shears", amount: 1, via: "shop", keepers: ["Shop keeper"], forMethod: "questing" });
     assert.strictEqual(G.shopFor({ world, poss: { coins: { carried: 2, banked: 0, spendable: 0 } }, name: "Shears", forMethod: "questing" }), null); // why the reserve is lifted
@@ -351,7 +352,7 @@ test("Quest Helper says what unfinished quests need: one quest asked at a time, 
     // Asking about another quest closes the one being played, and the helper forgets what it heard: Clock Tower's rats were poisoned again
     // and again (wave 7, 2026-12-23).
     assert.strictEqual(Q.helperDue(cat, {}, 0, false, true), null, "not while it plays a quest from the panel");
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /const playing = activity === "questing" && Boolean\(chose\?\.helperQuest\);[\s\S]{0,900}helperDue\(catalog, qhCache, Date\.now\(\), membersWorld\(\), playing\) : playing \? null/);
+    assert.match(require("./fixtures/source.cjs").source(), /const playing = activity === "questing" && Boolean\(chose\?\.helperQuest\);[\s\S]{0,900}helperDue\(catalog, qhCache, Date\.now\(\), membersWorld\(\), playing\) : playing \? null/);
     // The reply as Quest Helper sent it live (Imp Catcher's overview): ids and quantities kept.
     const reply = { questKey: "imp_catcher", status: "NOT_STARTED", overview: { itemRequirements: [
         { name: "1 x Black bead", ids: [1474], quantity: 1 }, { name: "1 x Red bead", ids: [1470], quantity: 1 }, { name: "20 x Balls of wool", ids: [1759], quantity: 20 }, { name: "Some coins" }] } };
@@ -361,7 +362,7 @@ test("Quest Helper says what unfinished quests need: one quest asked at a time, 
     const held = n => ({ "Red bead": 1, "Ball of wool": 7 })[n] ?? 0;
     assert.deepStrictEqual(Q.helperNeeds({ imp_catcher: entry }, id => names[id], held), ["Black bead", "Ball of wool"]);
     assert.deepStrictEqual(Q.helperNeeds({ imp_catcher: { ...entry, done: true } }, id => names[id], held), []);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /questNeeds: \[\.\.\.\(step\.questNeeds \?\? \[\]\), \.\.\.helperNeeds\],/);             // looted
     assert.match(src, /\.\.\.helperNeeds\]\)\];/);                                                           // kept (Account.keeps)
     assert.match(src, /if \(!r\?\.success && \/select a quest\/i\.test\(String\(r\?\.message \?\? ""\)\)\) r = await actions\.questHelper\(key, \{ timeoutTicks: 30 \}\);/);
@@ -369,7 +370,7 @@ test("Quest Helper says what unfinished quests need: one quest asked at a time, 
 });
 
 test("Quest Helper asks are spread out and a failed ask is retried within minutes, not half an hour (fifty timed out at start-up, 2026-12-20)", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /typeof actions\.questHelper === "function" && Math\.random\(\) < 0\.25\)/);
     assert.match(src, /\{ at: Date\.now\(\) - Questing\.HELPER_TTL \+ \(3 \+ Math\.random\(\) \* 5\) \* 60000, done: false, items: \[\], failed:/);
 });
@@ -378,7 +379,7 @@ test("Sheep Shearer started without shears and no way to get them: earns coins (
     const Questing = require("../../../../living-player/src/Questing.LivingPlayer");
     const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/QuestCore.LivingPlayer.js"), "utf8");
     assert.match(src, /getItem\("Shears", ID\.Shears\) \?\? \{ \.\.\.base, do: "idle", why: "no way found to obtain Shears", item: "Shears" \}/);
-    const s = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const s = require("./fixtures/source.cjs").source();
     assert.match(s, /Fighting\.FOOD\.test\(n\) && \(\(names\.get/);
     assert.match(s, /TOOL\.test\(name\) \? 0 : poss\.holds/);
     assert.match(s, /if \(withdrawing\.length && inv\.length >= 28\) \{/);
@@ -478,7 +479,7 @@ test("the chooser does not offer a held quest", () => {
 // could reach and gave the quest up: the own walkthroughs' items came by spawns and shops only.
 test("an own walkthrough's item comes out of the bank first, and only then from a spawn or a shop", () => {
     const fs = require("node:fs"), path = require("node:path");
-    const src = fs.readFileSync(path.join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     const line = src.split("\n").find(l => /getItem: \(name, id(, quest = \{\})?\) =>/.test(l) && /forMethod: "questing"/.test(l));
     assert.ok(line, "the questing getItem");
     assert.ok(line.indexOf("Helper.getFrom(") >= 0 && line.indexOf("Helper.getFrom(") < line.indexOf("Life.toolStep("), line);
@@ -545,7 +546,7 @@ test("a Quest Helper step with a full bag banks first, keeping what the quest ne
 });
 
 test("the quest it plays is asked with a client's whole scene: Family Crest's levers stand 41 tiles apart", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     // A client's scene reaches 48 tiles or more each way; the SDK's own default is 32, and a lever out of it reads as not pulled.
     // Family Crest's levers: the one in the north room, 49 tiles from the one in the south, drawn there too (a client's scene is 104 across).
     // Never past its edge: 52 everywhere made the guide fail outright ("Index 104 out of bounds for length 104", wave 47).
@@ -556,7 +557,7 @@ test("the quest it plays is asked with a client's whole scene: Family Crest's le
     }
     assert.deepEqual([Q.scene({ x: 3203, y: 3404 }), Q.scene({ x: 3185, y: 3436 }), Q.scene(null)], [51, 49, 48]);
     assert.match(src, /actions\.questHelper\(key, \{ timeoutTicks: 60, radius: Questing\.scene\(here\) \}\)/);
-    assert.match(src, /actions\.questHelper\(step\.quest, \{ timeoutTicks: 60, radius: Questing\.scene\(sdk\.location\(sdk\.self\(\)\)\), events: ear\.events\(\) \}\)/);
+    assert.match(src, /actions\.questHelper\(step\.quest, \{ timeoutTicks: 60, radius: Questing\.scene\(sdk\.client\.read\.location\(sdk\.client\.read\.self\(\)\)\), events: ear\.events\(\) \}\)/);
 });
 
 test("an item it needs that lies in view is picked up, by its id (Death Plateau's stone balls); not tried over and over", () => {
@@ -566,7 +567,7 @@ test("an item it needs that lies in view is picked up, by its id (Death Plateau'
     assert.deepStrictEqual([s.do, s.ids, s.at, s.quest], ["qh-take", [3109], { x: 2893, y: 3565, z: 0 }, "death_plateau"]);
     assert.strictEqual(Q.lying({ step, ground: ground.slice(0, 1) }), null);
     assert.strictEqual(Q.lying({ step, ground, fails: 3 }), null, "one it cannot reach is got another way");
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
-    assert.match(src, /const seen = Questing\.lying\(\{ step: s, ground: sdk\.getGroundItems\?\.\(\{ radius: 15 \}\) \?\? \[\], fails: Questing\.failsAt\(life\?\.questLog, s\) \}\);\s+if \(seen \|\| s\.exact\) return seen;/);
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /const seen = Questing\.lying\(\{ step: s, ground: sdk\.client\.read\.getGroundItems\?\.\(\{ radius: 15 \}\) \?\? \[\], fails: Questing\.failsAt\(life\?\.questLog, s\) \}\);\s+if \(seen \|\| s\.exact\) return seen;/);
     assert.match(src, /actions\.useItemOnLoc\(ready \?\? lit \?\? Activity\.exactly\(step\.item\), loc/);
 });

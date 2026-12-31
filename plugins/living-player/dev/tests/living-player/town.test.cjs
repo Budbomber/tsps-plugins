@@ -1,5 +1,6 @@
 "use strict";
 // ::living and the owner's settings: permanent characters without editing a file, started by an administrator and by nobody else.
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const Settings = require("../../../../living-player/src/Settings.LivingPlayer");
@@ -17,7 +18,7 @@ function server(config = {}, { bots = true, refuse = null } = {}) {
     Plans.reset();
     Plans._state.file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "living-")), "bot-plans.json");
     const h = { commands: {}, calls: [], online: new Set(), hooks: [] };
-    const none = { core: { PlayerRights: { ADMINISTRATOR: "admin" } }, emitCustomEvent() {}, onCustomEvent() {}, registerCommand() {}, log() {} };
+    const none = fakeSdk({ core: { PlayerRights: { ADMINISTRATOR: "admin" } }, emitCustomEvent() {}, onCustomEvent() {}, registerCommand() {}, log() {} });
     Control.registerControl(none);
     let made = 0;
     Host.deploy = ({ script, count, prefix }) => {
@@ -146,7 +147,7 @@ test("without the bots plugin nothing is reported as done", () => {
     const h = server({}, { bots: false });
     for (const word of ["add 3", "remove 1", "start", "stop", "status"]) assert.match(h.type(word), /Bots plugin does not answer/);
     assert.deepEqual(h.town.state().missing.length, 1);
-    assert.deepEqual(require("../../../../living-player/src/LivingPlayer.plugin.js").dependsOn, ["Bots"]);
+    assert.deepEqual(require("./fixtures/source.cjs").player().dependsOn, ["Bots"]);
 });
 
 test("characters that could not log in are not counted as logged in, and why is said", () => {

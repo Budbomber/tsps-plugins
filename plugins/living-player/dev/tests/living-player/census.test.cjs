@@ -33,7 +33,7 @@ test("a death in any step is counted once, and where it fell is noted as dangero
     assert.strictEqual(c.deaths, 2);
     c = C.update(c, { now: 2000, skills: sk, step: { do: "gather" }, v: { status: "SUCCESS" }, ms: 1000 });
     assert.strictEqual(c.deaths, 2);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /died: Boolean\(step\.died\)/);
     assert.match(src, /if \(death && result\.died && !result\.thirst\) places = Places\.note\(places, Danger\.areaKey\(result\.died/);
     // The places the note saves are fixed only after the flee and death notes, or both are lost.

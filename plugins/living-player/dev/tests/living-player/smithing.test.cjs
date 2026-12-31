@@ -1,4 +1,5 @@
 "use strict";
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert");
 const S = require("../../../../living-player/src/Smithing.LivingPlayer.js");
@@ -65,7 +66,7 @@ test("what it smelts and smiths is TSPS's: iron ore alone makes an iron bar; a s
 });
 
 test("smelt and smith pick the furnace or anvil by its route and carried coins, not as the crow flies (live: the Al Kharid toll)", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     const branch = src.slice(src.indexOf('} else if (step.do === "smelt" || step.do === "smith")'), src.indexOf('} else if (step.do === "make")'));
     assert.match(branch, /Smithing\.nearest\(world, step\.do === "smelt" \? "Furnace" : "Anvil"/);
     assert.match(branch, /const place = \(chosen && \(await byRoute\(plan, \[chosen\], poss\.coins\.carried\)\)\[0\]\) \?\? /, "the decided one first, when its route is fine");
@@ -74,7 +75,7 @@ test("smelt and smith pick the furnace or anvil by its route and carried coins, 
 });
 
 test("at a furnace or anvil the game cannot reach (Doric's, indoors), it walks to it once (the planner opens doors) and uses it again", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     const branch = src.slice(src.indexOf('} else if (step.do === "smelt" || step.do === "smith")'), src.indexOf('} else if (step.do === "make")'));
     assert.match(branch, /const start = held\(input\), since = lastSerial\(sdk\)/);
     assert.match(branch, /!approached && cannotReach\(sdk, since\)\) \{\n\s+approached = true;\n\s+log\.push\("could not reach it: " \+ \(\(await approach\(/);
@@ -118,12 +119,12 @@ test("ore is smelted by the batch: two ores while it can still mine go on mining
 
 // 25 December: "Chain", asked for by name, was the first piece on the grid with chain in its name: a Steel Chainbody, seven levels too high.
 test("a piece on the anvil is the one of that very name, and only failing that one that has it in its name", async () => {
-    const anvil = grid => { const asked = []; return { asked, smithAtAnvil: async want => { asked.push(want); const re = want instanceof RegExp ? want : new RegExp(want, "i"), hit = grid.find(n => re.test(n)); return hit ? { success: true, product: hit } : { success: false, reason: "no_product", message: "No " + want }; } }; };
+    const anvil = grid => { const asked = []; return fakeSdk({ asked, smithAtAnvil: async want => { asked.push(want); const re = want instanceof RegExp ? want : new RegExp(want, "i"), hit = grid.find(n => re.test(n)); return hit ? { success: true, product: hit } : { success: false, reason: "no_product", message: "No " + want }; } }); };
     assert.equal((await S.strike({ actions: anvil(["Steel chainbody", "Chain"]), product: "Chain", bar: "Steel bar" })).product, "Chain");
     assert.equal((await S.strike({ actions: anvil(["Steel Chainbody"]), product: "Steel chainbody", bar: "Steel bar" })).product, "Steel Chainbody");
     assert.equal((await S.strike({ actions: anvil(["Bronze dart tip"]), product: "Dart tip", bar: "Bronze bar" })).product, "Bronze dart tip");
-    const hard = { n: 0, smithAtAnvil: async () => { hard.n++; return { success: false, reason: "not_smithed" }; } };
+    const hard = fakeSdk({ n: 0, smithAtAnvil: async () => { hard.n++; return { success: false, reason: "not_smithed" }; } });
     await S.strike({ actions: hard, product: "Chain", bar: "Steel bar" });
     assert.equal(hard.n, 1, "any other refusal is not a matter of names");
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /await Smithing\.strike\(\{ actions, product: step\.product, bar: input \}\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /await Smithing\.strike\(\{ actions, product: step\.product, bar: input \}\)/);
 });

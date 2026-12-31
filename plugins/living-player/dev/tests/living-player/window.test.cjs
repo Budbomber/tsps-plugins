@@ -93,7 +93,7 @@ test("a character that left is no longer told about", () => {
 });
 
 test("the settings: what each is and stands at, to look at; they are changed in the server's own panel", () => {
-    const { config } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { config } = require("./fixtures/source.cjs").player();
     Settings.load({ getPluginConfig: (_, other) => other }, config);
     const h = server(), [all] = h.ask({ type: "settings" });
     assert.equal(all.type, "settings");

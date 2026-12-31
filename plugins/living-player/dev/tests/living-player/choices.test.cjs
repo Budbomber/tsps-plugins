@@ -324,7 +324,7 @@ test("a goal committed for the whole session (minutes null) is kept however long
 });
 
 test("asked to quest with no quest named, its own walkthroughs done: the plugin plays the next Quest Helper quest (helperNext)", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     const i = src.indexOf("if (!auto) chose = {");
     const before = src.slice(Math.max(0, i - 900), i + 300);
     assert.match(before, /Object\.values\(Questing\.QUESTS\)\.every\(q => questDone\(q\.name\)\)/);
@@ -377,7 +377,7 @@ test("a new account with no money starts on what needs none (40 fresh accounts, 
 // Live 2026-12-23: accounts with Slayer 1 went for jellies, bloodvelds and infernal mages ("Could not attack Jelly"): the catalogue a
 // character reads left the Slayer level out, so every check on it passed.
 test("a monster that asks for a Slayer level is only for one who has it, by the real catalogue", () => {
-    const { fightCandidates } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { fightCandidates } = require("./fixtures/source.cjs").player();
     const world = { attackable: () => ["jelly", "ice giant", "bloodveld", "infernal mage"] };
     assert.deepEqual(fightCandidates(world, catalogue, 1).map(m => m.name), ["Ice giant"]);
     assert.deepEqual(fightCandidates(world, catalogue, 52).map(m => m.name).sort(), ["Bloodveld", "Ice giant", "Infernal Mage", "Jelly"]);

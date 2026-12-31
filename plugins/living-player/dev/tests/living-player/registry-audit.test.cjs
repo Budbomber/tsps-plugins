@@ -1,6 +1,7 @@
 "use strict";
 // Audit of the "executable" classification: every exact executable record must be something the real executor lists for that
 // very method (its inputs, target, output), over the whole 24-skill fixture. A handler that claims more than its executor plays fails here.
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const World = require("../../../../living-player/src/World.LivingPlayer.js");
@@ -165,7 +166,7 @@ test("interaction goes to NPCs of the name that offer the option, not the neares
     assert.deepEqual([ask(World.fake({ ...fixture, named })).area.x], [3215]);
     // World.of asks the SDK for "name:option", and falls back to "names" when the SDK has no such kind.
     const asked = [];
-    const sdk = kinds => ({ npcClusters: (kind, keys, at) => { asked.push(kind + " " + keys.join()); if (!kinds.includes(kind)) throw new Error("No NPC cluster kind '" + kind + "'"); return at.z === 0 ? [{ x: 3210, y: 3382, z: 0 }] : []; } });
+    const sdk = kinds => (fakeSdk({ npcClusters: (kind, keys, at) => { asked.push(kind + " " + keys.join()); if (!kinds.includes(kind)) throw new Error("No NPC cluster kind '" + kind + "'"); return at.z === 0 ? [{ x: 3210, y: 3382, z: 0 }] : []; } }));
     assert.equal(World.of(sdk(["nameOptions", "names"])).npcsNamedOffering(["Guard"], "Pickpocket", here).length, 1);
     assert.equal(asked[0], "nameOptions guard:pickpocket");
     asked.length = 0;
@@ -211,7 +212,7 @@ test("a potion is made from its chain: clean the herb, then herb and vial, then 
 });
 
 test("an item a monster drops is fought for only among monsters it could fight, likeliest first", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Fighting\.itemFight\(\{/); // which monster: fighting.test.cjs, P3 and P4
     assert.match(src, /Production\.next\(\{[^}]*fight: policy\.combat \? fightForItem : null[^}]*\}\)/);
 });
@@ -265,13 +266,13 @@ test("several rows of one name: the one that trains the skill stands, whatever o
 });
 
 test("a stall under guard: a wide berth at first, then the moment nobody sees it, for up to a minute and a half", async () => {
-    const run = async see => { let t = 0; const w = await G.untilUnseen({ watcher: margin => see(t, margin), wait: async n => { t += n; } }); return [w?.name ?? null, t]; };
+    const run = async see => { let t = 0; const w = await G.untilUnseen(fakeSdk({ watcher: margin => see(t, margin), wait: async n => { t += n; } })); return [w?.name ?? null, t]; };
     assert.deepEqual(await run(() => null), [null, 0]);
     // A square full of guards (Ardougne): never nobody within seven tiles, but often nobody within the game's five.
     assert.deepEqual(await run((t, margin) => (margin > 0 || t < 40 ? { name: "Guard" } : null)), [null, 40]);
     // Always seen: given up after 150 ticks.
     assert.deepEqual(await run(() => ({ name: "Guard" })), ["Guard", 150]);
-    let n = 0; const w = await G.untilUnseen({ watcher: () => ({ name: "Guard" }), wait: async () => { n += 1; }, stop: () => n >= 3 });
+    let n = 0; const w = await G.untilUnseen(fakeSdk({ watcher: () => ({ name: "Guard" }), wait: async () => { n += 1; }, stop: () => n >= 3 }));
     assert.deepEqual([w.name, n], ["Guard", 3], "left alone when it has to flee");
 });
 

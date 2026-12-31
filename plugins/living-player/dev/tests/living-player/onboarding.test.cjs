@@ -2,6 +2,7 @@
 // A new character's first login (Onboarding.LivingPlayer), against a fake client that follows TSPS's Tutorial Island flow
 // (areas/tutorialisland/Leave.TutorialIsland.js): designer, past-experience screen 929, the Gielinor Guide's skip prompt, the Ironman
 // question, then the island's exit (varp 281 = 1000). Simulated client only; the live check is a fresh fleet on slot 5.
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const O = require("../../../../living-player/src/Onboarding.LivingPlayer.js");
@@ -10,7 +11,7 @@ const O = require("../../../../living-player/src/Onboarding.LivingPlayer.js");
 function client({ start = 1, misses = [], ironman = true } = {}) {
     const g = { varp: start, open: start === 1 ? new Set([679]) : new Set(), dialog: null, sent: [], talks: 0, misses: [...misses], tick: 0 };
     const miss = name => { const i = g.misses.indexOf(name); if (i < 0) return false; g.misses.splice(i, 1); return true; };
-    const sdk = {
+    const sdk = fakeSdk({
         getVarp: id => (id === 281 ? g.varp : 0),
         isInterfaceOpen: id => g.open.has(id),
         getDialog: () => g.dialog,
@@ -27,13 +28,13 @@ function client({ start = 1, misses = [], ironman = true } = {}) {
             else if (o === "Yes, show me the Ironman modes.") { g.dialog = null; g.ironmanSetup = true; }
         },
         continueDialog: () => { g.dialog = null; },
-    };
-    const actions = {
+    });
+    const actions = fakeSdk({
         waitForTicks: async n => { g.tick += n; },
         skipTutorial: async () => { if (miss("design")) return; if (g.open.delete(679)) g.open.add(929); },
         talkTo: async () => { g.talks += 1; if (miss("talk")) return { success: false }; g.dialog = { kind: "options", options: ["Yes, skip", "No, continue"] }; return { success: true }; },
         dismissBlockingUI: async () => { g.dismissed = true; },
-    };
+    });
     return { g, sdk, actions };
 }
 
@@ -114,7 +115,7 @@ test("a first login that finished leaves the journal as it was and does not wait
 
 test("a tutorial step left behind on an account that plays elsewhere holds nothing up (260 method probes stood still for it, 2026-12-25)", async () => {
     const { sdk, actions } = client({ start: 671 });
-    const at = (x, y) => O.firstLogin({ ...sdk, self: () => 0, location: () => ({ x, y, z: 0 }) }, actions, {});
+    const at = (x, y) => O.firstLogin(fakeSdk({ ...sdk, self: () => 0, location: () => ({ x, y, z: 0 }) }), actions, {});
     for (const [x, y] of [[3222, 3218], [3105, 3250], [1644, 3672]]) assert.equal(await at(x, y), null);
     for (const [x, y] of [[3094, 3107], [3140, 3087], [3104, 9506]]) assert.equal((await at(x, y)).done, false, "on the island");
 });

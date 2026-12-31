@@ -1,3 +1,4 @@
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert");
 const Registry = require("../../../../living-player/src/Registry.LivingPlayer.js");
@@ -26,7 +27,7 @@ test("with bones in the bag the step buries them (the item's own option, no prod
     const step = Production.next({ world, registry, skill: "prayer", pin: "Bones", level: 1, persona: { likes: {} }, here, poss: possessions({ inventory: [{ name: "Bones", amount: 1 }, { name: "Bones", amount: 1 }] }) });
     assert.deepEqual([step.do, step.how, step.option, step.products], ["make", "item", "Bury", []]);
     const fought = [];
-    const w = { ...world, drops: () => [{ npc: { name: "Chicken" } }] };
+    const w = fakeSdk({ ...world, drops: () => [{ npc: { name: "Chicken" } }] });
     const none = Production.next({ world: w, registry, skill: "prayer", pin: "Bones", level: 1, persona: { likes: {} }, here, poss: possessions({ inventory: [] }), fight: (names, item) => (fought.push([names, item]), { do: "fight", target: names[0], forItem: item }) });
     assert.deepEqual([none.do, none.target], ["fight", "Chicken"]);
     assert.deepEqual(fought, [[["Chicken"], "Bones"]]);

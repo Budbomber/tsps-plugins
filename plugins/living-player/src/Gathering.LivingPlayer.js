@@ -80,7 +80,7 @@ function methodFor(world, skill, level, poss, { focus = null, levels = {}, here 
 const { nearFirst, byFloor, toolOrder, floorCost } = require("./World.LivingPlayer");
 /**
  * The nearest place with this method's target it has not learned to avoid: a tree or rock as the map places it, keyed by its 8x8 block.
- * A site the game refuses until a quest is done (`quests`, sdk.read.objectSites) is skipped until `questDone` says each is done.
+ * A site the game refuses until a quest is done (`quests`, sdk.client.read.objectSites) is skipped until `questDone` says each is done.
  * `reach`: how far a place may be (nearFirst: near ones first, else wherever its rock is, live probe 2026-12-19:
  * "no Blurite rocks known that it may use" from Lumbridge, the rocks being in the Asgarnian Ice Dungeon).
  */
@@ -553,16 +553,16 @@ const plain = s => lower(s).replace(/[-\s]+/g, " ");
 /** The option as this thing's own menu writes it ("Steal from" for the row's "Steal-from"), or null when it has none. */
 const labelOf = (o, option) => (o?.options ?? o?.actions ?? []).find(v => v && plain(v) === plain(option)) ?? null;
 function usableTarget(sdk, pattern, option, npc, tool = null) {
-    const me = sdk.self(), origin = sdk.location(me);
-    const list = npc ? sdk.getNearbyNpcs({ radius: 15 }) : sdk.getNearbyLocs({ radius: 15 });
+    const me = sdk.client.read.self(), origin = sdk.client.read.location(me);
+    const list = npc ? sdk.client.read.getNearbyNpcs({ radius: 15 }) : sdk.client.read.getNearbyLocs({ radius: 15 });
     const candidates = list.filter(o => pattern.test(o.name ?? "") && (o.z ?? 0) === (origin.z ?? 0) && labelOf(o, option))
         .sort((a, b) => a.distance - b.distance).slice(0, 8);
-    if (!npc) return candidates.find(o => sdk.canReachObject(me, o)) ?? null;
+    if (!npc) return candidates.find(o => sdk.client.queries.canReachObject(me, o)) ?? null;
     if (!candidates.length) return null;
-    const handles = new Map(sdk.npcsNear(me, 16).map(h => [sdk.index(h), h]));
+    const handles = new Map(sdk.client.read.npcsNear(me, 16).map(h => [sdk.client.read.index(h), h]));
     return candidates.find(o => {
         const h = handles.get(o.index);
-        return h != null && (!tool || sdk.fishingOption(h, tool) > 0) && sdk.canReachEntity(me, h);
+        return h != null && (!tool || sdk.client.queries.fishingOption(h, tool) > 0) && sdk.client.queries.canReachEntity(me, h);
     }) ?? null;
 }
 

@@ -1,45 +1,7 @@
 "use strict";
-// Sdk.lookup finds a method on every SDK shape TSPS has had: flat, grouped (sdk.read, #8118), and client/data (#8544: sdk.client.read,
-// sdk.data.server.skillMethods, old group names that throw naming the new path).
+// The test tooling and the checkout's SDK.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { lookup } = require("../../../../living-player/src/Sdk.LivingPlayer");
-
-const fn = tag => function () { return tag; };
-
-test("lookup: flat, grouped, and client/data SDKs all answer the same names", () => {
-    const flat = { getInventory: fn("flat"), sendUseItem: fn("flat-write") };
-    assert.equal(lookup(flat, "getInventory")(), "flat");
-    assert.equal(lookup(flat, "useItem", ["write"])(), "flat-write");
-    const grouped = { read: { getInventory: fn("grouped") }, write: { useItem: fn("grouped-write") }, actions: { openShop: fn("grouped-act") } };
-    assert.equal(lookup(grouped, "getInventory")(), "grouped");
-    assert.equal(lookup(grouped, "openShop", ["actions"])(), "grouped-act");
-    const moved = name => { throw new Error("sdk." + name + " moved to sdk.client." + name); };
-    const split = {
-        client: { read: { getInventory: fn("client") }, queries: { projectileClear: fn("q") }, write: { useItem: fn("client-write") }, actions: { openShop: fn("client-act") } },
-        data: { cache: { objectSites: fn("cache") }, db: { shops: fn("db") }, server: { skillMethods: fn("server"), npcClusters: fn("clusters") } },
-        get read() { return moved("read"); }, get queries() { return moved("queries"); }, get write() { return moved("write"); }, get actions() { return moved("actions"); },
-    };
-    assert.equal(lookup(split, "getInventory")(), "client");
-    assert.equal(lookup(split, "projectileClear")(), "q");
-    assert.equal(lookup(split, "useItem", ["write"])(), "client-write");
-    assert.equal(lookup(split, "openShop", ["actions"])(), "client-act");
-    assert.deepEqual(["objectSites", "shops", "skillMethods", "npcClusters"].map(n => lookup(split, n)()), ["cache", "db", "server", "clusters"]);
-    assert.equal(lookup(split, "nothingLikeThis"), undefined, "missing stays undefined");
-});
-
-test("TSPS main (#8544): the old group names throw on the raw SDK; adapt never touches them (live 2026-12-20: every bot failed 'sdk.read is sdk.client.read now')", () => {
-    const { adapt } = require("../../../../living-player/src/Sdk.LivingPlayer.js");
-    const raw = { getInventory: () => [], client: { read: { getSkills: () => ["ok"] }, write: { useItem: () => "clicked" }, actions: { walkTo: () => "walked" } }, data: { server: { npcClusters: () => ["c"] } } };
-    for (const old of ["read", "write", "queries", "actions"]) Object.defineProperty(raw, old, { get() { throw new Error("sdk." + old + " is sdk.client." + old + " now"); } });
-    const a = adapt({ sdk: raw });
-    assert.strictEqual(a.grouped, true);
-    assert.deepStrictEqual(a.sdk.getSkills(), ["ok"]);
-    assert.strictEqual(a.sdk.write.useItem(), "clicked");
-    assert.strictEqual(a.actions.walkTo(), "walked");
-    assert.deepStrictEqual(a.sdk.npcClusters(), ["c"]);
-    assert.deepStrictEqual(a.sdk.getInventory(), []);
-});
 
 test("the test tooling finds the SDK's script registry on both layouts, and an error inside the module is its own (T1)", () => {
     const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
@@ -85,37 +47,37 @@ function guideWorld() {
     act._waitUntil = async (done, ticks) => { for (let n = 0; n <= ticks; n++) { const got = done(); if (got) return got; world.tick++; await new Promise(r => setImmediate(r)); } return false; };
     client.actions.questHelper = act.questHelper.bind(act);
     const settle = async () => { for (let n = 0; n < 5; n++) await new Promise(r => setImmediate(r)); };
-    return { ...require("../../../../living-player/src/Sdk.LivingPlayer").adapt({ sdk: { client } }), runtime, player, held, sent, settle, world };
+    return { guide: require("../../../../living-player/src/Guide.LivingPlayer").guide({ client }), runtime, player, held, sent, settle, world };
 }
 
 test("the Quest Helper panel is shut when it is done with it: the server keeps no guide for it, and the next ask is answered at once", async () => {
     const w = guideWorld();
-    w.closeGuide();
+    w.guide.close();
     assert.equal(w.sent.length, 0, "never opened: nothing to shut");
-    assert.equal((await w.actions.questHelper("cooks_assistant")).success, true);
+    assert.equal((await w.guide.ask("cooks_assistant")).success, true);
     assert.equal(w.held.size, 1);
-    w.closeGuide(); await w.settle();
+    w.guide.close(); await w.settle();
     assert.equal(w.held.size, 0, "the guide is let go");
     const count = w.sent.length;
-    w.closeGuide();
+    w.guide.close();
     assert.equal(w.sent.length, count, "shut once");
-    const again = await w.actions.questHelper("cooks_assistant");
+    const again = await w.guide.ask("cooks_assistant");
     assert.equal(again.success, true, JSON.stringify(again));
     assert.equal(w.held.size, 1);
 });
 
 test("the player's own Quest Helper panel, opened since, is not shut with the character's", async () => {
     const w = guideWorld();
-    await w.actions.questHelper("cooks_assistant");
+    await w.guide.ask("cooks_assistant");
     w.world.tick++;
     await w.runtime.receive(w.player, { type: "catalog", protocol: 1, session: "browser-1" }); await w.settle();
     const count = w.sent.length;
-    w.closeGuide(); await w.settle();
+    w.guide.close(); await w.settle();
     assert.equal(w.sent.length, count);
     assert.equal(w.runtime.players.get(w.player).session, "browser-1");
 });
 
 test("a step that is no quest's shuts the panel after it; a quest's step leaves it open for the next", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
-    assert.match(src, /finally \{ over\.done = true; \}\n\s+if \(preview\.life\?\.goal\?\.session !== "questing"\) ctx\.closeGuide\(\);/);
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /finally \{ over\.done = true; \}\n\s+if \(preview\.life\?\.goal\?\.session !== "questing"\) guide\.close\(\);/);
 });

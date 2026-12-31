@@ -248,12 +248,12 @@ test("of the diary tasks it could play, the one nearest to ready comes first", (
 });
 
 test("a plan's pinned method or named activity comes before the diary task the ambition has ready (live: a cooking probe went to browse Thessalia's)", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const asked = Boolean\(params\.method\) \|\| \(params\.activity && params\.activity !== "auto"\);\s*const diaryPinned = Objectives\.DIARY_TASKS\.find\(r => r\.key === \(params\.diary \|\| \(asked \? null : planned\?\.diaryReady\)\)/);
 });
 
 test("a step lasts as long as the character wants (Agenda.stepLength); no plan parameter overrides it", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     // Its length comes from its own agenda, the minutes it has spent on the activity and whether it likes it; a diary or lap-count
     // step keeps its task size (live 2026-12-21: a fixed ten minutes, and the panel's stepMinutes 6, ignored what the character wanted).
     assert.match(src, /step = \{ \.\.\.step, sessionMinutes: Agenda\.stepLength\(\{ agenda: session\.agenda \?\? \{\}, onActivity: session\.onActivity\?\.\[goal\.session\] \?\? 0,/);
@@ -266,7 +266,7 @@ test("a step lasts as long as the character wants (Agenda.stepLength); no plan p
 });
 
 test("the character chooses through Choices.reconsider with its holds, so everything held is not a reason to idle", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     // Live 2026-12-21: 18 fresh bots idled for hours at Draynor with every activity on hold ("no permitted alternative available").
     assert.match(src, /const pick = Choices\.reconsider\(catalogue, \{ priority, skip,/);
     assert.match(src, /committed: life\?\.chosen\?\.key \? life\.chosen : null, now \}, \{ holds: life\?\.holds \?\? \{\}, until: Activity\.holdUntil \}\);/);
@@ -274,22 +274,22 @@ test("the character chooses through Choices.reconsider with its holds, so everyt
 });
 
 test("one clock: it keeps to a chosen goal as long as its agenda says, the clock its steps run to", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const commitMinutes = Agenda\.commitment\(\{ agenda: session\.agenda \?\? \{\}, left: session\.left \?\? Infinity \}\);/);
     assert.match(src, /at: now, minutes: commitMinutes \}/);
     assert.doesNotMatch(src, /20 \+ Math\.round\(\(persona\.patience/, "the chooser's own 20 + patience x 0.3 clock is gone");
 });
 
 test("an acting run answers a new character's first-login screens before anything else (Onboarding)", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     const at = src.indexOf("if (params.act && Onboarding.pending(sdk)) {");
     assert.ok(at > 0 && at < src.indexOf("const choice = propose(observation, persona, params.minutes);"), "before its first choice");
     assert.match(src, /const first = await Onboarding\.firstLogin\(sdk, ctx\.actions, \{ seed: persona\.seed \?\? Persona\.seedFor\(observation\.name\) \}\);/);
     const failed = src.slice(src.indexOf("if (!first?.done) {"), src.indexOf("return { mode: \"onboarding\", persona, status, onboarding: first, waitTicks: retry.waitTicks };"));
     assert.ok(failed.length > 0, "a first login that did not finish has its own branch");
-    assert.match(failed, /const retry = Onboarding\.afterFailure\(saved \?\? \{\}, first, \{ at: sdk\.location\?\.\(sdk\.self\(\)\) \?\? null \}\);/);
+    assert.match(failed, /const retry = Onboarding\.afterFailure\(saved \?\? \{\}, first, \{ at: sdk\.client\.read\.location\?\.\(sdk\.client\.read\.self\(\)\) \?\? null \}\);/);
     assert.match(failed, /if \(params\.remember\) store\(sdk, mergeLife\(saved, \{ journal: retry\.journal \}\)\);/, "it is in the journal the panel reads");
-    assert.match(failed, /await sdk\.waitForTicks\(retry\.waitTicks\);/, "it waits before the next run tries again");
+    assert.match(failed, /await sdk\.client\.actions\.waitForTicks\(retry\.waitTicks\);/, "it waits before the next run tries again");
 });
 
 test("the town plan keeps a new account's first login (setup onboarded: false, TSPS #9196)", () => {

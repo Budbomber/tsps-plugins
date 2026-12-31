@@ -23,7 +23,7 @@ const clean = s => String(s ?? "").replace(/<[^>]*>/g, "").trim();
 
 /** Whether this account is still on its first-login screens (the tutorial started, not finished). */
 function pending(sdk) {
-    const v = sdk.getVarp?.(TUTORIAL_VARP) ?? 0;
+    const v = sdk.client.read.getVarp?.(TUTORIAL_VARP) ?? 0;
     return v >= PAST_EXPERIENCE && v < COMPLETED && !elsewhere(sdk);
 }
 // The island and its caves, by map square. Its first screens open wherever the account stands.
@@ -31,8 +31,8 @@ const ISLAND = { x: [3008, 3199], y: [[3008, 3135], [9408, 9535]] };
 /** Past those screens and off the island: a step left behind (an account set up with its quests done), and no Gielinor Guide to go to. */
 function elsewhere(sdk) {
     let at = null;
-    try { at = sdk.location?.(sdk.self()); } catch { return false; }
-    if (!at || at.x >= 6400 || sdk.isInterfaceOpen?.(DESIGNER) || sdk.isInterfaceOpen?.(EXPERIENCE) || (sdk.getVarp?.(TUTORIAL_VARP) ?? 0) <= GIELINOR_TALK) return false;
+    try { at = sdk.client.read.location?.(sdk.client.read.self()); } catch { return false; }
+    if (!at || at.x >= 6400 || sdk.client.read.isInterfaceOpen?.(DESIGNER) || sdk.client.read.isInterfaceOpen?.(EXPERIENCE) || (sdk.client.read.getVarp?.(TUTORIAL_VARP) ?? 0) <= GIELINOR_TALK) return false;
     return !(at.x >= ISLAND.x[0] && at.x <= ISLAND.x[1] && ISLAND.y.some(([from, to]) => at.y >= from && at.y <= to));
 }
 
@@ -43,38 +43,38 @@ function elsewhere(sdk) {
 async function firstLogin(sdk, actions, { seed = 0, turns = 60 } = {}) {
     if (!pending(sdk)) return null;
     const steps = [];
-    const wait = n => (actions.waitForTicks ?? sdk.waitForTicks)(n);
+    const wait = n => (actions.waitForTicks ?? sdk.client.actions.waitForTicks)(n);
     const note = s => { if (steps.at(-1) !== s) steps.push(s); };
     for (let turn = 0; turn < turns; turn++) {
-        const progress = sdk.getVarp?.(TUTORIAL_VARP) ?? 0;
+        const progress = sdk.client.read.getVarp?.(TUTORIAL_VARP) ?? 0;
         if (progress >= COMPLETED || progress < PAST_EXPERIENCE) {
             try { await actions.dismissBlockingUI?.(); } catch { /* the welcome box and quest scroll: best effort */ }
             return { done: true, steps };
         }
-        if (sdk.isInterfaceOpen?.(DESIGNER)) {
+        if (sdk.client.read.isInterfaceOpen?.(DESIGNER)) {
             note("design");
             await actions.skipTutorial({ randomizeAppearance: true });
             continue;
         }
-        if (sdk.isInterfaceOpen?.(EXPERIENCE)) {
+        if (sdk.client.read.isInterfaceOpen?.(EXPERIENCE)) {
             const answer = experienceOf(seed);
             note("experience: " + answer);
-            sdk.send({ type: "dialogue_continue", widgetId: EXPERIENCE_ANSWERS, childIndex: ANSWERS[answer] });
+            sdk.client.write.send({ type: "dialogue_continue", widgetId: EXPERIENCE_ANSWERS, childIndex: ANSWERS[answer] });
             await wait(2);
             continue;
         }
-        const dialog = sdk.getDialog?.() ?? null;
+        const dialog = sdk.client.read.getDialog?.() ?? null;
         const options = (dialog?.options ?? []).map(clean);
         const pick = options.findIndex(o => /^yes, skip$/i.test(o));
         const decline = options.findIndex(o => /^no, thanks\.?$/i.test(o));
         if (pick >= 0 || decline >= 0) {
             note(pick >= 0 ? "skip the island" : "not an Ironman");
-            sdk.clickDialog(pick >= 0 ? pick : decline);
+            sdk.client.write.clickDialog(pick >= 0 ? pick : decline);
             await wait(2);
             continue;
         }
         if (dialog) {
-            sdk.continueDialog?.();
+            sdk.client.write.continueDialog?.();
             await wait(1);
             continue;
         }
@@ -89,7 +89,7 @@ async function firstLogin(sdk, actions, { seed = 0, turns = 60 } = {}) {
         // Past the Gielinor Guide (an island in progress): the skip is offered only by him, so it cannot be skipped from here.
         return { done: false, steps, why: "Tutorial Island in progress (step " + progress + "); only the Gielinor Guide offers the skip" };
     }
-    return { done: false, steps, why: "still on the first-login screens after " + turns + " turns (step " + (sdk.getVarp?.(TUTORIAL_VARP) ?? "?") + ")" };
+    return { done: false, steps, why: "still on the first-login screens after " + turns + " turns (step " + (sdk.client.read.getVarp?.(TUTORIAL_VARP) ?? "?") + ")" };
 }
 
 const Journal = require("./Journal.LivingPlayer");

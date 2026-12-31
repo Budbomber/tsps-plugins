@@ -1,4 +1,5 @@
 "use strict";
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const P = require("../../../../living-player/src/Production.LivingPlayer.js");
@@ -29,11 +30,11 @@ test("an input a gatherer can bring is gathered before any monster is fought for
     const base = { world, registry, skill: "crafting", pin: "Unfired pot", level: 1, persona: { likes: {} }, here: { x: 3222, y: 3218, z: 0 }, poss: possessions({ inventory: [] }),
         fight: (names, item) => ({ do: "fight", target: names[0], forItem: item }) };
     const asked = [];
-    const gathered = P.next({ ...base, gather: (item, count) => (asked.push([item, count]), { do: "gather", skill: "mining", method: "soft clay rocks" }) });
+    const gathered = P.next(fakeSdk({ ...base, gather: (item, count) => (asked.push([item, count]), { do: "gather", skill: "mining", method: "soft clay rocks" }) }));
     assert.deepEqual([gathered.do, gathered.method], ["gather", "soft clay rocks"]);
     assert.equal(asked[0][0], "Soft clay");
     // Nothing to gather it from: the monster, as before.
-    const fought = P.next({ ...base, gather: () => null });
+    const fought = P.next(fakeSdk({ ...base, gather: () => null }));
     assert.equal(fought.do, "fight");
 });
 
@@ -121,7 +122,7 @@ test("a station nobody clicks (the Ectofuntus Loader, no options) is found by it
     const W = require("../../../../living-player/src/World.LivingPlayer.js");
     // The map answers an optionless loc only for its name as a string, as sdk.read.objectSites does.
     const asked = [];
-    const sdk = { objectSites: q => { asked.push(q.name); return typeof q.name === "string" && q.name.toLowerCase() === "loader" ? [{ name: "Loader", id: 16654, x: 3660, y: 3525, z: 1, distance: 3 }] : []; } };
+    const sdk = fakeSdk({ objectSites: q => { asked.push(q.name); return typeof q.name === "string" && q.name.toLowerCase() === "loader" ? [{ name: "Loader", id: 16654, x: 3660, y: 3525, z: 1, distance: 3 }] : []; } });
     const world = W.of(sdk);
     const grind = { name: "Bat bonemeal", method: { at: { locs: ["Loader"] } } };
     const at = P.stationFor(world, grind, { x: 3660, y: 3522, z: 1 }, {}, 0);
@@ -133,7 +134,7 @@ test("magic: with no monster in view it walks to the nearest spawn it may cast a
     const W = require("../../../../living-player/src/World.LivingPlayer.js");
     const w = W.fake({ monsters: [{ x: 3250, y: 3220, z: 0, level: 2 }, { x: 3230, y: 3220, z: 0, level: 30 }, { x: 3300, y: 3300, z: 0, level: 5 }] });
     assert.deepStrictEqual(w.monstersUpTo({ x: 3222, y: 3218, z: 0 }, 5).map(m => [m.x, m.level]), [[3250, 2], [3300, 5]]);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /step\.do === "cast"\) \{[\s\S]{0,4600}pick\(\) \? \[\] : \(\(step\.targets \? world\.npcsNamed\(step\.targets\.filter\(n => mine\.has\(n\)\), at\) : world\.monstersUpTo\?\.\(at, Math\.max\(5, myLevel\)\)\)[\s\S]{0,300}!Places\.avoid\(places, Places\.key\("cast", a\.x, a\.y\), now\) && !Danger\.dangerNear\(places, a, Places, now\)\);[\s\S]{0,120}Production\.toTarget\(\{[^\n]*walk: s => walkTile\([^\n]*none: s => \{ places = Places\.note\(places, Places\.key\("cast", s\.x, s\.y\), false, now\)/);
 });
 
@@ -214,9 +215,9 @@ test("what it was taught outside a quest is read from the client: Otto's mixes, 
 test("casting a spell: each cast is proved by its experience, a menu is answered, and three for nothing stop it", async () => {
     const run = async (step, { gain = () => 10, menu = null, bag = ["Sapphire ring", "Sapphire ring", "Nature rune"], loc = null, said } = {}) => {
         let xp = 0, open = null; const sent = [], picked = [];
-        const io = { xp: () => xp, wait: async () => {}, bag: () => bag.map((name, slot) => ({ name, slot })), loc: () => loc, ground: () => ({ id: 1, x: 5, y: 6 }),
+        const io = fakeSdk({ xp: () => xp, wait: async () => {}, bag: () => bag.map((name, slot) => ({ name, slot })), loc: () => loc, ground: () => ({ id: 1, x: 5, y: 6 }),
             cast: (spell, target) => { sent.push([spell, target]); if (menu) open = menu; else { const g = gain(sent.length); xp += g; if (g && step.uses?.length) bag = bag.filter((n, i) => i !== bag.indexOf(step.uses[0].name)); } },
-            menu: () => open, choose: async (name) => { picked.push(name); open = null; xp += 9; }, sure: () => null, ready: () => bag.length > 0, ...(said ? { said } : {}) };
+            menu: () => open, choose: async (name) => { picked.push(name); open = null; xp += 9; }, sure: () => null, ready: () => bag.length > 0, ...(said ? { said } : {}) });
         return { out: await P.castSpell({ step, io }), sent, picked };
     };
     const ring = { spell: "Lvl-1 Enchant", cast: "item", on: ["Sapphire ring"], casts: 2, uses: [{ name: "Sapphire ring", count: 1 }] };
@@ -240,8 +241,8 @@ test("casting a spell: each cast is proved by its experience, a menu is answered
 test("a spell for a monster or another player: the nearest in view, another when one gives nothing, a wait for somebody to come by", async () => {
     const run = async (cast, views, takes, casts = 2) => {
         let xp = 0, tick = 0; const sent = [];
-        const io = { xp: () => xp, wait: async () => { tick += 1; }, bag: () => [], menu: () => null, sure: () => false, ready: () => true, said: () => ["They are not accepting aid."],
-            others: kind => (assert.equal(kind, cast), views(tick)), cast: (spell, target) => { sent.push(target); if (takes(target.index)) xp += 30; } };
+        const io = fakeSdk({ xp: () => xp, wait: async () => { tick += 1; }, bag: () => [], menu: () => null, sure: () => false, ready: () => true, said: () => ["They are not accepting aid."],
+            others: kind => (assert.equal(kind, cast), views(tick)), cast: (spell, target) => { sent.push(target); if (takes(target.index)) xp += 30; } });
         return { out: await P.castSpell({ step: { spell: "Stat Spy", cast, casts }, io }), sent };
     };
     const three = () => [{ index: 4 }, { index: 7 }, { index: 9 }];
@@ -254,7 +255,7 @@ test("a spell for a monster or another player: the nearest in view, another when
     assert.match((await run("player", () => [], () => true)).out.stuck, /no player in view/);
     const row = (name, kind) => ({ ...spellRow(name, [nature], { cast: kind }), kind: "spell" });
     for (const kind of ["npc", "player"]) { const s = P.next(spellSetup([row("Stat Spy", kind)], { inventory: [natures], pin: "Stat Spy" })); assert.deepEqual([s.do, s.cast], ["spell", kind]); }
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const others = kind => \(kind === "npc" \? [\s\S]{0,900}toTarget\(\{ spots, pick: \(\) => others\("npc"\)/);
 });
 
@@ -342,7 +343,7 @@ test("crafting: gems, leather and battlestaves combine in the bag; weaving and m
     const ring = P.next({ ...base, pin: "Gold ring", poss: possessions({ inventory: [{ name: "Ring mould", amount: 1 }, ...Array(5).fill({ name: "Gold bar", amount: 1 })] }) });
     assert.deepEqual([ring.do, ring.how, ring.jewellery, ring.sets, ring.station?.name], ["make", "station", "gold", 5, "Furnace"]);
     assert.equal(ring.component, 8, "the menu's button for it: without one the SDK shuts the menu again");
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /craftJewelry\([^\n]*\{ component: step\.component \}\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /craftJewelry\([^\n]*\{ component: step\.component \}\)/);
     const gloves = P.next({ ...base, pin: "Leather gloves", poss: possessions({ inventory: [{ name: "Needle", amount: 1 }, { name: "Thread", amount: 10 }, ...Array(3).fill({ name: "Leather", amount: 1 })] }) });
     assert.deepEqual([gloves.how, gloves.use, gloves.sets], ["combine", ["Needle", "Leather", "Thread"], 3]);
 });
@@ -369,9 +370,9 @@ test("a station that does not start is walked up to and used again; one that sti
     const { startAt } = require("../../../../living-player/src/Production.LivingPlayer.js");
     const run = async ({ opensAfter = Infinity, near = false, canWalk = true, late = 0, used = { success: true } }) => {
         const did = []; let ticks = 0, uses = 0;
-        const r = await startAt({ name: "Range", use: async () => { did.push("use"); uses += 1; ticks = 0; return used; },
+        const r = await startAt(fakeSdk({ name: "Range", use: async () => { did.push("use"); uses += 1; ticks = 0; return used; },
             wait: async () => { ticks += 1; }, started: () => (near || uses > opensAfter) && ticks >= late,
-            approach: async () => { did.push("approach"); near = canWalk; return canWalk; } });
+            approach: async () => { did.push("approach"); near = canWalk; return canWalk; } }));
         return { r, did };
     };
     const door = await run({});
@@ -391,25 +392,25 @@ test("a spell's target is looked for at the next spots too", async () => {
     const { toTarget } = require("../../../../living-player/src/Production.LivingPlayer.js");
     const run = async (full, spots = ["a", "b", "c", "d", "e"], fails = []) => {
         let at = null; const walked = [], empty = [];
-        const found = await toTarget({ spots, pick: () => (at === full ? { name: "Goblin" } : null), walk: async s => { walked.push(s); if (fails.includes(s)) return "failed: no route"; at = s; return "ok"; }, wait: async () => {}, none: s => empty.push(s) });
+        const found = await toTarget(fakeSdk({ spots, pick: () => (at === full ? { name: "Goblin" } : null), walk: async s => { walked.push(s); if (fails.includes(s)) return "failed: no route"; at = s; return "ok"; }, wait: async () => {}, none: s => empty.push(s) }));
         return [Boolean(found.target), walked.join(""), empty.join("")];
     };
     assert.deepEqual(await run("b"), [true, "ab", "a"]);
     assert.deepEqual(await run("b", undefined, ["a"]), [true, "ab", "a"], "one it cannot reach is passed over too");
     assert.deepEqual(await run("z"), [false, "abcd", "abcd"], "four, then something else");
     assert.deepEqual(await run(null), [true, "", ""], "in view already");
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Production\.toTarget\(\{/);
+    assert.match(require("./fixtures/source.cjs").source(), /Production\.toTarget\(\{/);
 });
 
 // Live 2026-12-24 (bread, 20 of 23 recipes): the door of the house at 3230,3196 is round its far side; the game walked there and it was called back every six ticks.
 test("a station the game is still walking to is waited for", async () => {
     const { startAt } = require("../../../../living-player/src/Production.LivingPlayer.js");
     let x = 3227, uses = 0;
-    const walks = far => startAt({ name: "Range", use: async () => { uses++; return { success: true }; }, wait: async () => { if (x > far) x -= 2; }, spot: () => String(x), started: () => x <= 3187, approach: async () => { x = 3227; return true; } });
+    const walks = far => startAt(fakeSdk({ name: "Range", use: async () => { uses++; return { success: true }; }, wait: async () => { if (x > far) x -= 2; }, spot: () => String(x), started: () => x <= 3187, approach: async () => { x = 3227; return true; } }));
     assert.deepEqual([(await walks(3187)).success, uses], [true, 1], "forty tiles round");
     x = 3227; uses = 0;
     assert.equal((await walks(3215)).success, false, "it stopped short, and nothing came");
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Production\.startAt\(\{[^\n]*spot: \(\) =>/);
+    assert.match(require("./fixtures/source.cjs").source(), /Production\.startAt\(\{[^\n]*spot: \(\) =>/);
 });
 
 // Live 2026-12-24, 117 recipes: at the Lumbridge range (3230,3196) the walk ends one tile off, corner to corner across the house's wall, and that
@@ -417,13 +418,13 @@ test("a station the game is still walking to is waited for", async () => {
 test("a station beside it behind a wall is gone round to by its other side", async () => {
     const { startAt } = require("../../../../living-player/src/Production.LivingPlayer.js");
     const did = []; let inside = false, steps = 0;
-    const r = await startAt({ name: "Range", use: async () => { did.push("use"); return inside ? { success: true } : { success: false, message: "I can't reach that!" }; },
-        wait: async () => {}, started: () => inside, approach: async () => { did.push("approach"); return steps++ === 0; }, otherSide: async () => { did.push("round"); inside = true; return true; } });
+    const r = await startAt(fakeSdk({ name: "Range", use: async () => { did.push("use"); return inside ? { success: true } : { success: false, message: "I can't reach that!" }; },
+        wait: async () => {}, started: () => inside, approach: async () => { did.push("approach"); return steps++ === 0; }, otherSide: async () => { did.push("round"); inside = true; return true; } }));
     assert.deepEqual([did, r.success], [["use", "approach", "use", "round", "use"], true]);
     did.length = 0; inside = false; steps = 1;
-    const shut = await startAt({ name: "Range", use: async () => ({ success: false, message: "I can't reach that!" }), wait: async () => {}, started: () => false, approach: async () => false, otherSide: async () => { did.push("round"); return false; } });
+    const shut = await startAt(fakeSdk({ name: "Range", use: async () => ({ success: false, message: "I can't reach that!" }), wait: async () => {}, started: () => false, approach: async () => false, otherSide: async () => { did.push("round"); return false; } }));
     assert.deepEqual([did, shut.message], [["round"], "I can't reach that!"]);
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /approach: \(\) => approach\(step\.station\), otherSide: \(\) => otherSide\(\{ sdk, actions, plan, result, target: stationLoc\(\) \}\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /approach: \(\) => approach\(step\.station\), otherSide: \(\) => otherSide\(\{ sdk, actions, plan, result, target: stationLoc\(\) \}\)/);
 });
 
 test("a method whose row gives its station's tile goes to that one, not the nearest of its name (the Chaos altar that takes bones)", () => {
@@ -443,7 +444,7 @@ test("an offering the altar spared is no reason to stop: the bone stays and the 
     assert.strictEqual(P.goesOn({ repeat: true }, { before: [9], after: [9], xp: 0 }), false, "nothing happened at all");
     assert.strictEqual(P.goesOn({}, { before: [9], after: [8], xp: 0 }), true, "used up");
     assert.strictEqual(P.goesOn({}, { before: [9], after: [9], xp: 5 }), false, "a make menu's batch is over");
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /if \(!Production\.goesOn\(step, \{ before, after: step\.inputs\.map\(i => held\(i\.name\)\), xp: skillXp\(\) - xpBefore \}\)\) break;/);
+    assert.match(require("./fixtures/source.cjs").source(), /if \(!Production\.goesOn\(step, \{ before, after: step\.inputs\.map\(i => held\(i\.name\)\), xp: skillXp\(\) - xpBefore \}\)\) break;/);
 });
 
 test("a make menu's longer name for the product is taken when only one fits its words", () => {
@@ -459,7 +460,7 @@ test("a make menu's longer name for the product is taken when only one fits its 
 test("where the tool on the thing does nothing, the two things are put together, and that is kept to", async () => {
     const play = works => { const tried = []; let made = false; return { tried, done: () => made, use: async (a, b) => { tried.push(a + "+" + b); made = works === a + "+" + b; return { success: true }; }, again: () => { made = false; } }; };
     const step = { use: ["Hammer", "Flighted ogre arrow", "Bronze nails"], tools: ["Hammer"], inputs: [{ name: "Flighted ogre arrow", count: 6 }, { name: "Bronze nails", count: 6 }] };
-    const go = (g, memo, s = step) => P.combine({ step: s, memo, use: g.use, wait: async () => {}, started: g.done });
+    const go = (g, memo, s = step) => P.combine(fakeSdk({ step: s, memo, use: g.use, wait: async () => {}, started: g.done }));
     const held = play("Flighted ogre arrow+Bronze nails"), memo = {};
     await go(held, memo); held.again(); await go(held, memo);
     assert.deepEqual(held.tried, ["Hammer+Flighted ogre arrow", "Flighted ogre arrow+Bronze nails", "Flighted ogre arrow+Bronze nails"]);
@@ -469,7 +470,7 @@ test("where the tool on the thing does nothing, the two things are put together,
     assert.deepEqual(logs.tried, ["Knife+Logs"], "one thing has no other to go with");
     const potion = play("none"); await go(potion, {}, { use: ["Guam", "Eye"], tools: [], inputs: [{ name: "Guam", count: 1 }, { name: "Eye", count: 1 }] });
     assert.deepEqual(potion.tried, ["Guam+Eye"]);
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Production\.combine\(\{ step, memo: together/);
+    assert.match(require("./fixtures/source.cjs").source(), /Production\.combine\(\{ step, memo: together/);
 });
 
 // Live 2026-12-24 (methods): Annakarl, Carrallanger and Dareeyak ask first, and nobody answered.
@@ -479,7 +480,7 @@ test("a teleport into the Wilderness it was asked for is said yes to, and nothin
     assert.equal(P.sureOf({ kind: "options", options: ["Yes, teleport me now.", "No, I want to stay here."] }), "Yes, teleport me now.");
     assert.equal(P.sureOf({ kind: "options", options: ["Yes.", "No."] }), null);
     assert.equal(P.sureOf(null), null);
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Production\.sureOf\(sdk\.getDialog/);
+    assert.match(require("./fixtures/source.cjs").source(), /Production\.sureOf\(sdk\.client\.read\.getDialog/);
 });
 
 test("hunter meats that want Hunters' Rumours: never told to a client, so only the game's refusal says no", () => {
@@ -492,7 +493,7 @@ test("the astral altar is found by its id, past the many nearer things called Al
     const World = require("../../../../living-player/src/World.LivingPlayer.js");
     const asked = [];
     const altars = [...Array(60).keys()].map(i => ({ name: "Altar", id: 409, x: 3240 + i, y: 3210, z: 0 })).concat({ name: "Altar", id: 34771, x: 2157, y: 3863, z: 0 });
-    const world = World.of({ objectSites: q => { asked.push(q); return altars.filter(a => q.id == null || [].concat(q.id).includes(a.id)).slice(0, q.limit ?? 50); } });
+    const world = World.of(fakeSdk({ objectSites: q => { asked.push(q); return altars.filter(a => q.id == null || [].concat(q.id).includes(a.id)).slice(0, q.limit ?? 50); } }));
     const m = { name: "Astral rune", method: { at: { locs: ["Altar"], locId: 34771, option: "Craft-rune" } } };
     const at = P.stationFor(world, m, { x: 3222, y: 3218, z: 0 }, {}, 0);
     assert.deepEqual([at?.x, at?.y], [2157, 3863]);
@@ -504,8 +505,8 @@ test("a tool that opens another thing's menu is not the way: the two parts go to
     const step = { product: "Hunters' sunlight crossbow", use: ["Chisel", "Sunlight antelope antler"], tools: ["Chisel"], inputs: [{ name: "Sunlight antelope antler", count: 1 }, { name: "Hunters' crossbow", count: 1 }] };
     const uses = [], memo = {};
     let menu = null, made = false;
-    const io = { step, memo, wait: async () => {}, started: () => Boolean(menu) || made, offered: () => menu,
-        use: async (a, b) => { uses.push([a, b]); if (a === "Chisel") menu = ["Sunlight antler bolts"]; else { menu = null; made = true; } return { success: true }; } };
+    const io = fakeSdk({ step, memo, wait: async () => {}, started: () => Boolean(menu) || made, offered: () => menu,
+        use: async (a, b) => { uses.push([a, b]); if (a === "Chisel") menu = ["Sunlight antler bolts"]; else { menu = null; made = true; } return { success: true }; } });
     await P.combine(io);
     assert.deepEqual(uses, [["Chisel", "Sunlight antelope antler"], ["Sunlight antelope antler", "Hunters' crossbow"]]);
     made = false;
@@ -517,7 +518,7 @@ test("a tool that opens another thing's menu is not the way: the two parts go to
 test("a menu that does offer the product keeps the tool's way", async () => {
     const step = { product: "Oak shortbow (u)", use: ["Knife", "Oak logs"], tools: ["Knife"], inputs: [{ name: "Oak logs", count: 1 }, { name: "Bow string", count: 1 }] };
     const uses = [];
-    await P.combine({ step, memo: {}, wait: async () => {}, started: () => true, offered: () => ["Arrow shafts", "Oak shortbow (u)"], use: async (a, b) => { uses.push([a, b]); return { success: true }; } });
+    await P.combine(fakeSdk({ step, memo: {}, wait: async () => {}, started: () => true, offered: () => ["Arrow shafts", "Oak shortbow (u)"], use: async (a, b) => { uses.push([a, b]); return { success: true }; } }));
     assert.deepEqual(uses, [["Knife", "Oak logs"]]);
 });
 

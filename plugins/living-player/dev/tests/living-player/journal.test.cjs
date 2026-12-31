@@ -62,7 +62,7 @@ test("cornered while fleeing is noted, and the activity it was on is not given u
     assert.strictEqual(J.recentlyAbandoned(r, "smithing", 60 * 1000), null);
     assert.strictEqual(J.recentlyAbandoned(r, "flee", 60 * 1000), null);
     assert.match(r.journal.at(-1).kind, /^cornered$/);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     // The run still counts it (three give-ups end it), but neither drops the activity for the session nor holds it.
     assert.match(src, /givenUp \+= 1;[\s\S]{0,400}if \(preview\.life\.step\?\.do !== "flee"\) \{\s*if \(!Activity\.toolStop\(stop\)\) boredOf\.add\(doing\);/);
 });

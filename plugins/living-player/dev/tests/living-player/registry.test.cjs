@@ -2,6 +2,7 @@
 // Generic activity registry, acceptance tests 1-3 and 5 (plan: "Generic activity registry"): a method and site that exist only in the
 // fake SDK input flow through discovery, binding, selection, the exact target and option, and verification, with no selector, allowlist
 // or per-tree handler changed. Fixture outcomes only; the live run is recorded separately.
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const World = require("../../../../living-player/src/World.LivingPlayer.js");
@@ -96,11 +97,10 @@ test("two accounts with different progress read the same definitions", () => {
     assert.equal(R.eligible(reg, k, { levels: { woodcutting: 5 } }).why, "needs woodcutting 20");
 });
 
-test("a missing provider or an absent SDK call is a recorded gap, not a guess", () => {
+test("a missing provider is a recorded gap, not a guess", () => {
     const broken = { methods: () => { throw new Error("the player SDK has no skillMethods"); } };
     const reg = R.build(broken, { skills: ["woodcutting", "mining"] });
     assert.deepEqual([reg.methods.length, reg.gaps.length], [0, 2]);
-    assert.throws(() => World.of({}).methods("woodcutting"), /has no skillMethods/);
 });
 
 test("the registry covers every fixture method inside a small budget", () => {
@@ -179,7 +179,7 @@ test("every character on a server reads one registry; a list that could not be r
     let broken = true;
     const row = { skill: "fishing", kind: "gather", name: "Shared test shrimps", level: 1, xp: 10, at: { npcs: ["Fishing spot"], option: "Net" }, outputs: ["Raw shrimps"], tools: [], inputs: [] };
     const character = () => {
-        const sdk = { data: { cache: { obj: () => null } }, skillMethods: ({ skill }) => { if (broken) throw new Error("not ready"); return skill === "fishing" ? [row] : []; } };
+        const sdk = fakeSdk({ data: { cache: { obj: () => null } }, skillMethods: ({ skill }) => { if (broken) throw new Error("not ready"); return skill === "fishing" ? [row] : []; } });
         return World.of(sdk, sdk.data);
     };
     assert.ok(R.forWorld(character()).gaps.some(g => /not ready/.test(g.why)));

@@ -1,5 +1,6 @@
 "use strict";
 
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -33,10 +34,10 @@ function register() {
     return scripts.getScript("living_player");
 }
 
-async function preview(name, saved, remember = false, grouped = false) {
+async function preview(name, saved, remember = false) {
     const self = {};
     const writes = [];
-    const sdk = {
+    const sdk = fakeSdk({
         self: () => self,
         attribute(handle, attribute) {
             assert.equal(handle, self);
@@ -54,11 +55,8 @@ async function preview(name, saved, remember = false, grouped = false) {
         getInventory: () => [{ name: "Small fishing net" }],
         getEquipment: () => [],
         waitForTicks: async ticks => assert.equal(ticks, 20),
-    };
-    // Upstream's grouped SDK (#8118): the same methods under read and actions, none flat.
-    const { waitForTicks, ...reads } = sdk;
-    const given = grouped ? { read: reads, actions: { waitForTicks } } : sdk;
-    const result = await scripts.runScript(register(), { sdk: given, params: { act: false, life: false, remember }, state: {}, log() {} });
+    });
+    const result = await scripts.runScript(register(), { sdk, params: { act: false, life: false, remember }, state: {}, log() {} });
     return { result, writes };
 }
 
@@ -129,14 +127,14 @@ function fixtureReads() {
         skillMethods: ({ skill } = {}) => fake.methods(skill),
         objectSites: ({ name, near, limit }) => fake.sites(name, near, limit, { anyFloor: near?.z == null }),
         shops: () => [],
-        data: { cache: { obj: key => ids[key] ?? null } },
+        obj: key => ids[key] ?? null,
     };
 }
 
 function childHarness(name, saved, params, child) {
     const self = {};
     const calls = [];
-    const sdk = {
+    const sdk = fakeSdk({
         self: () => self,
         attribute: () => saved,
         setAttribute: () => true,
@@ -148,7 +146,7 @@ function childHarness(name, saved, params, child) {
         waitForTicks: async () => {},
         // The SDK's static reads, as TSPS answers them (tests/living-player/fixtures/world.json).
         ...fixtureReads(),
-    };
+    });
     const lookup = id => (id === "walk_to" ? { id, style: "run", params: { tile: { type: "tile" }, tolerance: { type: "number", default: 2 } }, run: async ctx => child(ctx, calls) } : null);
     const state = {};
     return { sdk, lookup, calls, state, run: () => scripts.runScript(register(), { sdk, params: { act: false, life: false, remember: false, ...params }, state, log() {}, lookup }) };
@@ -189,7 +187,7 @@ test("a second account never reads the first account's note", async () => {
     const store = new Map();
     const make = name => {
         const self = { name };
-        return {
+        return fakeSdk({
             self: () => self,
             attribute: (h, k) => store.get(h.name + k),
             setAttribute: (h, k, v) => { store.set(h.name + k, structuredClone(v)); return true; },
@@ -198,7 +196,7 @@ test("a second account never reads the first account's note", async () => {
             getInventory: () => [],
             getEquipment: () => [],
             waitForTicks: async () => {},
-        };
+        });
     };
     const a = make("Pip"), b = make("Rowan");
     await scripts.runScript(register(), { sdk: a, params: { act: false, life: false, remember: true }, state: {}, log() {} });
@@ -289,16 +287,6 @@ test("a boss the Wiki gates behind quests is not eligible even when combat advic
     assert.equal(result.fight.world.firstStep.kind, "quest");
 });
 
-test("the player runs the same on the flat SDK and on upstream's grouped one", async () => {
-    const flat = await preview("Pip", null, true);
-    const grouped = await preview("Pip", null, true, true);
-    assert.deepEqual(grouped, flat);
-    const { lookup } = require(path.join(root, "src/Sdk.LivingPlayer.js"));
-    const sdk = { read: { a: () => 1 }, queries: { b: () => 2 }, actions: { c: () => 3 }, d: () => 4 };
-    assert.deepEqual(["a", "b", "c", "d"].map(n => lookup(sdk, n)()), [1, 2, 3, 4]);
-    assert.equal(lookup(sdk, "missing"), undefined);
-});
-
 test("combat priority prepares, falls back without a target, and retries when a target appears", async () => {
     // A character that has seen its (empty) bank: a new one would look in it first (Banks.lookFirst).
     const { seedFor } = require(path.join(root, "src/Persona.LivingPlayer.js"));
@@ -312,7 +300,10 @@ test("combat priority prepares, falls back without a target, and retries when a 
     h.sdk.npcClusters = () => [{ x: 3224, y: 3219, z: 0 }];
     // Isolate target availability from the separate supply requirement.
     h.sdk.getInventory = () => Array(16).fill({ name: "Shrimps", amount: 1 });
-    const retry = (await h.run()).life;
+    // A place that showed nobody is looked at again after a few seconds.
+    const real = Date.now;
+    Date.now = () => real() + 5000;
+    const retry = await h.run().then(r => r.life).finally(() => { Date.now = real; });
     assert.equal(retry.chose?.activity, "combat", JSON.stringify(retry));
     assert.notEqual(retry.step.do, "idle");
     assert.equal(retry.acted, false);
@@ -371,7 +362,7 @@ test("plain auto reconsiders a choice that cannot start, before any walk or clic
 test("a step that throws stops its watchdog and tracker (live 2026-12-20: thrown steps left them polling every tick to the session's end)", async () => {
     let ticks = 0, armed = false;
     const self = {};
-    const sdk = {
+    const sdk = fakeSdk({
         self: () => self,
         attribute: () => undefined,
         setAttribute: () => true,
@@ -384,7 +375,7 @@ test("a step that throws stops its watchdog and tracker (live 2026-12-20: thrown
         getNearbyNpcs: () => [],
         waitForTicks: () => { ticks++; armed = true; return new Promise(resolve => setImmediate(resolve)); },
         ...fixtureReads(),
-    };
+    });
     const run = scripts.runScript(register(), { sdk, params: { act: true, life: true, cycles: 1, minutes: 60 }, state: {}, log() {}, lookup: () => null });
     await run.catch(() => {});
     const settle = () => new Promise(resolve => setTimeout(resolve, 30));
@@ -399,8 +390,8 @@ function longRun(over = {}, cycles = 4) {
     const h = childHarness("Pip", undefined, { act: true, life: true, remember: true, cycles, minutes: 60, activity: "fishing" }, async () => ({ success: true }));
     const notes = [];
     let note = null, steps = 0;
-    Object.assign(h.sdk, { attribute: () => note, setAttribute: (_, __, value) => { note = structuredClone(value); if (value.life) { notes.push(note.life); steps = notes.length; } return true; },
-        getNearbyNpcs: () => [], getChat: () => [], ...over });
+    Object.assign(h.sdk, fakeSdk({ attribute: () => note, setAttribute: (_, __, value) => { note = structuredClone(value); if (value.life) { notes.push(note.life); steps = notes.length; } return true; },
+        getNearbyNpcs: () => [], getChat: () => [], ...over }));
     return { h, notes, step: () => steps };
 }
 
@@ -416,7 +407,7 @@ test("F6: a Hardcore Ironman that dies during a run is noted as an Ironman in th
 test("P1: when each Exchange offer was first seen is kept in the note, and an exchange not seen changes nothing", async () => {
     let run;
     const offer = { slot: 0, type: "sell", item: "Logs", itemId: 1511, quantity: 5, price: 20, finished: false, collectable: [] };
-    run = longRun({ getGEState: () => run.step() === 0 ? { isOpen: true, offers: [offer] } : run.step() === 1 ? { isOpen: false, offersKnown: false, offers: [] } : { isOpen: true, offers: [offer, { ...offer, slot: 1, item: "Oak logs" }] } }, 3);
+    run = longRun(fakeSdk({ getGEState: () => run.step() === 0 ? { isOpen: true, offers: [offer] } : run.step() === 1 ? { isOpen: false, offersKnown: false, offers: [] } : { isOpen: true, offers: [offer, { ...offer, slot: 1, item: "Oak logs" }] } }), 3);
     await run.h.run();
     const [a, b, c] = run.notes.map(n => n.offers);
     assert.equal(a.length, 1);

@@ -1,4 +1,5 @@
 "use strict";
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert");
 const { banksToTry } = require("../../../../living-player/src/Banks.LivingPlayer.js");
@@ -61,7 +62,7 @@ test("a route through the Al Kharid gate is closed to a character without the 10
 });
 
 test("the player's bank picker considers banks on other floors (Lumbridge Castle's is on floor 2; live: bud walked past it)", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Banks\.banksToTry\(\{ world, here(: World\.surface\(here\))?, kinds, places, now, wilderness, radius, planes: true \}\)/);
 });
 
@@ -190,14 +191,14 @@ test("a bank behind something it lacks is passed over for the next one in the sa
     assert.strictEqual(tryAnother({ message: "I can't reach that!", tries: 0 }), true, "as before: the other side of the counter, once");
     assert.strictEqual(tryAnother({ message: "I can't reach that!", tries: 1 }), false);
     assert.strictEqual(tryAnother({ message: "failed: danger on the way (Black Knight near 1,2)", tries: 0 }), false);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Banks\.tryAnother\(\{ message: opened\?\.message, tries \}\)/);
 });
 
 // The same Rimmington trip (wave 8): a way that ends two tiles from the guild's chest ends outside its wall, so the guild was "reachable", and the
 // walk then searched for the tile beside it, minutes in the route planner's queue, before it said the door wants an apron.
 test("a bank that is a booth or chest is one it can stand beside, not two tiles from over a wall", async () => {
-    const { nearestBank } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { nearestBank } = require("./fixtures/source.cjs").player();
     const asked = [];
     const plan = async (x, y, z, options) => { asked.push([x, y, options?.reach]); return x === 2936 && options.reach < 2 ? { result: "needs-requirements" } : { result: "planned", legs: [], cost: 100 }; };
     const missed = [], bank = await nearestBank(world, plan, { x: 2968, y: 3206, z: 0 }, { missed });
@@ -212,7 +213,7 @@ test("where the map's NPCs stand is asked once for everybody, wherever they are"
     const row = z => ({ key: "k" + z, x: 3200, y: 3200, z, count: 2, distance: 999 });
     // As on a server: each character has an SDK of its own over the one game cache.
     const character = () => {
-        const sdk = { data: { cache: { obj: () => null } }, npcClusters: (kind, keys, from) => { asked++; return from.z === 0 ? [row(0)] : []; }, npcClusterKeys: () => ["40", "90"] };
+        const sdk = fakeSdk({ data: { cache: { obj: () => null } }, npcClusters: (kind, keys, from) => { asked++; return from.z === 0 ? [row(0)] : []; }, npcClusterKeys: () => ["40", "90"] });
         return { sdk, world: World.of(sdk, sdk.data) };
     };
     const [a, b] = [character(), character()];

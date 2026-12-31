@@ -1,4 +1,5 @@
 "use strict";
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert");
 const F = require("../../../../living-player/src/Fighting.LivingPlayer.js");
@@ -22,7 +23,7 @@ test("a quest fight's food leaves the slot of what its trip still has to buy", (
     assert.equal(F.provision(step, { ...ctx, inventory: bag(15, 12), owing: 1 }), step, "the one free slot is the waterskin's");
     assert.equal(F.provision(step, { ...ctx, inventory: bag(15, 12) }).do, "withdraw", "nothing to buy: the last shark");
     assert.equal(F.provision(step, { ...ctx, inventory: bag(3, 12), owing: 1 }).do, "withdraw", "too little food, whatever it has to buy");
-    const all = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const all = require("./fixtures/source.cjs").source();
     assert.match(all, /owing: Life\.tripWant\(/);
 });
 
@@ -45,9 +46,9 @@ test("combat provisions apply to every planned attack, count edible slots and re
 
 test("melee walks to contact, bows and spells need range and sight on the same floor", () => {
     const fence = { index: 1, x: 5, y: 0 }, wall = { index: 2, x: 2, y: 0 };
-    const sdk = { self: () => 0, location: () => ({ x: 0, y: 0 }), index: n => n.index,
+    const sdk = fakeSdk({ self: () => 0, location: () => ({ x: 0, y: 0 }), index: n => n.index,
         npcsNear: () => [wall, fence], canReachEntity: (_, n) => n === wall,
-        attackReach: () => ({ style: "melee", distance: 1 }), projectileClear: (_, from, to) => to.index === 1 };
+        attackReach: () => ({ style: "melee", distance: 1 }), projectileClear: (_, from, to) => to.index === 1 });
     assert.equal(F.attackable(sdk, [fence, wall]), wall);
     assert.equal(F.attackable(sdk, [fence]), null);
     sdk.attackReach = () => ({ style: "ranged", distance: 5 });
@@ -60,8 +61,8 @@ test("melee walks to contact, bows and spells need range and sight on the same f
 test("a safe shot at the intended site avoids travel and wrong gear stops departure", () => {
     const area = { x: 10, y: 0 }, step = { target: "Imp", style: "ranged", area };
     const npc = { name: "Imp", index: 4, x: 5, y: 0, options: ["Attack"] };
-    const sdk = { self: () => 1, location: () => ({ x: 0, y: 0 }), getPlayer: () => ({ index: 1 }),
-        getNearbyNpcs: () => [npc], attackReach: () => ({ style: "ranged", distance: 6 }), projectileClear: () => true };
+    const sdk = fakeSdk({ self: () => 1, location: () => ({ x: 0, y: 0 }), getPlayer: () => ({ index: 1 }),
+        getNearbyNpcs: () => [npc], attackReach: () => ({ style: "ranged", distance: 6 }), projectileClear: () => true });
     assert.equal(F.departure(sdk, step).walk, false);
     npc.interactingIndex = 2;
     assert.equal(F.departure(sdk, step).walk, true);
@@ -84,7 +85,7 @@ test("gates respect direction, floor, open state, previous attempts and current 
     assert.equal(P.guildDenial([{ ...denial, from: "player" }], 2), 0);
     const places = { [P.guildKey(target)]: { ranged: P.guildDenial([denial], 2) } };
     for (const level of [36, 40, 36]) {
-        const sdk = { getSkills: () => [{ name: "Ranged", level, baseLevel: 36 }] };
+        const sdk = fakeSdk({ getSkills: () => [{ name: "Ranged", level, baseLevel: 36 }] });
         assert.equal(P.shopAllowed(places, target, sdk), level >= 40);
         assert.ok(P.shopAllowed(places, at, sdk));
     }
@@ -358,7 +359,7 @@ test("upgrade sells surplus only when, by what it last fetched, all of it could 
 });
 
 test("the plugin gives upgrade what each surplus item last sold for (Journal prices)", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Fighting\.upgrade\(\{[\s\S]{0,1600}saleValue: n => Journal\.priceOf\(life, n, now\)\?\.sell \?\? null \}\)/);
 });
 
@@ -372,12 +373,11 @@ test("makeRoom: spare copies of a weapon or tool go, one stays (live: Bot 7154's
 });
 
 test("reachableFirst: the nearest NPC it can walk into reach of, else null", () => {
-    const P = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const P = require("./fixtures/source.cjs").player();
     const npcs = [{ index: 1, name: "Imp" }, { index: 2, name: "Imp" }];
-    const sdk = (reach) => ({ self: () => "me", npcsNear: () => [{ i: 1 }, { i: 2 }], index: h => h.i, canReachEntity: (me, h) => reach.includes(h.i) });
+    const sdk = (reach) => (fakeSdk({ self: () => "me", npcsNear: () => [{ i: 1 }, { i: 2 }], index: h => h.i, canReachEntity: (me, h) => reach.includes(h.i) }));
     assert.strictEqual(P.reachableFirst(sdk([2]), npcs)?.index, 2, "skips the imp across the fence");
     assert.strictEqual(P.reachableFirst(sdk([]), npcs), null);
-    assert.strictEqual(P.reachableFirst({}, npcs), null, "no reach read: no choice");
 });
 
 test("drops are judged by the Exchange's guide price: a cowhide worth 150 is taken, bones it does not bury are sold when worth it (Mid 8, 2026-12-20)", () => {
@@ -387,10 +387,10 @@ test("drops are judged by the Exchange's guide price: a cowhide worth 150 is tak
     assert.strictEqual(F.wantsLoot("Cowhide", { persona: plain, price: null }).take, false);          // no price known: as before
     assert.deepStrictEqual(F.wantsLoot("Bones", { persona: plain, rules: noPrayer, price: 120 }), { take: true, why: "worth 120" });
     assert.strictEqual(F.wantsLoot("Bones", { persona: plain, rules: noPrayer, price: 10 }).take, false);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const lootPrice = i => economy\?\.priceOf\?\.\(i\.id\) \?\? guidePrice\(i\.id\);[\s\S]{0,600}price: lootPrice\(item\)/);
     assert.match(src, /find\(r => r\?\.via === "ge"\)\?\.price \?\? guidePrice\(id\); \};/);
-    assert.match(src, /const guidePrice = id => \{ try \{ return id == null \? null : marketPrice\(world\.item\(id\), sdk\.itemValue\?\.\(id\)\);/);
+    assert.match(src, /const guidePrice = id => \{ try \{ return id == null \? null : marketPrice\(world\.item\(id\), sdk\.data\.db\.itemValue\?\.\(id\)\);/);
 });
 
 test("no imp in view (they teleport about): it waits, then looks at the next place the map shows them, not a miss (Bot 7547, 2026-12-20)", () => {
@@ -400,22 +400,22 @@ test("no imp in view (they teleport about): it waits, then looks at the next pla
     assert.deepStrictEqual(F.nextSpot(spots, at), { x: 3330, y: 3290, z: 0 });                      // not where it stands, nor upstairs, nor 99 away
     assert.deepStrictEqual(F.nextSpot(spots, at, new Set(["416,411"])), { x: 3260, y: 3250, z: 0 }); // one it has looked at is skipped
     assert.strictEqual(F.nextSpot(spots.slice(0, 1), at), null);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(!reachable && searched < 3\) \{/);   // none it can reach counts as none in view
     assert.match(src, /const chosen = reachable;/);             // no click at an unreachable one
     assert.match(src, /Fighting\.nextSpot\(World\.clusters\(sdk, "names", \[String\(step\.target\)\.toLowerCase\(\)\], at\) \?\? \[\], at, looked\)/);
 });
 
 test("in a fight Auto Retaliate is switched on, and a bite of food mid-fight is followed by a click on the target (LpAlkh 9481, 2026-12-20)", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
-    assert.match(src, /const retaliateOn = \(\) => \{ try \{ if \(sdk\.autoRetaliate\?\.\(sdk\.self\(\)\) === false\) sdk\.write\.setAutoRetaliate\(true\); \} catch \{ \} \};/);
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /const retaliateOn = \(\) => \{ try \{ if \(sdk\.client\.read\.autoRetaliate\?\.\(sdk\.client\.read\.self\(\)\) === false\) sdk\.client\.write\.setAutoRetaliate\(true\); \} catch \{ \} \};/);
     assert.match(src, /retaliateOn\(\);\n\s+\/\/ Melee: the combat-tab button/);                                       // every fight step
     assert.match(src, /danger\.fought\.push\(attacker\.index\); retaliateOn\(\); \}/);                       // fighting back while busy
     assert.match(src, /await actions\.eatFood\(Fighting\.FOOD\);\n\s+if \(hp\(\) >= step\.leaveBelow && seen && \(seen\.hitpoints \?\? 1\) > 0\) \{ await strike\(seen\);/);
 });
 
 test("casting picks the nearest monster it can reach and moves on from one it cast at for nothing (Bot 7547: a man inside a Varrock shop, 2026-12-20)", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /return Fighting\.attackable\(sdk, near, true\);/);
     assert.match(src, /!castFailed\.has\(n\.index\)/);
     assert.match(src, /else \{ castFailed\.add\(target\.index\); target = null; if \(\+\+missed >= 3\)/);
@@ -430,18 +430,18 @@ test("melee trains the skill it means to: its goal's, else the lowest its build 
     assert.deepStrictEqual(F.meleeStyle({ levels, trains: s => s !== "defence" }), { skill: "strength", slot: 1 }); // a pure keeps Defence at 1
     assert.deepStrictEqual(F.meleeStyle({ levels, focus: "defence", trains: s => s !== "defence" }), { skill: "strength", slot: 1 });
     assert.deepStrictEqual(F.meleeStyle({ levels: { attack: 5, strength: 5, defence: 5 } }), { skill: "attack", slot: 0 });
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
-    assert.match(src, /if \(pickStyle && current !== pickStyle\.slot\) \{ try \{ sdk\.write\.setCombatStyle\(pickStyle\.slot\);/);
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /if \(pickStyle && current !== pickStyle\.slot\) \{ try \{ sdk\.client\.write\.setCombatStyle\(pickStyle\.slot\);/);
 });
 
 test("an attack the game refuses after the SDK called it begun is a failed click (I'm already under attack / I can't reach that)", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
-    assert.match(src, /if \(\(name === "attack" \|\| \(name === "interactNpc" && \/\^attack\$\/i\.test\(args\[1\]\)\)\) && r\?\.success\) \{ await sdk\.waitForTicks\(1\); const no = refusedFight\(sdk, since\);/);
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /if \(\(name === "attack" \|\| \(name === "interactNpc" && \/\^attack\$\/i\.test\(args\[1\]\)\)\) && r\?\.success\) \{ await sdk\.client\.actions\.waitForTicks\(1\); const no = refusedFight\(sdk, since\);/);
     assert.match(src, /can't reach that\|already under attack\|someone else is fighting/);
 });
 
 test("an Exchange sale refused for no price or no stock, and coin pouches, are left out of the selling stock", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /\/no answer\|not placed\|no price known\|carries no\/\.test\(r\.why/);
     assert.match(src, /<= 50\) \|\| \/\^coin pouch\$\/i\.test\(n\),/);
     assert.match(src, /flatMap\(q => \[\.\.\.\(q\.needs \?\? \[\]\), \.\.\.\(q\.marks \?\? \[\]\)\]\)/);
@@ -455,7 +455,7 @@ test("food off the Exchange: the best fish that costs at most 5% of its coins, n
     assert.equal(Fighting.foodToBuy({ coins: 7000, want: 10, guide }).item, "Trout");
     assert.equal(Fighting.foodToBuy({ coins: 40000, want: 10, guide: n => (n === "Shark" ? null : guide(n)) }).item, "Bass");
     assert.ok(Fighting.FOOD.test("Lobster") && Fighting.FOOD.test("Shark"), "it eats what it buys");
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Exchange\.buy\(\{ sdk, actions, item: step\.item, quantity: step\.amount \?\? 1,/);
     assert.match(src, /: e\?\.ge \? \{ do: "buy", item: e\.name, amount, via: "ge", implemented: true/);
 });
@@ -607,7 +607,7 @@ test("a monster it sees is one it can fight, whatever the map and the fight list
     const by = n => F.inView(npcs, n, here0), step = F.itemFight({ names: ["Ranalph Devere"], item: "Lump of crystal", levelOf: () => undefined, levels: { ...novice, attack: 20, strength: 20, defence: 20, hitpoints: 20 }, persona: { risk: 50 }, rules: { combat: true }, here: here0, near: () => null, far: () => null, seen: by });
     assert.strictEqual(step?.target, "Ranalph Devere");
     assert.strictEqual(itemFight([{ name: "Ranalph Devere" }], { seen: () => null }).step, null);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Fighting\.itemFight\(\{[^\n]*seen: name => Fighting\.inView\(/);
 });
 
@@ -657,7 +657,7 @@ test("P4: a Slayer task's nearest monster it may fight is found past the eighth,
 });
 
 test("P5: two worlds with one catalogue each see only their own spawns, in any order, at each player's Slayer level", () => {
-    const { fightCandidates } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { fightCandidates } = require("./fixtures/source.cjs").player();
     const catalogue = [["Cow", 2, 1], ["Goblin", 5, 1], ["Banshee", 23, 15]].map(([name, level, slayerLevel]) => ({ family: "monsters", name, combat: [level], slayerLevel }));
     const world = (...names) => ({ attackable: () => names });
     const a = world("cow", "banshee"), b = world("goblin");
@@ -693,7 +693,7 @@ test("a bow with nothing to shoot is no weapon for a quest's fight: its blade co
     assert.equal(F.armAhead(step, { arm, wielded }), step, "arrows to shoot");
     assert.equal(F.armAhead(step, { arm, wielded, spent: true, barred: true }), step);
     assert.equal(F.armAhead({ ...step, option: "Talk-to" }, { arm, wielded, spent: true }).do, "qh-npc");
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /wielded: noShot \? null : wielded, [\s\S]*Fighting\.armAhead\(step, \{[^\n]*spent: noShot \}\)/);
 });
 
@@ -712,7 +712,7 @@ test("told to be prepared in armour and with a weapon, it packs food and takes i
     assert.equal(F.armAhead({ ...step, fightAhead: undefined }, { arm }).do, "qh-loc");
     const boat = { ...step, why: "Bank all weapons and armour you have (including the axe), and go to Port Sarim to get a boat to Entrana." };
     assert.equal(F.armAhead(boat, { arm }), boat, "none allowed there");
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /step = Fighting\.armAhead\(step, \{ wielded, arm: armingNow, barred: /);
 });
 
@@ -727,7 +727,7 @@ test("a guide that warns of a fight ahead has it pack food first, once, where a 
     assert.equal(W.fightAhead(stairs, [], [{ name: "Combat weapon" }, { name: "Food" }]), true);
     assert.equal(W.fightAhead(stairs, [], [{ name: "Decent food" }]), true);
     assert.equal(W.fightAhead(stairs, [], [{ name: "Combat weapon" }, { name: "Cat food" }]), false);
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Words\.fightAhead\(helperStep\.why, [^\n]*, asked\?\.result\?\.activeStep\?\.recommended \?\? \[\]\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /Words\.fightAhead\(helperStep\.why, [^\n]*, asked\?\.result\?\.activeStep\?\.recommended \?\? \[\]\)/);
     assert.equal(W.fightAhead("Go north. Be ready to fight a Red dragon."), true);
     assert.equal(W.fightAhead("Prepare to fight the Judge of Yama. This boss uses magic + range prayer so melee is required."), true, "live 2026-12-24");
     // Live 2026-12-23, Getting Ahead: in with no food, out of the lair for it, and in again without, for half an hour.
@@ -838,8 +838,8 @@ test("a step aside keeps off blocked tiles, and gives none when every way is shu
 const ring = (shouts, size = 3) => {
     const s = { tick: 10, me: { x: 103, y: 101, z: 0 }, walks: [] };
     const npc = () => ({ index: 7, id: 1, name: "Brutus", x: 100, y: 100, z: 0, chat: shouts[s.tick] ?? s.said?.text ?? null, chatTick: shouts[s.tick] ? s.tick : s.said?.tick ?? null });
-    const sdk = { tick: () => s.tick, self: () => 1, location: () => s.me, tileBlocked: () => false, getNearbyNpc: () => { const n = npc(); if (shouts[s.tick]) s.said = { text: shouts[s.tick], tick: s.tick }; return n; },
-        write: { walk: (x, y, run) => { s.walks.push([x, y, run]); s.me = { x, y, z: 0 }; } }, waitForTicks: async n => { s.tick += n; } };
+    const sdk = fakeSdk({ tick: () => s.tick, self: () => 1, location: () => s.me, tileBlocked: () => false, getNearbyNpc: () => { const n = npc(); if (shouts[s.tick]) s.said = { text: shouts[s.tick], tick: s.tick }; return n; },
+        write: { walk: (x, y, run) => { s.walks.push([x, y, run]); s.me = { x, y, z: 0 }; } }, waitForTicks: async n => { s.tick += n; } });
     return { s, sdk, look: () => sdk.getNearbyNpc(7), size };
 };
 test("a shout of a big attack: it runs aside, waits the blow out and says so once; ordinary words and old shouts are let be", async () => {
@@ -856,7 +856,7 @@ test("a shout of a big attack: it runs aside, waits the blow out and says so onc
 });
 
 test("a boss kept in a pen is one it may fight once its quest is done, at the gate TSPS places", () => {
-    const world = { monsters: ({ npc }) => npc === "Brutus" ? [{ name: "Brutus", combatLevel: 30, size: 3 }] : [], gatesOffering: o => o === "Release" ? [{ id: 1, name: "Gate", x: 3263, y: 3294, z: 0 }] : [] };
+    const world = fakeSdk({ monsters: ({ npc }) => npc === "Brutus" ? [{ name: "Brutus", combatLevel: 30, size: 3 }] : [], gatesOffering: o => o === "Release" ? [{ id: 1, name: "Gate", x: 3263, y: 3294, z: 0 }] : [] });
     assert.deepEqual(F.penned({ world, done: () => false }), []);
     assert.deepEqual(F.penned({ world, done: q => q === "The Ides of Milk" }), [{ name: "Brutus", level: 30, at: { x: 3263, y: 3294, z: 0 } }]);
     assert.deepEqual(F.penned({ world: { ...world, gatesOffering: () => [] }, done: () => true }), [], "no gate on this map");
@@ -864,10 +864,10 @@ test("a boss kept in a pen is one it may fight once its quest is done, at the ga
 /** The pen: a gate that asks first, the boss `after` ticks from the answer; `held`: the field is closed already and only the wait is left. */
 const pen = ({ held = false, after = 4, asks = true } = {}) => {
     const s = { tick: 0, due: held ? after : Infinity, clicks: [], dialog: null };
-    const sdk = { waitForTicks: async n => { s.tick += n; }, getDialog: () => s.dialog, getNearbyNpcs: () => s.tick >= s.due ? [{ name: "Brutus", options: ["Attack"], hitpoints: 60 }] : [{ name: "Cow", options: ["Attack"], hitpoints: 8 }],
+    const sdk = fakeSdk({ waitForTicks: async n => { s.tick += n; }, getDialog: () => s.dialog, getNearbyNpcs: () => s.tick >= s.due ? [{ name: "Brutus", options: ["Attack"], hitpoints: 60 }] : [{ name: "Cow", options: ["Attack"], hitpoints: 8 }],
         getNearbyLocs: () => held ? [{ name: "Gate", options: ["Leave", "Quick-escape"] }] : [{ name: "Gate", options: ["Release"], x: 1, y: 1 }],
-        clickDialog: i => { s.clicks.push(s.dialog.options[i].text); s.dialog = null; if (i === 0) s.due = s.tick + after; } };
-    const actions = { interactLoc: async (l, o) => { s.clicks.push(o); if (asks) s.dialog = { options: [{ text: "Yes." }, { text: "Yes, and don't ask again." }, { text: "No." }] }; else s.due = s.tick + after; return { success: true }; } };
+        clickDialog: i => { s.clicks.push(s.dialog.options[i].text); s.dialog = null; if (i === 0) s.due = s.tick + after; } });
+    const actions = fakeSdk({ interactLoc: async (l, o) => { s.clicks.push(o); if (asks) s.dialog = { options: [{ text: "Yes." }, { text: "Yes, and don't ask again." }, { text: "No." }] }; else s.due = s.tick + after; return { success: true }; } });
     return { s, sdk, actions };
 };
 test("letting it out: the gate's option, yes, and a wait until it stands there; inside, only the wait for the next", async () => {
@@ -917,9 +917,9 @@ test("a full load is for setting off: at the place it fights it goes on until a 
     assert.equal(Food.shortAfterHealing(step, { have: 9, want: 12, here: away }), null);
     assert.equal(Food.shortAfterHealing(step, { have: 8, want: 12, here: away }), "food after healing (8/12)");
     assert.equal(Food.loadNow({ do: "qh-npc", option: "Attack" }, 12, away), 12, "a quest's fight: all it asks for");
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Fighting\.provision\(step, \{ beats, here,/);
-    assert.match(src, /Food\.shortAfterHealing\(step, \{ here: sdk\.location\(sdk\.self\(\)\),/);
+    assert.match(src, /Food\.shortAfterHealing\(step, \{ here: sdk\.client\.read\.location\(sdk\.client\.read\.self\(\)\),/);
 });
 
 // Live 2026-12-23: levels 60 and 75 stood in line for level 32 Black Knights beside the Grand Exchange.
@@ -945,7 +945,7 @@ test("no route to a fight: it does not look for the monster from there, and what
     assert.equal(P.noWay({}, "ok", at, at, now), null);
     assert.equal(P.noWay({}, "failed: timeout", at, { x: 3327, y: 3520, z: 0 }, now), null, "a slow walk is no missing way");
     assert.equal(P.noWay({}, "failed: No route from (3410, 3510, 0) to (3415, 3515, 0)", at, { x: 3410, y: 3510, z: 0 }, now), null, "beside it: it looks");
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(!result\.cutOff\) \{ const none = Places\.noWay\(/);
 });
 
@@ -980,13 +980,13 @@ test("before a far fight the route planner is asked, and one without a way is sw
     assert.equal(none.do, "idle", "it stops asking after a few, and sets out for none of them");
     assert.match(none.why, /no way/);
     assert.equal(turns, 5);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /let fighting = activity === "combat" \? await Fighting\.withRoute\(/);
 });
 
 // Live 2026-12-23: accounts whose rules allow the Wilderness trained on the ice giants of the Wilderness Slayer Cave, in all they own.
 test("a fight to train on is never in the Wilderness, whatever else the account goes there for", () => {
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /allowed: a => \(policy\.wilderness && !several\) \|\| !WILD\(a\), reach, several/);
 });
 
@@ -998,7 +998,7 @@ test("none it can reach here: on to the next place they live that the planner ha
     assert.deepStrictEqual(await F.moveOn({ clusters: [wild, wood, here, yard], at, looked: new Set(), plan }), wood);
     assert.strictEqual(await F.moveOn({ clusters: [wood], at, looked: new Set([Math.round(wood.x / 8) + "," + Math.round(wood.y / 8)]), plan }), null, "looked there already");
     assert.strictEqual(await F.moveOn({ clusters: [wild, here], at, looked: new Set(), plan }), null);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /await Fighting\.moveOn\(\{/);
 });
 
@@ -1017,7 +1017,7 @@ test("Killed on a quest and its kit gone, it gets a weapon and armour again befo
     assert.equal(at({ log: {} }), step, "it never fell here");
     assert.equal(at({ now: 1000 + 3 * 3600e3 }), step, "long ago");
     assert.equal(F.rearm({ ...step, do: "withdraw" }, { log, now: 2000, wielded: null, worn: [], gear: () => buys }).do, "withdraw");
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /step = Fighting\.rearm\(step, \{ log: life\?\.questLog\?\.\[step\.quest\]/);
 });
 
@@ -1030,7 +1030,7 @@ test("a quest's enemy is fought on while there is food, not run from", () => {
     assert.equal(F.provision({ do: "fight", target: "Cow" }, { ...ctx, inventory: [shark] }).do, "flee", "a fight of its own choosing can be had again");
     assert.equal(F.fightsOn(step), true);
     for (const other of [null, { ...step, option: "Talk-to" }, { do: "fight" }, { ...step, do: "withdraw" }]) assert.equal(F.fightsOn(other), false);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /lowHealth && (?:!Questing\.diesHere\(questing\) && )?!\(\(fighting \|\| Fighting\.fightsOn\(questing\)\) && hasFood\) (?:&& !\(questing && Life\.pennedNow\(life, now, here\)\) )?\? \{ do: "flee"/);
 });
 
@@ -1082,10 +1082,10 @@ test("each clone of the Eclipse Moon is struck once, the newest first", () => {
 /** The arena from a client's side: the Moon hides for ticks 20-40, and is dead at `dies`. */
 const arena = ({ dies = 60, hp = () => 90, food = 5 } = {}) => {
     const s = { t: 0, me: { x: 1441, y: 9676, z: 0 }, target: -1, ate: 0, log: [] };
-    const sdk = { self: () => 1, tick: () => s.t, waitForTicks: async n => { s.t += n; }, location: () => s.me, getDialog: () => null, getPlayer: () => ({ hitpoints: hp(s), maxHitpoints: 99, targetIndex: s.target }),
+    const sdk = fakeSdk({ self: () => 1, tick: () => s.t, waitForTicks: async n => { s.t += n; }, location: () => s.me, getDialog: () => null, getPlayer: () => ({ hitpoints: hp(s), maxHitpoints: 99, targetIndex: s.target }),
         getNearbyNpcs: () => s.t >= 20 && s.t < 40 ? [] : [MOON, CIRCLE], getNearbyLocs: () => [], getEquipment: () => [{ id: 4151, slot: 3, name: "Abyssal whip" }], getVarbit: id => (id === 9859 && s.t >= dies ? 1 : 0),
-        write: { walk: (x, y) => { s.log.push("walk"); s.me = { x, y, z: 0 }; s.target = -1; } } };
-    const actions = { attack: async n => { s.log.push("attack"); s.target = n.index; s.t++; return { success: true }; } };
+        write: { walk: (x, y) => { s.log.push("walk"); s.me = { x, y, z: 0 }; s.target = -1; } } });
+    const actions = fakeSdk({ attack: async n => { s.log.push("attack"); s.target = n.index; s.t++; return { success: true }; } });
     return { s, sdk, actions, eat: async () => { if (s.ate >= food) return false; s.ate++; s.t += 3; return true; } };
 };
 test("a Moon's fight lasts through its hiding, to its death; one click a target", async () => {
@@ -1119,19 +1119,19 @@ test("the fight with a Moon begins as soon as the statue has let it in", async (
     // Live 2026-12-26: twenty ticks from the statue to its first move, off the lit circle: 98 hitpoints down to 22.
     const step = why => ({ do: "qh-loc", quest: "perilous_moons", why, at: { x: 1439, y: 9659, z: 0 } });
     let t = 0;
-    const sdk = { tick: () => t, waitForTicks: async n => { t += n; }, getNearbyNpcs: () => (t < 3 ? [] : [{ index: 1, id: 13017, shownId: 13487, x: 1438, y: 9678, z: 0, options: [] }]) };
+    const sdk = fakeSdk({ tick: () => t, waitForTicks: async n => { t += n; }, getNearbyNpcs: () => (t < 3 ? [] : [{ index: 1, id: 13017, shownId: 13487, x: 1438, y: 9678, z: 0, options: [] }]) });
     assert.deepEqual(await F.moonMet({ sdk, step: step("Use the statue and kill the blue moon (level 329).") }), { moon: "blue", centre: { x: 1440, y: 9680 }, style: "crush" });
     assert.equal(await F.moonMet({ sdk, step: step("Enter the entrance to the blue moon fight.") }), null);
     t = 0; sdk.getNearbyNpcs = () => [];
     assert.equal(await F.moonMet({ sdk, step: step("Use the statue and kill the blood moon (level 329).") }), null, "not let in");
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Fighting\.moonMet\(/);
 });
 test("which Moon a step means, and the blow it is weakest to", () => {
     assert.deepEqual(F.moonOf({ option: "Attack", quest: "perilous_moons", why: "Defeat the blue moon. The sidebar has more details.", at: { x: 1438, y: 9678 } }), { moon: "blue", centre: { x: 1440, y: 9680 }, style: "crush" });
     assert.equal(F.moonOf({ option: "Attack", quest: "perilous_moons", why: "Defeat the eclipse moon.", at: { x: 1486, y: 9630 } }).style, "stab");
     assert.equal(F.moonOf({ option: "Attack", quest: "a", why: "Kill the goblin." }), null);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Fighting\.moonFight\(/);
 });
 
@@ -1146,7 +1146,7 @@ test("what it carries to wear is worn before anything goes away for room", () =>
     assert.deepEqual(F.readyOrder({ arming: buy, room }), { ...room, preparing: "room in the bag" });
     assert.deepEqual(F.readyOrder({ arming: buy }), { ...buy, preparing: "a weapon" });
     assert.equal(F.readyOrder({}), null);
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /return Fighting\.readyOrder\(\{/, "the bot's own preparation goes by it");
+    assert.match(require("./fixtures/source.cjs").source(), /return Fighting\.readyOrder\(\{/, "the bot's own preparation goes by it");
 });
 /** Xamphur's pursuing hands as the game plays them: each tick one comes up where the player ended the tick before, and hits who ends that tick there too. */
 const pursuit = ({ from = 12, to = 25, marks = [], shut = () => false, id = 1919 } = {}) => {
@@ -1156,8 +1156,8 @@ const pursuit = ({ from = 12, to = 25, marks = [], shut = () => false, id = 1919
         s.fallen = null;
         if (s.tick >= from && s.tick <= to) { s.fallen = { ...s.me }; s.graphics.push({ id: s.tick % 2 ? id : 1918, ...s.me, tick: s.tick }); }
         if (s.next) { s.me = s.next; s.next = null; if (marks.some(m => m.x === s.me.x && m.y === s.me.y)) s.trod++; } };
-    const sdk = { tick: () => s.tick, self: () => 1, location: () => ({ ...s.me }), tileBlocked: (h, t) => shut(t), getGraphics: ({ sinceTick = 0 } = {}) => s.graphics.filter(g => g.tick >= sinceTick),
-        getNearbyLocs: () => marks.map(m => ({ id: 41881, ...m })), write: { walk: (x, y) => { s.next = { x, y, z: 0 }; } }, waitForTicks: async n => { for (let i = 0; i < n; i++) step(); } };
+    const sdk = fakeSdk({ tick: () => s.tick, self: () => 1, location: () => ({ ...s.me }), tileBlocked: (h, t) => shut(t), getGraphics: ({ sinceTick = 0 } = {}) => s.graphics.filter(g => g.tick >= sinceTick),
+        getNearbyLocs: () => marks.map(m => ({ id: 41881, ...m })), write: { walk: (x, y) => { s.next = { x, y, z: 0 }; } }, waitForTicks: async n => { for (let i = 0; i < n; i++) step(); } });
     return { s, sdk };
 };
 // Live 2026-12-26: four bots died to him 30 times over, standing still under 14 hands of 6-10 each.
@@ -1177,15 +1177,15 @@ test("A Kingdom Divided: Xamphur's pursuing hands never catch one who keeps movi
     assert.equal(await F.pursued({ sdk: other.sdk, step: { quest: "x", why: "Fight Xamphur." } })(), false);
     const grasp = pursuit({ id: 1915 }); grasp.s.graphics.push({ id: 1915, ...grasp.s.me, tick: 10 });
     assert.equal(await F.pursued({ sdk: grasp.sdk, step })(), false, "another graphic");
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Fighting\.pursued\(\{ sdk, actions, step \}\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /Fighting\.pursued\(\{ sdk, actions, step \}\)/);
 });
 // Live 2026-12-26: 15 to 25 from the rocks the Ancient Guardian brings down, every fifth attack, on a bot that stood still under them.
 test("Desert Treasure II: off the tiles the Ancient Guardian's rocks fall on, before they land", async () => {
     const step = { quest: "desert_treasure_ii", why: "Kill the Ancient Guardian. The shield needs to be broken to hurt it, and it will regenerate the shield unless you are using melee attacks with a pickaxe in the inventory." };
     const s = { tick: 10, me: { x: 103, y: 101, z: 0 }, to: null, hit: null }, rocks = [-1, 0, 1].flatMap(dx => [-1, 0, 1].map(dy => ({ x: 103 + dx, y: 101 + dy })));
-    const sdk = { tick: () => s.tick, self: () => 1, location: () => ({ ...s.me }), tileBlocked: (h, t) => t.x <= 101 && t.y >= 100, getNearbyLocs: () => [], getNearbyNpcs: () => [{ index: 9, id: 12337, x: 99, y: 101, z: 0 }],
+    const sdk = fakeSdk({ tick: () => s.tick, self: () => 1, location: () => ({ ...s.me }), tileBlocked: (h, t) => t.x <= 101 && t.y >= 100, getNearbyLocs: () => [], getNearbyNpcs: () => [{ index: 9, id: 12337, x: 99, y: 101, z: 0 }],
         getGraphics: ({ sinceTick = 0 } = {}) => rocks.map(t => ({ id: 2529, ...t, tick: 10 })).filter(g => g.tick >= sinceTick), write: { walk: (x, y) => { s.to = { x, y, z: 0 }; } },
-        waitForTicks: async n => { for (let i = 0; i < n; i++) { s.tick++; for (let k = 0; k < 2 && s.to; k++) s.me = { x: s.me.x + Math.sign(s.to.x - s.me.x), y: s.me.y + Math.sign(s.to.y - s.me.y), z: 0 }; if (s.tick === 13) s.hit = rocks.some(r => r.x === s.me.x && r.y === s.me.y); } } };
+        waitForTicks: async n => { for (let i = 0; i < n; i++) { s.tick++; for (let k = 0; k < 2 && s.to; k++) s.me = { x: s.me.x + Math.sign(s.to.x - s.me.x), y: s.me.y + Math.sign(s.to.y - s.me.y), z: 0 }; if (s.tick === 13) s.hit = rocks.some(r => r.x === s.me.x && r.y === s.me.y); } } });
     assert.equal(F.firstWait(step), 4);
     assert.equal(await F.pursued({ sdk, step })(), true);
     assert.equal(s.hit, false); assert.ok(s.tick <= 15, "back at it at once: " + s.tick);
@@ -1193,19 +1193,19 @@ test("Desert Treasure II: off the tiles the Ancient Guardian's rocks fall on, be
 // Live 2026-12-27, sixteen deaths: one prayer all the fight against a creature that changes what it hits with, on a bot that stood among its spikes.
 test("the Strange Creature (Secrets of the North): the prayer against the shape it is in, and against the magic it is seen casting until that lands", () => {
     const step = { quest: "secrets_of_the_north", why: "Defeat the Strange Creature." };
-    const prays = (id, { animation = -1, cast = 0, tick = 50, level = 70, of = step } = {}) => F.formPrayer({ step: of, sdk: { tick: () => tick, getSkill: () => ({ baseLevel: level }), getNearbyNpcs: () => [{ index: 9, id, animation, animationTick: cast }] } });
+    const prays = (id, { animation = -1, cast = 0, tick = 50, level = 70, of = step } = {}) => F.formPrayer({ step: of, sdk: fakeSdk({ tick: () => tick, getSkill: () => ({ baseLevel: level }), getNearbyNpcs: () => [{ index: 9, id, animation, animationTick: cast }] }) });
     assert.deepEqual([12073, 12074, 12075, 12076].map(id => prays(id)), ["Protect from Missiles", "Protect from Melee", "Protect from Missiles", "Protect from Missiles"]);
     assert.deepEqual([50, 54, 55].map(tick => prays(12073, { animation: 9918, cast: 50, tick })), ["Protect from Magic", "Protect from Magic", "Protect from Missiles"]);
     assert.deepEqual([prays(12081), prays(12074, { level: 40 }), prays(12073, { of: { quest: "x", why: step.why } })], [null, null, null], "between shapes; not the level; another fight");
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /shield: Fighting\.formPrayer\(\{ sdk, step \}\) \?\? Questing\.shieldFrom\(/);
+    assert.match(require("./fixtures/source.cjs").source(), /shield: Fighting\.formPrayer\(\{ sdk, step \}\) \?\? Questing\.shieldFrom\(/);
 });
 test("the Strange Creature's spikes: off one that rises, never onto one that stands, and away from one that follows", async () => {
     const step = { quest: "secrets_of_the_north", why: "Defeat the Strange Creature." };
     const play = async ({ graphics = [], locs = [] }) => {
         const s = { tick: 10, me: { x: 103, y: 101, z: 0 }, to: null };
-        const sdk = { tick: () => s.tick, self: () => 1, location: () => ({ ...s.me }), tileBlocked: () => false, getNearbyLocs: () => locs, getNearbyNpcs: () => [{ index: 9, id: 12073, x: 99, y: 101, z: 0 }],
+        const sdk = fakeSdk({ tick: () => s.tick, self: () => 1, location: () => ({ ...s.me }), tileBlocked: () => false, getNearbyLocs: () => locs, getNearbyNpcs: () => [{ index: 9, id: 12073, x: 99, y: 101, z: 0 }],
             getGraphics: ({ sinceTick = 0 } = {}) => graphics.filter(g => g.tick >= sinceTick), write: { walk: (x, y) => { s.to = { x, y, z: 0 }; } },
-            waitForTicks: async n => { for (let i = 0; i < n; i++) { s.tick++; for (let k = 0; k < 2 && s.to; k++) s.me = { x: s.me.x + Math.sign(s.to.x - s.me.x), y: s.me.y + Math.sign(s.to.y - s.me.y), z: 0 }; } } };
+            waitForTicks: async n => { for (let i = 0; i < n; i++) { s.tick++; for (let k = 0; k < 2 && s.to; k++) s.me = { x: s.me.x + Math.sign(s.to.x - s.me.x), y: s.me.y + Math.sign(s.to.y - s.me.y), z: 0 }; } } });
         return { moved: await F.pursued({ sdk, step })(), at: s.me, ticks: s.tick - 10 };
     };
     const at = (id, x, y) => ({ id, x, y, z: 0 }), ring = [[102, 100], [103, 100], [104, 100], [102, 101], [104, 101], [102, 102], [103, 102]].map(([x, y]) => at(46695, x, y));
@@ -1224,14 +1224,14 @@ test("a boss whose special it steps out of is watched from the first ticks of th
     assert.equal(at("the_final_dawn", "Defeat Ennius. Protect from Melee. Stand on the circles to avoid damage when they appear."), 4);
     assert.equal(at("a_kingdom_divided", "Kill the Phantom Hands."), 30, "nothing of theirs to step out of");
     assert.equal(at("x", "Fight Xamphur."), 30);
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /most: Questing\.fedBy\(step\.why\) \? 4 : Fighting\.firstWait\(step\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /most: Questing\.fedBy\(step\.why\) \? 4 : Fighting\.firstWait\(step\)/);
 });
 // Live 2026-12-26, Secrets of the North's Strange Creature: a spike threw the bot off it four ticks in, and it stood there for the rest of the
 // thirty ticks the first click waits, every step, while the creature healed.
 test("the wait on a fight's first click ends with the first blow, or as soon as it is thrown off its foe", async () => {
     const play = async ({ most = 30, off = Infinity, hurt = Infinity, gone = Infinity, says = Infinity, talks = Infinity, first = { success: true, message: "Attack Strange Creature: timeout" } }) => {
         let t = 0; const clicks = [];
-        const sdk = { waitForTicks: async n => { t += n; }, getPlayer: () => ({ targetIndex: t >= off ? -1 : 7 }), getDialog: () => (t >= talks ? {} : null), getNearbyNpcs: () => (t >= gone ? [] : [{ index: 7, hitpoints: t >= hurt ? 540 : 550 }]) };
+        const sdk = fakeSdk({ waitForTicks: async n => { t += n; }, getPlayer: () => ({ targetIndex: t >= off ? -1 : 7 }), getDialog: () => (t >= talks ? {} : null), getNearbyNpcs: () => (t >= gone ? [] : [{ index: 7, hitpoints: t >= hurt ? 540 : 550 }]) });
         const got = await F.openWith({ sdk, foe: { index: 7, hitpoints: 550 }, most, refused: () => (t >= says ? "I can't reach that!" : null), click: async n => { clicks.push(n); t += n; return first; } });
         return { got, t, clicks };
     };
@@ -1245,9 +1245,9 @@ test("the wait on a fight's first click ends with the first blow, or as soon as 
     const refused = { success: false, reason: "refused" };
     assert.equal((await play({ first: refused })).got, refused); assert.equal((await play({ first: refused })).t, 4);
     assert.equal((await play({ most: 4 })).t, 4, "a boss it steps aside for is watched at once");
-    const unseen = { waitForTicks: async () => {}, getPlayer: () => ({}), getNearbyNpcs: () => [{ index: 7, hitpoints: 550 }] };
+    const unseen = fakeSdk({ waitForTicks: async () => {}, getPlayer: () => ({}), getNearbyNpcs: () => [{ index: 7, hitpoints: 550 }] });
     assert.equal((await F.openWith({ sdk: unseen, foe: { index: 7, hitpoints: 550 }, most: 30, refused: () => null, click: async () => ({ success: true }) })).success, true);
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /Fighting\.openWith\(\{ sdk, foe: fresh, most: [^}]*Fighting\.firstWait\(step\)/);
+    assert.match(require("./fixtures/source.cjs").source(), /Fighting\.openWith\(\{ sdk, foe: fresh, most: [^}]*Fighting\.firstWait\(step\)/);
 });
 /** The Final Dawn's twins as the game plays them: a sun to stand in (7 ticks), or shadows on six tiles (4 ticks), and who is hit when they land. */
 const twins = ({ sun = null, shadows = [] } = {}) => {
@@ -1256,8 +1256,8 @@ const twins = ({ sun = null, shadows = [] } = {}) => {
         if (sun && s.tick === 17) s.hit = !(s.me.x >= sun.x && s.me.x <= sun.x + 1 && s.me.y >= sun.y && s.me.y <= sun.y + 1);
         if (shadows.length && s.tick === 14) s.hit = shadows.some(t => t.x === s.me.x && t.y === s.me.y);
         for (let i = 0; i < 2 && s.to && near(s.me, s.to); i++) s.me = { x: s.me.x + Math.sign(s.to.x - s.me.x), y: s.me.y + Math.sign(s.to.y - s.me.y), z: 0 }; };
-    const sdk = { tick: () => s.tick, self: () => 1, location: () => ({ ...s.me }), tileBlocked: () => false, getNearbyLocs: () => [], getNearbyNpcs: () => sun && s.tick < 18 ? [{ index: 9, id: 14364, ...sun, z: 0 }] : [],
-        getGraphics: ({ sinceTick = 0 } = {}) => shadows.map(t => ({ id: 1448, ...t, tick: 10 })).filter(g => g.tick >= sinceTick), write: { walk: (x, y) => { s.to = { x, y, z: 0 }; } }, waitForTicks: async n => { for (let i = 0; i < n; i++) step(); } };
+    const sdk = fakeSdk({ tick: () => s.tick, self: () => 1, location: () => ({ ...s.me }), tileBlocked: () => false, getNearbyLocs: () => [], getNearbyNpcs: () => sun && s.tick < 18 ? [{ index: 9, id: 14364, ...sun, z: 0 }] : [],
+        getGraphics: ({ sinceTick = 0 } = {}) => shadows.map(t => ({ id: 1448, ...t, tick: 10 })).filter(g => g.tick >= sinceTick), write: { walk: (x, y) => { s.to = { x, y, z: 0 }; } }, waitForTicks: async n => { for (let i = 0; i < n; i++) step(); } });
     return { s, sdk };
 };
 const cultists = { quest: "the_final_dawn", do: "qh-npc", option: "Attack", ids: [14363, 14362], why: "Defeat the cultists. Step into golden circle to avoid the mage's special." };
@@ -1274,21 +1274,21 @@ test("The Final Dawn: it stands in the golden circle until the mage's special ha
 });
 test("The Final Dawn: the twins strike by turns, so the prayer is against the one whose turn is next", () => {
     const lucius = { index: 4, id: 14363, name: "Lucius" }, chimalli = { index: 5, id: 14362, name: "Chimalli" }, both = [lucius, chimalli];
-    const sdk = shots => ({ tick: () => 20, getProjectiles: ({ sinceTick = 0 } = {}) => shots.map(([id, tick]) => ({ id, tick })).filter(p => p.tick >= sinceTick) });
+    const sdk = shots => (fakeSdk({ tick: () => 20, getProjectiles: ({ sinceTick = 0 } = {}) => shots.map(([id, tick]) => ({ id, tick })).filter(p => p.tick >= sinceTick) }));
     assert.deepEqual(F.nextToStrike({ sdk: sdk([[15, 14], [3298, 18]]), step: cultists, attackers: both }), [chimalli], "the mage has cast");
     assert.deepEqual(F.nextToStrike({ sdk: sdk([[3298, 14], [3303, 18]]), step: cultists, attackers: both }), [lucius], "the ranger's arrows are up");
     assert.deepEqual(F.nextToStrike({ sdk: sdk([[3298, 18]]), step: cultists, attackers: [lucius] }), [lucius], "alone");
     assert.deepEqual(F.nextToStrike({ sdk: sdk([]), step: cultists, attackers: both }), both);
     assert.deepEqual(F.nextToStrike({ sdk: sdk([[3298, 18]]), step: { quest: "x", why: cultists.why }, attackers: both }), both);
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /shieldFrom\(\{ attackers: Fighting\.nextToStrike\(\{ sdk, step, attackers: Danger\.threats/);
+    assert.match(require("./fixtures/source.cjs").source(), /shieldFrom\(\{ attackers: Fighting\.nextToStrike\(\{ sdk, step, attackers: Danger\.threats/);
 });
 /** Ennius in his 8x8 arena: tiles that go up in fire 4 ticks after they are marked (3310), a Blast's safe ring (3311); hit when one lands on it. */
 const ennius = (waves, me = { x: 1336, y: 9353 }) => {
     const s = { tick: 10, me: { ...me, z: 2 }, to: null, hits: 0 }, far = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)), all = waves.flatMap(w => w.fire.map(t => ({ id: 3310, ...t, tick: w.tick })).concat((w.ring ?? []).map(t => ({ id: 3311, ...t, tick: w.tick }))));
     const step = () => { s.tick++; if (waves.some(w => w.tick + 4 === s.tick && w.fire.some(t => far(t, s.me) === 0))) s.hits++;
         for (let i = 0; i < 2 && s.to && far(s.me, s.to); i++) s.me = { x: s.me.x + Math.sign(s.to.x - s.me.x), y: s.me.y + Math.sign(s.to.y - s.me.y), z: 2 }; };
-    const sdk = { tick: () => s.tick, self: () => 1, location: () => ({ ...s.me }), tileBlocked: (h, t) => t.x < 1332 || t.x > 1339 || t.y < 9350 || t.y > 9357, getNearbyLocs: () => [], getNearbyNpcs: () => [{ index: 9, id: 14331, x: 1337, y: 9353, z: 2 }],
-        getGraphics: ({ sinceTick = 0 } = {}) => all.filter(g => g.tick <= s.tick && g.tick >= sinceTick), write: { walk: (x, y) => { s.to = { x, y, z: 2 }; } }, waitForTicks: async n => { for (let i = 0; i < n; i++) step(); } };
+    const sdk = fakeSdk({ tick: () => s.tick, self: () => 1, location: () => ({ ...s.me }), tileBlocked: (h, t) => t.x < 1332 || t.x > 1339 || t.y < 9350 || t.y > 9357, getNearbyLocs: () => [], getNearbyNpcs: () => [{ index: 9, id: 14331, x: 1337, y: 9353, z: 2 }],
+        getGraphics: ({ sinceTick = 0 } = {}) => all.filter(g => g.tick <= s.tick && g.tick >= sinceTick), write: { walk: (x, y) => { s.to = { x, y, z: 2 }; } }, waitForTicks: async n => { for (let i = 0; i < n; i++) step(); } });
     return { s, sdk };
 };
 test("The Final Dawn's Ennius: on the ring that is spared when all the floor goes up, off each of his lines, and never in his own tile", async () => {
@@ -1307,9 +1307,9 @@ test("The Final Dawn's Ennius: on the ring that is spared when all the floor goe
 /** The Champion of Scabaras' burst as the game plays it: 40 to 50 on who is within four tiles (east-west and north-south together) of where he cast it, four ticks on. */
 const burst = ({ cast = 10, me = { x: 104, y: 100, z: 0 }, blocked = () => false } = {}) => {
     const s = { tick: 10, me: { ...me }, to: null, hit: null };
-    const sdk = { tick: () => s.tick, self: () => 1, location: () => ({ ...s.me }), tileBlocked: (h, t) => blocked(t),
+    const sdk = fakeSdk({ tick: () => s.tick, self: () => 1, location: () => ({ ...s.me }), tileBlocked: (h, t) => blocked(t),
         getNearbyNpcs: () => [{ index: 9, id: 11483, x: 103, y: 100, z: 0, animation: cast == null ? 9428 : 1056, animationTick: cast ?? 9 }], write: { walk: (x, y) => { s.to = { x, y, z: 0 }; } },
-        waitForTicks: async n => { for (let i = 0; i < n; i++) { s.tick++; for (let k = 0; k < 2 && s.to; k++) s.me = { x: s.me.x + Math.sign(s.to.x - s.me.x), y: s.me.y + Math.sign(s.to.y - s.me.y), z: 0 }; if (s.tick === 14) s.hit = Math.abs(s.me.x - 103) + Math.abs(s.me.y - 100) <= 4; } } };
+        waitForTicks: async n => { for (let i = 0; i < n; i++) { s.tick++; for (let k = 0; k < 2 && s.to; k++) s.me = { x: s.me.x + Math.sign(s.to.x - s.me.x), y: s.me.y + Math.sign(s.to.y - s.me.y), z: 0 }; if (s.tick === 14) s.hit = Math.abs(s.me.x - 103) + Math.abs(s.me.y - 100) <= 4; } } });
     return { s, sdk };
 };
 const CHAMPION = { quest: "beneath_cursed_sands", why: "Fight the Champion of Scabaras. Protect from Magic, and keep 4+ tiles distance at all times." };
@@ -1322,14 +1322,14 @@ test("Beneath Cursed Sands: out of the Champion of Scabaras' burst before it lan
     const calm = burst({ cast: null }); assert.equal(await F.clearOf({ sdk: calm.sdk, step: CHAMPION })(), false); assert.equal(calm.s.to, null);
     assert.equal(await F.clearOf({ sdk: burst().sdk, step: { quest: "x", why: CHAMPION.why } })(), false);
     assert.equal(F.firstWait(CHAMPION), 4); assert.equal(F.standsBy(CHAMPION), true); assert.equal(F.standsBy({ quest: "x", why: CHAMPION.why }), false);
-    const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const source = require("./fixtures/source.cjs").source();
     assert.match(source, /clear = Fighting\.clearOf\(\{ sdk, step \}\)[\s\S]{0,900}?flee: async \(\) => \(await clear\?\.\(\)\) \|\|/); assert.match(source, /Fighting\.standsBy\(step\) \? async \(\) => false : Questing\.keepOff/);
 });
 // Live 2026-12-26 (A Night at the Theatre): 40 to 50 from each hold of her vines, on a bot that stood in them; the game lets go after six clicks to move, one a tick.
 test("held in the Hespori's vines it pulls at them each tick until they let go, once for each hold", async () => {
     const step = { quest: "a_night_at_the_theatre", why: "Fight Hespori." }, s = { tick: 20, pulls: 0, chat: [{ serial: 1, tick: 5, text: "The hespori entangles you in some vines!" }] };
-    const sdk = { tick: () => s.tick, self: () => 1, location: () => ({ x: 100, y: 100, z: 0 }), tileBlocked: () => false, getNearbyNpcs: () => [], getChat: () => s.chat, waitForTicks: async n => { s.tick += n; },
-        write: { walk: () => { if (++s.pulls === 6) s.chat.push({ serial: 3, tick: s.tick, text: "<col=06600c>You manage to break free of the vines!</col>" }); } } };
+    const sdk = fakeSdk({ tick: () => s.tick, self: () => 1, location: () => ({ x: 100, y: 100, z: 0 }), tileBlocked: () => false, getNearbyNpcs: () => [], getChat: () => s.chat, waitForTicks: async n => { s.tick += n; },
+        write: { walk: () => { if (++s.pulls === 6) s.chat.push({ serial: 3, tick: s.tick, text: "<col=06600c>You manage to break free of the vines!</col>" }); } } });
     const flee = F.clearOf({ sdk, step });
     assert.equal(await flee(), false, "an old hold");
     s.chat.push({ serial: 2, tick: 20, text: "<col=ef1020>The hespori entangles you in some vines!</col>" });
@@ -1344,7 +1344,7 @@ test("a quest's caves drawn off the surface map count as down there: half a load
     const W = require("../../../../living-player/src/World.LivingPlayer");
     for (const at of [{ x: 2377, y: 4712 }, { x: 2173, y: 4725, z: 1 }, { x: 4177, y: 4945, z: 1 }, { x: 2761, y: 9331 }]) assert.equal(W.offSurface(at), true, JSON.stringify(at));
     for (const at of [{ x: 3222, y: 3218 }, { x: 3000, y: 3960 }, { x: 2870, y: 3940 }, { x: 3260, y: 6080 }, null]) assert.equal(W.offSurface(at), false, JSON.stringify(at));
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Fighting\.provision\(step, \{ beats, here, below: World\.offSurface\(here\)/);
     for (const call of [/Fighting\.rearm\(step, [^\n]*World\.offSurface\(here\)/, /Fighting\.armAhead\(step, [^\n]*World\.offSurface\(here\)/]) assert.match(src, call);
 });
@@ -1368,7 +1368,7 @@ test("a boss whose specials are dodged is watched to the end of the fight while 
     const watch = async (step, fedUntil) => {
         let tick = 0, dodges = 0;
         const boss = { index: 7, id: 14331, hitpoints: 380, options: ["Attack"], distance: 1 };
-        const sdk = { tick: () => tick, getNearbyNpcs: () => (tick < 200 ? [boss] : []), getPlayer: () => ({ targetIndex: 7 }), waitForTicks: async n => { tick += n; } };
+        const sdk = fakeSdk({ tick: () => tick, getNearbyNpcs: () => (tick < 200 ? [boss] : []), getPlayer: () => ({ targetIndex: 7 }), waitForTicks: async n => { tick += n; } });
         const fought = await Questing.fightOut({ sdk, index: 7, long: Fighting.watchFor(step), fed: () => tick < fedUntil, sidestep: async () => { dodges++; return false; } });
         return { fought, tick, dodges };
     };
@@ -1376,7 +1376,7 @@ test("a boss whose specials are dodged is watched to the end of the fight while 
     assert.deepEqual(await watch(ennius, 999), { fought: "gone", tick: 200, dodges: 200 });
     assert.equal((await watch(ennius, 90)).tick, 90, "out of food: the next step decides whether to leave");
     assert.equal((await watch(other, 999)).tick, 60, "any other fight as before");
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /long: Fighting\.watchFor\(step\), fed: /);
+    assert.match(require("./fixtures/source.cjs").source(), /long: Fighting\.watchFor\(step\), fed: /);
 });
 
 test("the fires a boss lights are stamped out, the nearest first; one that cannot be got at is left after a few tries", async () => {
@@ -1384,8 +1384,8 @@ test("the fires a boss lights are stamped out, the nearest first; one that canno
     const step = { quest: "sins_of_the_father", why: "Kill Damien Leucurte (lvl-204). He can poison you. Stomp out any of the fires he spawns." };
     let fires = [{ id: 1, name: "Magical Fire", options: ["Stamp-out"], x: 3, y: 4, z: 1, distance: 4 }, { id: 1, name: "Magical Fire", options: ["Stamp-out"], x: 1, y: 2, z: 1, distance: 1 }, { id: 2, name: "Fireplace", options: ["Light"], x: 1, y: 1, z: 1, distance: 1 }];
     const did = [];
-    const sdk = { tick: () => 1, getNearbyLocs: () => fires, getNearbyNpcs: () => [] };
-    const actions = works => ({ interactLoc: async (loc, option) => { did.push(loc.x + " " + option); if (works) fires = fires.filter(f => f !== loc); return { success: works }; } });
+    const sdk = fakeSdk({ tick: () => 1, getNearbyLocs: () => fires, getNearbyNpcs: () => [] });
+    const actions = works => (fakeSdk({ interactLoc: async (loc, option) => { did.push(loc.x + " " + option); if (works) fires = fires.filter(f => f !== loc); return { success: works }; } }));
     const out = Fighting.pursued({ sdk, actions: actions(true), step });
     assert.deepEqual([await out(), await out(), await out()], [true, true, false]);
     assert.deepEqual(did, ["1 Stamp-out", "3 Stamp-out"]);
@@ -1405,8 +1405,8 @@ test("what the plan sent it off with is not called short a moment later: a fair 
     assert.equal(Food.shortAfterHealing(step, { have: 10, want: 12, here, free: 2 }), "food after healing (10/12)", "room for the rest: fetched");
     assert.equal(Food.shortAfterHealing(step, { have: 7, want: 12, here, free: 0 }), "food after healing (7/12)");
     assert.equal(Food.shortAfterHealing({ ...step, fellHere: true }, { have: 10, want: 12, here, free: 0 }), "food after healing (10/12)");
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
-    assert.match(src, /Food\.shortAfterHealing\(step, \{[^\n]*free: 28 - sdk\.getInventory\(\)\.length/);
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /Food\.shortAfterHealing\(step, \{[^\n]*free: 28 - bagItems\(sdk\)\.length/);
 });
 
 test("a fair load is enough for a quest's fight when the bag has no room for the rest (aq3, 26 Dec: 10 of 12, the quest's bones banked for two more)", () => {

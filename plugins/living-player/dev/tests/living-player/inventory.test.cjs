@@ -75,18 +75,18 @@ test("a buy with a full bag banks what it may first, keeping tools and quest ite
 });
 
 test("the buy executor clears a full bag before shopping and ends its round on a full bag", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     // One slot for the item, and one for coins still in the bank (F9: Supplies.buySlots); those it took out stay in the bag (`cashKeep`).
     assert.match(src, /room = buySlots\(\{ cost,[\s\S]{0,200}28 - inv\.length < room \? Inventory\.readyFor\("buy"[\s\S]{0,300}cashKeep: cost/);
     assert.match(src, /cashToBank\(\{ carried: coinsHeld\(sdk\), need: Math\.max\(step\.cashKeep \?\? 0, Questing\.purseFor\(step\)\), persona \}\)/);
-    assert.match(src, /if \(result\.bought\) break;\s*\/\/[^\n]*\n\s*if \(sdk\.getInventory\(\)\.length >= 28\) \{ result\.shop = "no room in the bag"; break; \}/);
+    assert.match(src, /if \(result\.bought\) break;\s*\/\/[^\n]*\n\s*if \(bagItems\(sdk\)\.length >= 28\) \{ result\.shop = "no room in the bag"; break; \}/);
 });
 
 test("a fight for a needed drop makes room for it first (live: Bot 5178 left each Raw beef, \"no room\")", () => {
     const carried = [...Array(26).fill("Raw shrimps"), "Bronze scimitar", "Coins"];
     const step = I.readyFor("loot", { carried, room: 1, count: n => carried.filter(x => x === n).length });
     assert.deepStrictEqual([step.do, step.items, step.amounts], ["bank", ["Raw shrimps"], { "Raw shrimps": 1 }]);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /step\.do === "fight" && step\.questNeeds\?\.length && inv\.length >= 28\) \{\s*const ready = Inventory\.readyFor\("loot"/);
 });
 
@@ -95,7 +95,7 @@ test("a quest errand that collects makes room first (live: Bot 5178 \"sheared 0 
     const step = I.readyFor("errand", { carried, room: 20, count: n => carried.filter(x => x === n).length });
     assert.strictEqual(step.do, "bank");
     assert.ok(step.items.includes("Coal") && !step.items.includes("Shears"), JSON.stringify(step.items));
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /step\.quest && step\.do !== "fight" && step\.products\?\.length && 28 - inv\.length < Math\.min\(step\.want \?\? 1, 27\)\) \{\s*const ready = Inventory\.readyFor\("errand"/);
 });
 
@@ -119,7 +119,7 @@ test("a tool beyond the one it works with is surplus: banked or sold, one kept, 
     // One axe: nothing to spare.
     assert.strictEqual(I.guard({ do: "bank", items: ["Bronze axe"] }, { count: () => 1 }), null);
     // The sell step keeps what `amounts` leaves (the plugin).
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const keep = Selling\.keepBack\(step, countOf\);/);
     assert.match(src, /const carriedOf = name => countOf\(name\) > keep\[name\];/);
 });
@@ -194,5 +194,5 @@ test("a full bag of quest items gives up one the step does not use now, for what
     assert.match(step.items[0], /^Relic/);
     assert.ok(guard(step, { ...ctx, questItems: itemsFor(step, ctx) }), "and the last check lets it through");
     assert.equal(roomToTake({ ...ctx, yielding: set([...now, ...later]) }), null, "all of it in use");
-    assert.match(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /withdrawing\.length && inv\.length >= 28\) \{\s+const ready = Inventory\.roomToTake\(/);
+    assert.match(require("./fixtures/source.cjs").source(), /withdrawing\.length && inv\.length >= 28\) \{\s+const ready = Inventory\.roomToTake\(/);
 });

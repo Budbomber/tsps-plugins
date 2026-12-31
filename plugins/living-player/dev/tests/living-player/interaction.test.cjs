@@ -1,5 +1,6 @@
 "use strict";
 // Interaction.next: which pickpocket target a character goes to, from read.skillMethods rows as the SDK gives them.
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const Interaction = require("../../../../living-player/src/Interaction.LivingPlayer");
@@ -67,7 +68,7 @@ test("being caught is part of pickpocketing: it goes on, waits the stun out, and
 
 test("the map read by id: null on an SDK without it", () => {
     const World = require("../../../../living-player/src/World.LivingPlayer");
-    const w = fn => World.of({ npcClusters: fn });
+    const w = fn => World.of(fakeSdk({ npcClusters: fn }));
     assert.deepEqual(w((kind, keys) => (kind === "ids" && keys[0] === "3634" ? [{ x: 1, y: 2, z: 0, count: 1, distance: 3 }] : [])).npcsWithIds([3634], { x: 0, y: 0, z: 0 }).map(a => [a.x, a.y]).slice(0, 1), [[1, 2]]);
     assert.equal(w(() => { throw new Error("No NPC cluster kind 'ids'"); }).npcsWithIds([3634], { x: 0, y: 0, z: 0 }), null);
 });
@@ -113,20 +114,20 @@ test("a pocket that gives no XP is picked when something came out of it: the Dig
     assert.equal(Interaction.picked(missed, 3, 3), missed);
     assert.equal(Interaction.picked({ success: false, reason: "not_found" }, 3, 4).success, false, "only a click that was made");
     assert.deepEqual(Interaction.picked({ success: true }, 3, 3), { success: true });
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Interaction\.picked\(clicked, had, carriedNow\(\)\)/);
 });
 
 test("a loc further off than a click looks is walked to first: the Cosmic Altar is 19 tiles from where its ruins put you (method check 2026-12-25)", async () => {
     const Interaction = require("../../../../living-player/src/Interaction.LivingPlayer.js"), walked = [];
     const at = { x: 2142, y: 4813, z: 0 }, altar = { id: 34766, name: "Altar", x: 2141, y: 4832 };
-    const sdk = { self: () => 0, location: () => at, getNearbyLocs: ({ radius }) => [altar, { id: 1, name: "Portal", x: 2142, y: 4812 }].filter(l => Math.max(Math.abs(l.x - at.x), Math.abs(l.y - at.y)) <= radius) };
+    const sdk = fakeSdk({ self: () => 0, location: () => at, getNearbyLocs: ({ radius }) => [altar, { id: 1, name: "Portal", x: 2142, y: 4812 }].filter(l => Math.max(Math.abs(l.x - at.x), Math.abs(l.y - at.y)) <= radius) });
     const walk = async (tile, tolerance) => { walked.push([tile.x, tile.y, tile.z, tolerance]); return "ok"; };
     assert.equal(await Interaction.nearTo({ sdk, walk, is: l => /^altar$/i.test(l.name) }), true);
     assert.deepEqual(walked, [[2141, 4832, 0, 4]]);
     assert.equal(await Interaction.nearTo({ sdk, walk, is: l => l.id === 1 }), false, "near enough already");
     assert.equal(await Interaction.nearTo({ sdk, walk, is: l => l.id === 2 }), false, "none to be seen");
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.equal((src.match(/nearTo(?:\(l|\(\{)/g) ?? []).length, 3, "to the altar, and back to a portal");
 });
 

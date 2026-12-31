@@ -1,4 +1,5 @@
 "use strict";
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert");
 const { seedFor, profile, TRAITS, ACTIVITIES } = require("../../../../living-player/src/Persona.LivingPlayer.js");
@@ -31,7 +32,7 @@ test("characters differ, opinions are the exception, and nobody loves everything
 test("reroll: a new persona and an empty memory once per word; the same word again keeps the note", () => {
     const { notebook, store } = require("../../../../living-player/src/Memory.LivingPlayer.js");
     const attrs = new Map();
-    const sdk = { self: () => ({}), attribute: (_, k) => attrs.get(k) ?? null, setAttribute: (_, k, v) => (attrs.set(k, v), true) };
+    const sdk = fakeSdk({ self: () => ({}), attribute: (_, k) => attrs.get(k) ?? null, setAttribute: (_, k, v) => (attrs.set(k, v), true) });
     const first = notebook(sdk, "Mid 1", true);
     store(sdk, { journal: [{ kind: "abandoned" }], places: { x: 1 } });
     const kept = notebook(sdk, "Mid 1", true, "");

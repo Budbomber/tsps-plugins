@@ -7,7 +7,7 @@
 // or open is skipped for a while. Pure: the plugin checks the route.
 const Places = require("./Places.LivingPlayer");
 
-// The Wilderness: TSPS's own rule when the SDK offers it (sdk.queries.wildernessTile, a static rule over the map; `useWild`), else
+// The Wilderness: TSPS's own rule when the SDK offers it (sdk.client.queries.wildernessTile, a static rule over the map; `useWild`), else
 // its surface box and the same box under the ground (dungeons lie 6400 north of what is above them: Lava Maze Dungeon 3030,10270,
 // Edgeville Dungeon past its gate), which the surface box alone called safe.
 const boxed = at => at.x >= 2944 && at.x <= 3392 && ((at.y >= 3520 && at.y < 3980) || (at.y >= 3520 + 6400 && at.y < 3980 + 6400));
@@ -29,7 +29,7 @@ function banksToTry({ world, here, kinds = ["bank"], wilderness = false, planes 
     const z0 = here.z ?? 0;
     const found = [];
     if (kinds.includes("bank")) {
-        // A site listed by a look the loc only takes by a varbit (sdk.read.objectSites `variant`: Lumbridge courtyard's Bush-or-Bank-chest,
+        // A site listed by a look the loc only takes by a varbit (sdk.client.read.objectSites `variant`: Lumbridge courtyard's Bush-or-Bank-chest,
         // 10586) is not a bank a player sees: skipped.
         for (const s of world.sites(BOOTHS, here, 60, { anyFloor: true }).filter(s => !s.variant)) found.push({ kind: "bank", name: s.name, x: s.x, y: s.y, z: s.z ?? 0, loc: true });
         for (const n of world.npcsOffering("bank", here) ?? []) found.push({ kind: "bank", name: n.name ?? "banker", x: n.x, y: n.y, z: n.z ?? 0 });

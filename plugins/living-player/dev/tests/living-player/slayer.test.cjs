@@ -1,6 +1,7 @@
 "use strict";
 
 // Slayer as a player plays it: the strongest master its levels allow, a task, the task's monsters, back for the next.
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const S = require("../../../../living-player/src/Slayer.LivingPlayer.js");
@@ -37,15 +38,15 @@ test("next: no task or a finished one is asked for; a task is fought; one too st
 
     const fought = [];
     const fight = (names, task) => { fought.push([names, task.remaining]); return { do: "fight", target: "Chicken", area: { x: 3233, y: 3295 } }; };
-    const step = S.next({ task: { task: "birds", remaining: 12, master: "Turael" }, masters: MASTERS, combat: 10, where, monsters: t => t === "birds" ? ["chicken", "duck"] : [], fight });
+    const step = S.next(fakeSdk({ task: { task: "birds", remaining: 12, master: "Turael" }, masters: MASTERS, combat: 10, where, monsters: t => t === "birds" ? ["chicken", "duck"] : [], fight }));
     assert.deepEqual([step.do, step.target, step.slayerTask, step.skill], ["fight", "Chicken", "birds", "slayer"]);
     assert.deepEqual(fought, [[["chicken", "duck"], 12]]);
     assert.match(step.why, /12 birds left/);
 
     const hard = { task: "hellhounds", remaining: 40, master: "Vannaka" };
-    const swap = S.next({ task: hard, masters: MASTERS, combat: 45, where, monsters: () => ["hellhound"], fight: () => null });
+    const swap = S.next(fakeSdk({ task: hard, masters: MASTERS, combat: 45, where, monsters: () => ["hellhound"], fight: () => null }));
     assert.deepEqual([swap.do, swap.npc], ["slayer-assign", "Turael"]);
-    const stuck = S.next({ task: { ...hard, master: "Turael" }, masters: MASTERS, combat: 45, where, monsters: () => ["hellhound"], fight: () => null });
+    const stuck = S.next(fakeSdk({ task: { ...hard, master: "Turael" }, masters: MASTERS, combat: 45, where, monsters: () => ["hellhound"], fight: () => null }));
     assert.deepEqual([stuck.do, stuck.blocked], ["idle", "slayer"], "Turael's own task: no other master replaces it");
 });
 
@@ -55,7 +56,7 @@ test("next: a build that never fights does no Slayer", () => {
 
 test("the plugin: Slayer offered as an activity, its fight goes through combat's prep, its assignment is judged by the task the overlay shows", () => {
     const fs = require("node:fs"), path = require("node:path");
-    const src = fs.readFileSync(path.join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(slayerStep\?\.do === "fight"\) \{ fighting = slayerStep;/);
     // Krystilia's task is fought in the Wilderness only, and only by an account whose rules allow it.
     assert.match(src, /if \(wildOnly && !policy\.wilderness\) return null;/);
@@ -145,6 +146,6 @@ test("masters from what it saw: Assignment NPCs, levels learned from a refusal, 
     assert.equal(S.master({ masters: known, combat: 45, slayer: 10, where: anywhere }).master.name, "turael");
     assert.equal(S.master({ masters: known, combat: 101, slayer: 50, where: anywhere }).master.name, "duradel");
     // A task too strong: swapped where a master is known to replace tasks, else at one not yet tried for it.
-    const swap = S.next({ task: { task: "hellhounds", remaining: 40, master: "duradel" }, masters, combat: 45, slayer: 10, where: anywhere, monsters: () => ["hellhound"], fight: () => null });
+    const swap = S.next(fakeSdk({ task: { task: "hellhounds", remaining: 40, master: "duradel" }, masters, combat: 45, slayer: 10, where: anywhere, monsters: () => ["hellhound"], fight: () => null }));
     assert.deepEqual([swap.do, swap.npc, swap.swap], ["slayer-assign", "turael", true]);
 });

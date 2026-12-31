@@ -6,7 +6,7 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 const S = require("../../../../living-player/src/Settings.LivingPlayer");
 const Choices = require("../../../../living-player/src/Choices.LivingPlayer");
-const plugin = require("../../../../living-player/src/LivingPlayer.plugin.js");
+const plugin = require("./fixtures/source.cjs").player();
 
 const host = (values = {}) => ({ onCustomEvent() {}, emitCustomEvent() {}, persistAttribute() {}, getPluginConfig: (key, other) => values[key] ?? other });
 
@@ -122,4 +122,3 @@ test("the panel is told which settings belong together, all in one message it ca
     assert.ok(Buffer.byteLength(JSON.stringify({ type: "settings", rows })) < 12000, "the client's channel takes 16 KB");
     S.load(host());
 });
-

@@ -11,6 +11,7 @@
 // The GE state (`getGEState`) is `{ isOpen, offers: [{ slot, type, itemId, item, quantity, price, finished, collectable: [{ item,
 // quantity }] }] }` (pinned GrandExchange plugin). Other finished offers are left alone.
 
+const { bagItems } = require("./Bag.LivingPlayer");
 const same = (a, b) => String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase();
 
 /** Offer slots: 3 on a free world, 8 on a members world (as OSRS; TSPS GrandExchange usableSlots), the same for buying and selling. */
@@ -52,7 +53,7 @@ function rememberOffers(saved, state, now) {
  * collected ([{ offerSlot, item, quantity }]), for an offer of `keep` that finished as the click went in.
  */
 async function roomFor(sdk, actions, { members = false, keep = [], settle = null, ages = null, maxAgeMs = Infinity, now = Date.now() } = {}) {
-    const state = () => sdk.getGEState?.() ?? { offers: [] };
+    const state = () => sdk.client.read.getGEState?.() ?? { offers: [] };
     const offers = () => (state().offers ?? []).filter(Boolean);
     const free = () => openSlots(state(), members).free > 0;
     const swept = [];
@@ -63,7 +64,7 @@ async function roomFor(sdk, actions, { members = false, keep = [], settle = null
         const done = offers().filter(o => o.finished && !keep.includes(o.slot));
         if (!done.length || free()) return;
         // One of its own is still waiting (no room for it): only the others' slots, one by one.
-        if (!own().length) { const all = await actions.collectGE?.({ toBank: true }); swept.push(...(all?.collected ?? [])); await sdk.waitForTicks(1); }
+        if (!own().length) { const all = await actions.collectGE?.({ toBank: true }); swept.push(...(all?.collected ?? [])); await sdk.client.actions.waitForTicks(1); }
         for (const o of done) if (!free() && offers().some(x => x.finished && isOffer(x, o))) await actions.collectGEOffer?.(o.slot);
     };
     await clear();
@@ -72,7 +73,7 @@ async function roomFor(sdk, actions, { members = false, keep = [], settle = null
         const old = offers().filter(o => !o.finished && o.slot != null && !keep.includes(o.slot))
             .filter(o => { const seen = (ages ?? []).find(s => isOffer(o, s)); return seen && now - seen.at >= maxAgeMs; })
             .sort((a, b) => (b.type === "sell") - (a.type === "sell"))[0];
-        if (old && (await actions.cancelGEOffer?.(old.slot))?.success) { await sdk.waitForTicks(1); await clear(); }
+        if (old && (await actions.cancelGEOffer?.(old.slot))?.success) { await sdk.client.actions.waitForTicks(1); await clear(); }
     }
     return free() ? { ok: true, swept } : { ok: false, swept, why: "all " + slots.usable + " exchange slots are in use" };
 }
@@ -95,7 +96,7 @@ function pendingFor(offers, item) {
     return (offers ?? []).find(o => o?.type !== "sell" && same(o.item, item)) ?? null;
 }
 
-const countOf = (sdk, item) => (sdk.getInventory() ?? []).filter(i => same(i.name, item)).reduce((n, i) => n + (i.amount ?? 1), 0);
+const countOf = (sdk, item) => (bagItems(sdk) ?? []).filter(i => same(i.name, item)).reduce((n, i) => n + (i.amount ?? 1), 0);
 
 /**
  * Buy `quantity` of `item`. The GE must be in reach (the caller walks there). Returns
@@ -133,7 +134,7 @@ async function bid({ sdk, actions, markup, item, quantity = 1, quote = null, car
     const opened = await actions.openGE({ timeoutTicks: 30 });
     if (!opened?.success) return { ...out, why: "the exchange did not open" };
     const before = countOf(sdk, item);
-    const state = () => sdk.getGEState?.() ?? { offers: [] };
+    const state = () => sdk.client.read.getGEState?.() ?? { offers: [] };
     let offer = pendingFor(state().offers, item);
     if (offer) out.reconciled = true;
     else {
@@ -162,7 +163,7 @@ async function bid({ sdk, actions, markup, item, quantity = 1, quote = null, car
     const mine = () => state().offers.find(o => o.slot === out.slot && o.type !== "sell" && same(o.item, item)) ?? null;
     let now = mine();
     for (let t = 0; t < waitTicks && now && !now.finished; t += pollTicks) {
-        await sdk.waitForTicks(pollTicks);
+        await sdk.client.actions.waitForTicks(pollTicks);
         now = mine();
     }
     if (!now) return { ...out, why: "the offer left its slot without being collected here" };
@@ -179,7 +180,7 @@ async function bid({ sdk, actions, markup, item, quantity = 1, quote = null, car
         if (/no room/i.test(collected?.message ?? "") && (await actions.collectGE?.({ toBank: true }))?.success) return { ...out, banked: true, why: "no room in the bag: collected to the bank" };
         return { ...out, why: "could not collect slot " + out.slot + ": " + String(collected?.message ?? "").slice(0, 60) };
     }
-    await sdk.waitForTicks(1);
+    await sdk.client.actions.waitForTicks(1);
     out.got = countOf(sdk, item) - before;
     out.bought = out.got > 0;
     out.why = out.bought ? "bought " + out.got : out.cancelled ? "did not fill in time; cancelled and collected" : "collected, but none arrived";
@@ -199,7 +200,7 @@ function pendingSale(offers, item) {
     return (offers ?? []).find(o => o?.type === "sell" && same(o.item, item)) ?? null;
 }
 
-const coinsOf = sdk => (sdk.getInventory() ?? []).filter(i => /^coins$/i.test(i.name)).reduce((n, i) => n + (i.amount ?? 1), 0);
+const coinsOf = sdk => (bagItems(sdk) ?? []).filter(i => /^coins$/i.test(i.name)).reduce((n, i) => n + (i.amount ?? 1), 0);
 
 /**
  * Sell what it carries of `item` (noted or not). The GE must be in reach. An offer that has not filled in `waitTicks` is left out
@@ -211,7 +212,7 @@ async function sell({ sdk, actions, item, quote = null, waitTicks = 60, pollTick
     const opened = await actions.openGE({ timeoutTicks: 30 });
     if (!opened?.success) return { ...out, why: "the exchange did not open" };
     const coins0 = coinsOf(sdk);
-    const state = () => sdk.getGEState?.() ?? { offers: [] };
+    const state = () => sdk.client.read.getGEState?.() ?? { offers: [] };
     let offer = pendingSale(state().offers, item);
     if (offer) out.reconciled = true;
     else {
@@ -228,14 +229,14 @@ async function sell({ sdk, actions, item, quote = null, waitTicks = 60, pollTick
     const mine = () => state().offers.find(o => o.slot === out.slot && o.type === "sell" && same(o.item, item)) ?? null;
     let now = mine();
     for (let t = 0; t < waitTicks && now && !now.finished; t += pollTicks) {
-        await sdk.waitForTicks(pollTicks);
+        await sdk.client.actions.waitForTicks(pollTicks);
         now = mine();
     }
     if (!now) return { ...out, why: "the offer left its slot without being collected here" };
     if (!now.finished) return { ...out, pending: true, why: "offered " + now.quantity + " at " + now.price + "; not filled yet, left on the exchange" };
     const collected = await actions.collectGEOffer(out.slot);
     if (!collected?.success) return { ...out, pending: true, why: "could not collect slot " + out.slot + ": " + String(collected?.message ?? "").slice(0, 60) };
-    await sdk.waitForTicks(1);
+    await sdk.client.actions.waitForTicks(1);
     out.coins = coinsOf(sdk) - coins0;
     out.sold = out.coins > 0 ? now.quantity : 0;
     out.why = out.sold ? "sold " + out.sold + " for " + out.coins : "collected, but no coins arrived";
@@ -252,7 +253,7 @@ async function sellAll({ sdk, actions, items = [], waitTicks = 60, pollTicks = 2
     const out = { sold: 0, coins: 0, pending: false, results: [] };
     const opened = await actions.openGE({ timeoutTicks: 30 });
     if (!opened?.success) return { ...out, why: "the exchange did not open" };
-    const state = () => sdk.getGEState?.() ?? { offers: [] };
+    const state = () => sdk.client.read.getGEState?.() ?? { offers: [] };
     const placed = [], settled = new Set();
     // Its own offer and no other: a slot emptied and taken again by something else is not it.
     const live = r => settled.has(r) ? null : state().offers.find(o => isOffer(o, r.offer)) ?? null;
@@ -267,7 +268,7 @@ async function sellAll({ sdk, actions, items = [], waitTicks = 60, pollTicks = 2
         const coins0 = coinsOf(sdk);
         const collected = await actions.collectGEOffer(r.slot);
         if (!collected?.success) { r.pending = true; r.why = "could not collect slot " + r.slot; return; }
-        await sdk.waitForTicks(1);
+        await sdk.client.actions.waitForTicks(1);
         sale(r, coinsOf(sdk) - coins0, o.traded || o.quantity, "bag");
     };
     for (const { item, price = null } of items) {
@@ -295,7 +296,7 @@ async function sellAll({ sdk, actions, items = [], waitTicks = 60, pollTicks = 2
     }
     // Only offers still in their slot are waited on: one that left it (collected elsewhere, replaced) will never finish here.
     const waiting = () => placed.some(r => { const o = live(r); return o && !o.finished; });
-    for (let t = 0; t < waitTicks && waiting(); t += pollTicks) await sdk.waitForTicks(pollTicks);
+    for (let t = 0; t < waitTicks && waiting(); t += pollTicks) await sdk.client.actions.waitForTicks(pollTicks);
     for (const r of placed) {
         if (settled.has(r)) continue;
         const o = live(r);

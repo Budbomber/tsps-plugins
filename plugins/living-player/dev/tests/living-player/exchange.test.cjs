@@ -1,4 +1,5 @@
 "use strict";
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert");
 const X = require("../../../../living-player/src/Exchange.LivingPlayer.js");
@@ -6,12 +7,12 @@ const X = require("../../../../living-player/src/Exchange.LivingPlayer.js");
 // A small exchange: offers by slot; `fillAfter` ticks fill a buy; collecting a slot moves its items to the inventory.
 function world({ offers = [], fillAfter = 4, placeFails = false, cancelWorks = true, inventory = [] } = {}) {
     const st = { offers: offers.map(o => ({ ...o })), inv: inventory.map(i => ({ ...i })), tick: 0, calls: [] };
-    const sdk = {
+    const sdk = fakeSdk({
         getGEState: () => ({ isOpen: true, offers: st.offers }),
         getInventory: () => st.inv,
         waitForTicks: async n => { st.tick += n; for (const o of st.offers) if (o.type === "buy" && !o.finished && o.fillAt != null && st.tick >= o.fillAt) { o.finished = true; o.collectable = [{ item: o.item, quantity: o.quantity }]; } },
-    };
-    const actions = {
+    });
+    const actions = fakeSdk({
         openGE: async () => ({ success: true }),
         placeGEOffer: async ({ item, quantity, price }) => {
             st.calls.push(["place", item, quantity, price]);
@@ -37,7 +38,7 @@ function world({ offers = [], fillAfter = 4, placeFails = false, cancelWorks = t
             return { success: true };
         },
         collectGE: async () => { st.calls.push(["collect-all"]); return { success: true }; },
-    };
+    });
     return { st, sdk, actions };
 }
 
@@ -148,7 +149,7 @@ test("where its raises do not fill it bids what the offer screen shows, as far a
     assert.strictEqual(X.askOf(asks, "Waterskin(4)", 201, 2 * 864e5 + 1), 700);
     assert.strictEqual(X.askOf(asks, "Waterskin(4)", 201, 4 * 864e5), 201);
     assert.strictEqual(X.askOf(asks, "Egg", null, 2 * 864e5), null);
-    const plugin = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const plugin = require("./fixtures/source.cjs").source();
     assert.match(plugin, /asks: Exchange\.asksAfter\(life\?\.asks, step\.step, step\.ge, Date\.now\(\)\)/);
     assert.match(plugin, /questBuy\(\{ item: s\.item, count: s\.count \?\? 1, guide: buyGuide\(/);
 });
@@ -437,7 +438,7 @@ test("a guide's step that says to buy so many on the Exchange: as many as it can
     assert.equal(ask({ rules: { routes: () => false } }), null, "the Exchange is closed to it");
     assert.equal(ask({ step: { ...step, do: "qh-npc" } }), null, "somebody to click: that is the step");
     assert.equal(ask({ step: { ...step, why: "Collect one of each bead. You can kill imps for these beads, or buy them on the Grand Exchange." } }), null, "no number, no name");
-    const plugin = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const plugin = require("./fixtures/source.cjs").source();
     assert.match(plugin, /[^.]toldToBuy\(\{ step: helperStep/);
     assert.match(plugin, /toldToBuy\([^\n]*count: id => poss\.holds\?\.\(nameOf\(id\)\)\?\.total \?\? countId\(id\)/, "those in the bank count, whatever the case of the name");
     assert.match(plugin, /if \(!short && step\.cost\) short = \{ price: step\.cost, at: now \};/);

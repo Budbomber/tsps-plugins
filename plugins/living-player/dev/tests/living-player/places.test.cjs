@@ -1,4 +1,5 @@
 "use strict";
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert");
 const P = require("../../../../living-player/src/Places.LivingPlayer.js");
@@ -125,9 +126,9 @@ test("a walk's refusal keeps every requirement it names: a boat fare with a grov
 
 // Live 2026-12-21: "No /Sarah/i to trade with nearby" for hours. The memory was per item, so the next item sent it back to the same empty tile.
 test("a keeper who was not there is not walked to again for another item, until it expires or is seen", () => {
-    const { nearestKeepers } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { nearestKeepers } = require("./fixtures/source.cjs").player();
     const at = { x: 3038, y: 3292, z: 0 };
-    const sdk = { npcClusters: (kind, keys, near) => keys.includes("sarah") && near.z === 0 ? [{ ...at }] : [] };
+    const sdk = fakeSdk({ npcClusters: (kind, keys, near) => keys.includes("sarah") && near.z === 0 ? [{ ...at }] : [] });
     const find = (places, item, now) => nearestKeepers(sdk, ["Sarah"], { x: 3040, y: 3290, z: 0 }, places, now, item).length;
     assert.strictEqual(find({}, "Rake", 0), 1);
     const gone = P.keeperSeen({}, "Sarah", at, { success: false, reason: "not_found", message: "No /^Sarah$/i to trade with nearby" }, 0);
@@ -142,9 +143,9 @@ test("a keeper who was not there is not walked to again for another item, until 
 
 // Live 2026-12-24 (Wanted!, Contact!): four kinds of light, four trips to the one lamp shop behind Dorgesh-Kaan's door, each refused on the way.
 test("a keeper behind a way it may not take is not walked to for the next item either", () => {
-    const { nearestKeepers } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { nearestKeepers } = require("./fixtures/source.cjs").player();
     const at = { x: 2723, y: 5321, z: 0 }, shut = "failed: The way to (2724, 5320, 0) needs: Open Door (quest Death to the Dorgeshuun)";
-    const sdk = { npcClusters: (kind, keys, near) => keys.includes("miltog") && near.z === 0 ? [{ ...at }] : [] };
+    const sdk = fakeSdk({ npcClusters: (kind, keys, near) => keys.includes("miltog") && near.z === 0 ? [{ ...at }] : [] });
     const find = (places, item, now) => nearestKeepers(sdk, ["Miltog"], { x: 3164, y: 3487, z: 0 }, places, now, item).length;
     const past = P.keeperPast({}, "Miltog", at, shut, 0);
     assert.strictEqual(find({}, "Oil lamp", 0), 1);
@@ -152,21 +153,21 @@ test("a keeper behind a way it may not take is not walked to for the next item e
     assert.strictEqual(find(past, "Oil lamp", 31 * MIN), 1);
     // A thing to bring for the way, or a walk that was only slow: nothing about the shop.
     for (const walk of ["failed: timeout", "ok", null, "failed: The way to (1, 2, 0) needs: Go-through Shantay pass (items SHANTAY_PASS=1)"]) assert.deepStrictEqual(P.keeperPast({}, "Miltog", at, walk, 0), {});
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Places\.keeperPast\(Places\.note\(places, k, false, now\), keeper, at, result\.walk, now\); continue;/);
 });
 
 // Live 2026-12-22 (17 of 40 new accounts): Khazard's store sells flour and its keeper is a "Shop keeper", so every general store of the game
 // was toured for it, Lumbridge to Rimmington, none of which stocks it. The shop list says which shops do; the map says where those stand.
 test("a buy goes only to the shops that stock the item, not to every keeper of the same name", () => {
-    const { nearestKeepers } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { nearestKeepers } = require("./fixtures/source.cjs").player();
     const LUMBRIDGE = { x: 3211, y: 3246, z: 0 }, KHAZARD = { x: 2566, y: 3150, z: 0 }, WYDIN = { x: 3014, y: 3205, z: 0 };
     const LIST = [{ name: "Lumbridge General Store", currency: "coins", keepers: [{ id: 1, name: "Shop keeper" }], stock: ["Bucket"] },
         { name: "Khazard General Store", currency: "coins", keepers: [{ id: 2, name: "Shop keeper" }], stock: ["Pot of flour"] },
         { name: "Food Store", currency: "coins", keepers: [{ id: 3, name: "Wydin" }], stock: ["Pot of flour"] }];
     const AT = { names: { "shop keeper": [LUMBRIDGE, KHAZARD], wydin: [WYDIN] }, shops: { "lumbridge general store": [LUMBRIDGE], "khazard general store": [KHAZARD], "food store": [WYDIN] } };
-    const make = (kinds = AT) => ({ shops: ({ item }) => LIST.filter(s => s.stock.some(i => i.toLowerCase() === String(item).toLowerCase())),
-        npcClusters: (kind, keys, near) => near.z === 0 ? keys.flatMap(k => kinds[kind]?.[k] ?? []).map(a => ({ ...a })) : [] });
+    const make = (kinds = AT) => (fakeSdk({ shops: ({ item }) => LIST.filter(s => s.stock.some(i => i.toLowerCase() === String(item).toLowerCase())),
+        npcClusters: (kind, keys, near) => near.z === 0 ? keys.flatMap(k => kinds[kind]?.[k] ?? []).map(a => ({ ...a })) : [] }));
     const find = (sdk, names, item) => nearestKeepers(sdk, names, { x: 3222, y: 3218, z: 0 }, {}, 0, item).map(k => k.keeper + "@" + k.at.x);
     assert.deepStrictEqual(find(make(), ["Shop keeper", "Wydin"], "Pot of flour"), ["Wydin@3014", "Shop keeper@2566"], "nearest first, and Lumbridge's has none");
     assert.deepStrictEqual(find(make(), ["Shop keeper"], "Bucket"), ["Shop keeper@3211"]);
@@ -176,9 +177,9 @@ test("a buy goes only to the shops that stock the item, not to every keeper of t
 });
 
 test("no shop is out of reach for its distance: only the route planner says so (Shantay's waterskins from the Grand Exchange, 504 tiles)", () => {
-    const { nearestKeepers } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { nearestKeepers } = require("./fixtures/source.cjs").player();
     const at = { shantay: [{ x: 3304, y: 3123, z: 0 }], sarah: [{ x: 3040, y: 3290, z: 0 }] };
-    const sdk = { npcClusters: (kind, keys, near) => kind === "names" && near.z === 0 ? keys.flatMap(k => at[k] ?? []) : [] }, here = { x: 3164, y: 3487, z: 0 };
+    const sdk = fakeSdk({ npcClusters: (kind, keys, near) => kind === "names" && near.z === 0 ? keys.flatMap(k => at[k] ?? []) : [] }), here = { x: 3164, y: 3487, z: 0 };
     const find = names => nearestKeepers(sdk, names, here, {}, 0, "Waterskin(4)").map(k => k.keeper);
     assert.deepEqual(find(["Shantay"]), ["Shantay"]);
     assert.deepEqual(find(["Shantay", "Sarah"]), ["Sarah", "Shantay"], "the nearest first");
@@ -187,9 +188,9 @@ test("no shop is out of reach for its distance: only the route planner says so (
 // Live 23 Dec 2026: Nurmof's pickaxe shop under Falador counted as 6,400 tiles away (its map is drawn that far north), so 20 of 120 new
 // accounts set out for Varlamore for an iron pickaxe.
 test("a shop underground is as far as the ground above it", () => {
-    const { nearestKeepers } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { nearestKeepers } = require("./fixtures/source.cjs").player();
     const at = { nurmof: [{ x: 2998, y: 9844, z: 0 }], toothy: [{ x: 1452, y: 3858, z: 0 }] };
-    const sdk = { npcClusters: (kind, keys, near) => kind === "names" && near.z === 0 ? keys.flatMap(k => at[k] ?? []) : [] };
+    const sdk = fakeSdk({ npcClusters: (kind, keys, near) => kind === "names" && near.z === 0 ? keys.flatMap(k => at[k] ?? []) : [] });
     const found = nearestKeepers(sdk, ["Toothy", "Nurmof"], { x: 3222, y: 3218, z: 0 }, {}, 0, "Iron pickaxe");
     assert.deepEqual(found.map(k => [k.keeper, k.d]), [["Nurmof", 224 + 226], ["Toothy", 1770 + 640]]);
     assert.equal(found[0].at.y, 9844, "it still walks to the shop itself");
@@ -198,14 +199,14 @@ test("a shop underground is as far as the ground above it", () => {
 
 // Live 23 Dec 2026: 23 of 120 went to Varrock's Sarah to browse Sarah's Farming shop, which is the other Sarah's.
 test("browsing a shop goes to the keeper of that shop, not to the nearest of the same name", () => {
-    const { nearestKeepers } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { nearestKeepers } = require("./fixtures/source.cjs").player();
     const VARROCK = { x: 3235, y: 3383, z: 0 }, FARM = { x: 3038, y: 3292, z: 0 };
     const at = { names: { sarah: [VARROCK, FARM] }, shops: { "sarah's farming shop.": [FARM] } }, here = { x: 3204, y: 3417, z: 0 };
-    const make = kinds => ({ npcClusters: (kind, keys, near) => near.z === 0 ? keys.flatMap(k => kinds[kind]?.[k] ?? []) : [] });
+    const make = kinds => (fakeSdk({ npcClusters: (kind, keys, near) => near.z === 0 ? keys.flatMap(k => kinds[kind]?.[k] ?? []) : [] }));
     const find = kinds => nearestKeepers(make(kinds), ["Sarah"], here, {}, 0, "browse", true, here, { shop: "Sarah's Farming shop." }).map(k => k.at.x);
     assert.deepEqual(find(at), [FARM.x]);
     assert.deepEqual(find({ names: at.names }), [VARROCK.x, FARM.x], "a map that cannot place the shop: by name");
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /nearestKeepers\(sdk, step\.keepers, here, places, now, "browse", policy\.wilderness, undefined, \{ shop: step\.shop \}\)/);
 });
 
@@ -229,7 +230,7 @@ test("a boat fare on the way to a place of work: out of the bank before it sets 
     assert.equal(go(step, far, 0, 19000, now + 3 * 3600 * 1000), step, "old news");
     assert.equal(Q.purseFor({ ...step, fare: 6800 }), 6800);
     assert.equal(Q.purseFor(step), 0);
-    const source = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const source = require("./fixtures/source.cjs").source();
     assert.match(source, /result\.fareAsked = Life\.fareAsked\(walk, area/);
     assert.match(source, /fares: Life\.faresAfter\(life\?\.fares, step\.fareAsked, /);
     assert.equal((source.match(/!result\.fareAsked && /g) ?? []).length + (source.match(/cutOff && !result\.fareAsked\)/g) ?? []).length, 3, 'its place is not given up on');
@@ -247,6 +248,6 @@ test("a quest's way refused for several reasons still gets the one item it asks 
 });
 
 test("a quest step's refused way is read with questWayItems", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const fare = Places\.questWayItems\(/);
 });

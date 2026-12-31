@@ -1,6 +1,7 @@
 "use strict";
 
 // What every part of questing uses: small reads, limits and the tables of quests a character plays for itself.
+const { bagItems } = require("./Bag.LivingPlayer");
 const Words = require("./Words.LivingPlayer");
 const Danger = require("./Danger.LivingPlayer");
 
@@ -239,7 +240,7 @@ function next({ quest: wanted = null, skip = () => false, done = () => false, ha
     return { ...base, do: "talk", npc: q.talk.npc, at: q.talk.at, prefer: q.talk.prefer };
 }
 const GUIDE_TRIES = 3, SAME_MENU_MOST = 3;
-const shows = (sdk, id) => { try { return (sdk.getVarbit?.(id) ?? 0) > 0; } catch { return false; } };
+const shows = (sdk, id) => { try { return (sdk.client.read.getVarbit?.(id) ?? 0) > 0; } catch { return false; } };
 // The combat check before a kill (owner, 2026-12-23): may it engage this target now, from what the client shows? sdk.canAttack answers for
 // players only. In single combat a target facing another player is theirs, and nobody starts a second fight; in multi neither matters. One that
 // faces an NPC (`interactingPlayer` false; the two are numbered apart) is nobody's: the Tower of Magic's souls on its mages.
@@ -255,7 +256,7 @@ const attackableNpc = n => (n.options ?? []).some(o => /^attack$/i.test(o ?? "")
  * something, so the fight is taken up again. A box that gave nothing is not tried again.
  */
 const FRIEND_HURT = 0.7, BANDAGES = /^bandages$/i, BANDAGES_AT_ONCE = 5, BANDAGES_AHEAD = 10, READY = /\bready to fight\b/i;
-const bandagesHeld = sdk => (sdk.getInventory() ?? []).filter(i => BANDAGES.test(i.name ?? "")).length;
+const bandagesHeld = sdk => (bagItems(sdk) ?? []).filter(i => BANDAGES.test(i.name ?? "")).length;
 /** Nothing to attack on it, where its options are seen at all (a brawler at his post before his turn, or kneeling there beaten). */
 const shut = n => Array.isArray(n.options) && !n.options.some(o => /^attack$/i.test(o ?? ""));
 /**
@@ -265,15 +266,15 @@ const shut = n => Array.isArray(n.options) && !n.options.some(o => /^attack$/i.t
  */
 const LEAD_FAR = 4, LEAD_RESTS = 4, LEAD_TALKS = 12;
 async function lead({ sdk, to, talk, most = 400 }) {
-    const off = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)), me = () => sdk.location(sdk.self()), mine = sdk.getPlayer?.()?.index;
+    const off = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)), me = () => sdk.client.read.location(sdk.client.read.self()), mine = sdk.client.read.getPlayer?.()?.index;
     // The follower the client is told of (varp 447, follower_npc: id << 16 | index), else whoever faces this player.
-    const told = sdk.getVarp?.(447) ?? -1, near = sdk.getNearbyNpcs?.({ radius: 10 }) ?? [];
+    const told = sdk.client.read.getVarp?.(447) ?? -1, near = sdk.client.read.getNearbyNpcs?.({ radius: 10 }) ?? [];
     const who = (told > 0 && near.find(n => n.index === (told & 0xffff))) || near.filter(n => mine != null && n.interactingIndex === mine).sort((a, b) => off(a, me()) - off(b, me()))[0];
     if (!who) return null;
     let still = 0, held = 0, talks = 0, last = who, was = me();
     for (let t = 0; t < most; t++) {
-        if (sdk.getDialog?.()) return { end: "talk", talks };
-        const them = (sdk.getNearbyNpcs?.({ radius: 15 }) ?? []).find(n => n.index === who.index), here = me();
+        if (sdk.client.read.getDialog?.()) return { end: "talk", talks };
+        const them = (sdk.client.read.getNearbyNpcs?.({ radius: 15 }) ?? []).find(n => n.index === who.index), here = me();
         if (!them) return { end: "gone", talks };
         still = off(them, last) ? 0 : still + 1; held = off(here, was) ? 0 : held + 1; last = them; was = here;
         const far = off(them, here);
@@ -281,10 +282,10 @@ async function lead({ sdk, to, talk, most = 400 }) {
             if (++talks > LEAD_TALKS) return { end: "stopped", talks };
             await talk(them); still = 0; continue;
         }
-        if (far > LEAD_FAR) sdk.write.walk(here.x, here.y, false);
-        else if (off(here, to)) sdk.write.walk(to.x, to.y, false);
+        if (far > LEAD_FAR) sdk.client.write.walk(here.x, here.y, false);
+        else if (off(here, to)) sdk.client.write.walk(to.x, to.y, false);
         if (held >= 20) return { end: "stuck", talks };
-        await sdk.waitForTicks(1);
+        await sdk.client.actions.waitForTicks(1);
     }
     return { end: "stuck", talks };
 }
@@ -342,7 +343,7 @@ function comesOff(step, worn = []) {
 }
 /** Takes one thing off, a full bag's spare food dropped for it. */
 async function takeOff({ sdk, actions, item }) {
-    if ((sdk.getInventory?.() ?? []).length >= 28) await Danger.dropFood({ sdk });
+    if ((bagItems(sdk) ?? []).length >= 28) await Danger.dropFood({ sdk });
     return Boolean((await actions.unequipItem(item))?.success);
 }
 /** The protection prayer against what `attacker` hits with, by the wiki's facts (`monsters`: sdk.data.db.monsters): null for one that hardly
@@ -354,13 +355,13 @@ const RESTORES = /^(?:prayer potion|super restore|sanfew serum)\(\d\)$/i, SIP_UN
 // ("Talk to the Cook, Hans, Father Aereck, and Bob in Lumbridge until one tells you about seeing a goblin"), its step only the first.
 const ROUND = { fairytale_i_growing_pains: { step: /^talk to 5 farmers\b/i, npcs: ["Frizzy Skernip", "Elstan", "Heskel", "Treznor", "Dreven", "Fayeth", "Dantaera"], prefer: [] }, the_lost_tribe: { step: /^talk to (?:hans|bob)\b|until one tells you about seeing/i, npcs: ["Bob", "Father Aereck", "Cook", "Hans"], prefer: ["do you know what happened in the castle cellar?", "do you know what happened in the cellar?"] } };
 /** "Have your cat catch 8 rats.": its own cat, let out of the bag if it is in there, is sent after them until the guide's step changes. Null when the step asks for no such thing. */
-const ownCat = sdk => { const me = sdk.getPlayer?.()?.index; return (sdk.getNearbyNpcs?.({ radius: 10 }) ?? []).find(n => n.interactingIndex === me && (n.options ?? []).includes("Chase")) ?? null; };
-const bagCats = sdk => sdk.getInventory().filter(i => CAT.test(i.name) && (i.options ?? i.actions ?? ["Drop"]).includes("Drop"));
+const ownCat = sdk => { const me = sdk.client.read.getPlayer?.()?.index; return (sdk.client.read.getNearbyNpcs?.({ radius: 10 }) ?? []).find(n => n.interactingIndex === me && (n.options ?? []).includes("Chase")) ?? null; };
+const bagCats = sdk => bagItems(sdk).filter(i => CAT.test(i.name) && (i.options ?? i.actions ?? ["Drop"]).includes("Drop"));
 /** Its cat (a grown one before a kitten), out of the bag to walk along behind it; its name, or null when one is out already or the bag holds none. */
 async function letOut(sdk) {
     const inBag = ownCat(sdk) ? null : bagCats(sdk).sort((a, b) => KITTEN.test(a.name) - KITTEN.test(b.name))[0];
     if (!inBag) return null;
-    sdk.useItem(inBag.slot, "Drop"); for (let t = 0; t < 5 && !ownCat(sdk); t++) await sdk.waitForTicks(1);
+    sdk.client.write.useItem(inBag.slot, "Drop"); for (let t = 0; t < 5 && !ownCat(sdk); t++) await sdk.client.actions.waitForTicks(1);
     return inBag.name;
 }
 const CAT = /\b(?:cat|kitten|hellcat|hell-kitten)$/i, KITTEN = /kitten$/i, CHASES_MOST = 16, CHASE_WAIT = 8;

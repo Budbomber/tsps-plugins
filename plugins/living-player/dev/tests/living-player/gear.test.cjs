@@ -1,6 +1,7 @@
 "use strict";
 
 // Gear upgrades per style: wear what it carries, take out what it banked, else buy or hunt, whichever costs it less.
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const G = require("../../../../living-player/src/Gear.LivingPlayer.js");
@@ -37,7 +38,7 @@ test("what it carries is worn, what it banked is taken out, before anything is b
 
 test("nothing it cannot wear, no members' item on a free world, nothing it cannot pay for, no step for a tiny gain", () => {
     const worn = { head: ironHelm };
-    assert.equal(G.next({ worn, candidates: [{ def: runeHelm, where: "shop", price: 20000 }], canWear: id => id !== 1163, coins: 1e6 }), null);
+    assert.equal(G.next(fakeSdk({ worn, candidates: [{ def: runeHelm, where: "shop", price: 20000 }], canWear: id => id !== 1163, coins: 1e6 })), null);
     assert.equal(G.next({ worn, candidates: [{ def: dragonMed, where: "ge", price: 50000 }], coins: 1e6, members: false }), null);
     assert.equal(G.next({ worn, candidates: [{ def: runeHelm, where: "ge", price: 20000 }], coins: 100 }), null);
     assert.equal(G.next({ worn: { head: runeHelm }, candidates: [{ def: { ...runeHelm, id: 9, name: "Rune helm (g)", bonuses: [0, 0, 0, -6, -2, 31, 32, 27, -1, 30, 0, 0, 0, 0] }, where: "carried" }] }), null);
@@ -91,20 +92,20 @@ test("ranged and magic: armour slots only (their weapons come with ammunition or
 test("gather: worn by slot, the bag and bank, coin shops at the item's value, the Exchange's quote, drop tables with the rest of their loot", () => {
     const defs = { 1153: { ...ironHelm, value: 154 }, 1163: { ...runeHelm, value: 20000 }, 1329: { ...mithScim, value: 1040 }, 526: { id: 526, name: "Bones", value: 1 }, 995: { id: 995, name: "Coins", value: 1 } };
     const ids = { "Rune full helm": 1163 };
-    const g = G.gather({ item: id => defs[id] ?? null, itemId: n => ids[n] ?? null, worn: [{ id: 1153 }], carried: [{ id: 1329 }, { id: 526 }], banked: [["Rune full helm", 1], ["Bones", 5]],
+    const g = G.gather(fakeSdk({ item: id => defs[id] ?? null, itemId: n => ids[n] ?? null, worn: [{ id: 1153 }], carried: [{ id: 1329 }, { id: 526 }], banked: [["Rune full helm", 1], ["Bones", 5]],
         shops: [{ keepers: [{ name: "Peksa" }], stock: [{ id: 1153 }] }, { currency: "Tokkul", keepers: ["Hur-Tel"], stock: [{ id: 1163 }] }],
         monsters: ["Fire giant"], drops: npc => npc === "Fire giant" ? [{ id: 1163, rarity: 1 / 128 }, { id: 995, rarity: 1 / 2 }, { id: 526, rarity: 1 }] : [],
-        gePrice: id => id === 1163 ? 21000 : null });
+        gePrice: id => id === 1163 ? 21000 : null }));
     assert.equal(g.worn.head.name, "Iron full helm");
     const where = g.candidates.map(c => c.def.name + "@" + c.where);
     assert.deepEqual(where.sort(), ["Iron full helm@shop", "Mithril scimitar@carried", "Rune full helm@bank", "Rune full helm@drop", "Rune full helm@ge"].sort(), "bones and coins are not worn; a Tokkul shop is not a coin shop");
     assert.equal(g.candidates.find(c => c.where === "drop").lootPerKill, 2, "half a coin and a bone per kill (1.5), rounded");
     assert.equal(g.candidates.find(c => c.where === "shop").price, 154);
-    assert.equal(G.gather({ item: id => defs[id] ?? null, itemId: () => null, shops: [{ keepers: ["Peksa"], stock: [{ id: 1153 }] }], failed: n => n === "Iron full helm" }).candidates.length, 0, "not what it lately failed to buy");
+    assert.equal(G.gather(fakeSdk({ item: id => defs[id] ?? null, itemId: () => null, shops: [{ keepers: ["Peksa"], stock: [{ id: 1153 }] }], failed: n => n === "Iron full helm" })).candidates.length, 0, "not what it lately failed to buy");
 });
 
 test("the plugin: gear before the old weapon upgrade, a hunt is a fight for the item, a failed gear step is noted", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     // A weapon in hand and room in the bag first; the gear list after them (live 2026-12-20: Mid 5).
     assert.match(src, /return Fighting\.readyOrder\(\{ upgrading, room, kitStep, arming, gearing \}\);/);
     const order = require("../../../../living-player/src/Fighting.LivingPlayer.js").readyOrder, buy = { do: "buy", item: "Dragon boots" }, whip = { do: "buy", item: "Abyssal whip" }, room = { do: "bank", items: ["Bow string"] };
@@ -122,7 +123,7 @@ test("the plugin: gear before the old weapon upgrade, a hunt is a fight for the 
 });
 
 test("gear and weapon upgrades are weighed with food in the bag (a fighter nearly always carries some)", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const gearing = fighting\?\.do === "fight" && !arming \? /);
     assert.match(src, /const upgrading = fighting\?\.do === "fight" && melee && !arming && !Gear\.fightsFirst\(Fighting\.combatLevel\(lv\), dressed\) \? Fighting\.upgrade/);
 });
@@ -131,18 +132,18 @@ test("armour it saw nowhere is priced on the Exchange from the market list, and 
     const Gear = require("../../../../living-player/src/Gear.LivingPlayer");
     assert.ok(Gear.MARKET.includes("Iron full helm") && Gear.MARKET.includes("Rune platebody"));
     const helm = { id: 1153, name: "Iron full helm", equipSlot: 0, bonuses: [0, 0, 0, -6, -2, 6, 7, 5, -1, 6, 0, 0, 0, 0] };
-    const { candidates } = Gear.gather({ item: id => (id === 1153 ? helm : null), itemId: () => 1153, market: [1153], gePrice: id => (id === 1153 ? 160 : null) });
+    const { candidates } = Gear.gather(fakeSdk({ item: id => (id === 1153 ? helm : null), itemId: () => 1153, market: [1153], gePrice: id => (id === 1153 ? 160 : null) }));
     assert.deepEqual(candidates.map(c => [c.where, c.price]), [["ge", 160]]);
-    assert.equal(Gear.gather({ item: id => (id === 1153 ? helm : null), itemId: () => 1153, gePrice: () => 160 }).candidates.length, 0, "without the market list it never looked");
+    assert.equal(Gear.gather(fakeSdk({ item: id => (id === 1153 ? helm : null), itemId: () => 1153, gePrice: () => 160 })).candidates.length, 0, "without the market list it never looked");
 });
 
 test("its best gear sets are kept: per style and slot the best it can wear now and the best it owns", () => {
     const Gear = require("../../../../living-player/src/Gear.LivingPlayer");
     const arm = (id, name, slot, d) => ({ id, name, equipSlot: Gear.SLOT[slot], bonuses: [0, 0, 0, 0, 0, d, d, d, 0, d, 0, 0, 0, 0] });
     const owned = [arm(1, "Bronze full helm", "head", 4), arm(2, "Iron full helm", "head", 6), arm(3, "Rune full helm", "head", 30), arm(4, "Bronze sq shield", "shield", 5)];
-    const keep = Gear.keepSet({ owned, canWear: id => id !== 3 });
+    const keep = Gear.keepSet(fakeSdk({ owned, canWear: id => id !== 3 }));
     assert.deepEqual([...keep].sort(), ["bronze sq shield", "iron full helm", "rune full helm"]);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const keepFor = n => keepForAccount\(n\) \|\| \(bestGear\.has\(/);
     assert.match(src, /if \(\["sell", "ge-sell"\]\.includes\(step\.do\) && \(step\.items \?\? \[\]\)\.some\(n => bestGear\.has/);
 });
@@ -200,12 +201,12 @@ test("a toy with no bonus at all is no weapon, however fast it swings (combat te
 // Live 2026-12-23: a Melee 1 bot spent its hour walking to shops for a cape behind the Legends' Guild's gate and spears that were not sold.
 test("after a purchase that failed it stops shopping for gear for a while: what it owns is still worn, and it goes to fight", () => {
     const items = { 1153: ironHelm, 1163: runeHelm };
-    const world = { item: id => items[id] ?? null, itemId: n => Object.values(items).find(d => d.name === n)?.id ?? null,
-        shops: [{ keepers: ["Peksa"], stock: [{ id: 1163 }] }], market: [1163], gePrice: () => 500 };
+    const world = fakeSdk({ item: id => items[id] ?? null, itemId: n => Object.values(items).find(d => d.name === n)?.id ?? null,
+        shops: [{ keepers: ["Peksa"], stock: [{ id: 1163 }] }], market: [1163], gePrice: () => 500 });
     const where = o => G.gather({ ...world, ...o }).candidates.map(c => c.where).sort();
     assert.deepEqual(where({ carried: [{ id: 1153 }] }), ["carried", "ge", "ge", "shop"]);
     assert.deepEqual(where({ carried: [{ id: 1153 }], resting: true }), ["carried"]);
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /resting: where => Places\.avoid\(places, GEAR_SHOPPING\[where\], now\)/);
     assert.match(src, /if \(step\.do === "buy"\) places = Places\.note\(places, GEAR_SHOPPING\[step\.via === "ge" \? "ge" : "shop"\], worked, now\);/);
 });
@@ -214,7 +215,7 @@ test("after a purchase that failed it stops shopping for gear for a while: what 
 // with the Exchange selling them all it had.
 test("a shop it could not get to leaves the Exchange, and an Exchange offer that failed leaves the shops", () => {
     const items = { 1163: runeHelm }, shops = [{ keepers: ["Peksa"], stock: [{ id: 1163 }] }];
-    const where = o => G.gather({ item: id => items[id] ?? null, itemId: () => 1163, shops, gePrice: () => 500, ...o }).candidates.map(c => c.where).sort();
+    const where = o => G.gather(fakeSdk({ item: id => items[id] ?? null, itemId: () => 1163, shops, gePrice: () => 500, ...o })).candidates.map(c => c.where).sort();
     assert.deepEqual(where({}), ["ge", "shop"]);
     assert.deepEqual(where({ failed: (n, by) => by === "shop" }), ["ge"], "this item in the shops");
     assert.deepEqual(where({ failed: (n, by) => by === "ge" }), ["shop"]);

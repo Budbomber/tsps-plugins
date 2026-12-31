@@ -72,10 +72,11 @@ Check that a gap is still there before you start; TSPS moves fast.
 
 ## Where things are
 
-`src/LivingPlayer.plugin.js` registers the script and runs each step. Everything else in `src/` is a part with one job, described in its first lines.
+`src/LivingPlayer.plugin.js` only registers the script, the settings and the handlers. `Play` runs a character from login to logout, `Live` takes it one step at a time, and the `Do` modules play the steps. Everything else in `src/` is a part with one job, described in its first lines.
 
 | You want to change | Look in |
 | --- | --- |
+| How one kind of step is played | `DoTrade`, `DoGather`, `DoMake`, `DoBuild`, `DoFight`, `DoQuest`, `DoSafety`; `Reaching` and `Nearest` (getting to the thing), `Options` (its click), `Timing` (the waits) |
 | What a character decides to do next | `Choices`, `Registry`, `Objectives`, `Progression`, `Goals`, `Agenda` |
 | Who it is and what it remembers | `Persona`, `Account`, `Memory`, `Journal`, `Places` |
 | How a quest step is read and played | `Words` (what the text asks for), `Helper` (the step), `QuestTalk`, `QuestThings`, `QuestWays`, `QuestFights`, `QuestPuzzles`, `Sneaking`; `QuestCore` is what they share |
@@ -137,4 +138,4 @@ Use a test server of your own, with nobody's real accounts on it. You need Node 
 - Update the README if an owner would notice the change.
 - Report a run that failed as failed. A gap written down is worth more than a claim nobody can repeat.
 
-Facts taken from the OSRS Wiki are under CC BY-NC-SA 3.0: keep the credit, and do not add data that may not be shared.
+Facts taken from the OSRS Wiki are by its contributors, under CC BY-NC-SA 3.0, for non-commercial use only: keep the credit, and do not add data that may not be shared.

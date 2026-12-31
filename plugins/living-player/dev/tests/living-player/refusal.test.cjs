@@ -75,12 +75,12 @@ test("the chooser treats the refused skill as blocked by the quest, not playable
 });
 
 test("the plan's wish reaches the live planner (a plan hands a character a goal as a parameter)", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Progression\.plan\(\{[\s\S]{0,900}wish: params\.wish \|\| null/);
 });
 
 test("TSPS's skill gate (read.skillMethods quests) puts the quest before the skill, with no refusal needed (live: Bot 5178)", () => {
-    const { withGates } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { withGates } = require("./fixtures/source.cjs").player();
     const world = { methods: skill => skill === "herblore" ? [{ name: "Guam leaf", quests: ["Druidic Ritual"] }, { name: "Attack potion", quests: ["Druidic Ritual"] }] : [{ name: "Logs" }] };
     const catalogue = [{ key: "quests/druidic-ritual", name: "Druidic Ritual", family: "quests" }, { key: "skills/herblore", name: "Herblore", family: "skills" }];
     const base = k => (k === "quests/x" ? ["quests/y"] : []);
@@ -92,7 +92,7 @@ test("TSPS's skill gate (read.skillMethods quests) puts the quest before the ski
 });
 
 test("a skill's gate is only the quests every method needs: one recipe's quest (Sanfew's Zogre, ogre arrows' Chompy) gates that recipe, not the skill", () => {
-    const { withGates } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { withGates } = require("./fixtures/source.cjs").player();
     const world = { methods: skill => ({
         herblore: [{ name: "Guam leaf", quests: ["Druidic Ritual"] }, { name: "Sanfew serum(4)", quests: ["Druidic Ritual", "Zogre Flesh Eaters"] }],
         fletching: [{ name: "Arrow shaft" }, { name: "Ogre arrow shaft", quests: ["Big Chompy Bird Hunting"] }],

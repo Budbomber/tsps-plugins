@@ -1,5 +1,6 @@
 "use strict";
 
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -219,7 +220,7 @@ test("nextInGuide offers the first unfinished quest whose prerequisites are done
 test("NPC clusters come from every floor, its own first (live: Bot 7547 at the castle bank upstairs found no shop keeper)", () => {
     const W = require("../../../../living-player/src/World.LivingPlayer.js");
     const asked = [];
-    const sdk = { npcClusters: (kind, keys, at) => { asked.push(at.z); return at.z === 0 ? [{ x: 3211, y: 3247, z: 0 }] : at.z === 2 ? [{ x: 3260, y: 3260, z: 2 }] : []; } };
+    const sdk = fakeSdk({ npcClusters: (kind, keys, at) => { asked.push(at.z); return at.z === 0 ? [{ x: 3211, y: 3247, z: 0 }] : at.z === 2 ? [{ x: 3260, y: 3260, z: 2 }] : []; } });
     const got = W.clusters(sdk, "names", ["shop keeper"], { x: 3209, y: 3220, z: 2 });
     assert.deepStrictEqual(asked, [0, 1, 2, 3]);
     assert.deepStrictEqual(got.map(a => a.z), [2, 0], "same floor 51 tiles off beats 27 tiles off two floors down");
@@ -228,14 +229,14 @@ test("NPC clusters come from every floor, its own first (live: Bot 7547 at the c
 
 test("a named NPC upstairs is found from the ground floor (live: Sanfew, Druidic Ritual)", () => {
     const W = require("../../../../living-player/src/World.LivingPlayer.js");
-    const sdk = { npcClusters: (kind, keys, at) => kind === "names" && keys[0] === "sanfew" && at.z === 1 ? [{ x: 2897, y: 3426, z: 1 }] : [] };
+    const sdk = fakeSdk({ npcClusters: (kind, keys, at) => kind === "names" && keys[0] === "sanfew" && at.z === 1 ? [{ x: 2897, y: 3426, z: 1 }] : [] });
     assert.deepStrictEqual(W.of(sdk).npcsNamed(["Sanfew"], { x: 2925, y: 3486, z: 0 }).map(a => [a.x, a.y, a.z]), [[2897, 3426, 1]]);
 });
 
 test("NPC clusters are static: a character asks the SDK the same question from the same tile once", () => {
     const World = require("../../../../living-player/src/World.LivingPlayer.js");
     let calls = 0;
-    const one = { npcClusters: (kind, keys, from) => { calls += 1; return from.z === 0 ? [{ x: 3230, y: 3295, z: 0, name: keys[0] }] : []; } };
+    const one = fakeSdk({ npcClusters: (kind, keys, from) => { calls += 1; return from.z === 0 ? [{ x: 3230, y: 3295, z: 0, name: keys[0] }] : []; } });
     const sdk = () => one;
     const here = { x: 3222, y: 3218, z: 0 };
     const a = World.clusters(sdk(), "names", ["chicken"], here);
@@ -255,18 +256,18 @@ test("NPC clusters are static: a character asks the SDK the same question from t
     World.clusters(sdk(), "names", ["chicken"], { ...here, x: 3240 });
     assert.strictEqual(calls, 12, "another part of the map");
     // Another character's SDK is asked for itself when no shared world data is given.
-    World.clusters({ npcClusters: one.npcClusters }, "names", ["chicken"], here);
+    World.clusters(fakeSdk({ npcClusters: one.npcClusters }), "names", ["chicken"], here);
     assert.strictEqual(calls, 16);
-    // Characters sharing the same world `data` object share static caches (clusters, objectSites, skillMethods).
-    const sharedData = {};
+    // Characters on one server share the static caches (clusters, objectSites, skillMethods).
     let siteCalls = 0, methodCalls = 0, sharedClusterCalls = 0;
-    const makeSdk = () => ({
+    const makeSdk = () => (fakeSdk({
         npcClusters: (kind, keys, from) => { sharedClusterCalls += 1; return from.z === 0 ? [{ x: 3230, y: 3295, z: 0, name: keys[0] }] : []; },
         objectSites: () => { siteCalls += 1; return [{ name: "Tree", id: 1276, x: 3225, y: 3220, z: 0 }]; },
         skillMethods: () => { methodCalls += 1; return [{ name: "Logs", level: 1 }]; },
-    });
-    const w1 = World.of(makeSdk(), sharedData);
-    const w2 = World.of(makeSdk(), sharedData);
+        obj: () => null, // the server's own cache
+    }));
+    const w1 = World.of(makeSdk());
+    const w2 = World.of(makeSdk());
     w1.npcsNamed(["Chicken"], here);
     w2.npcsNamed(["Chicken"], { ...here, x: 3224 });
     assert.strictEqual(sharedClusterCalls, 4, "shared world data reuses npcClusters across bots");
@@ -280,15 +281,15 @@ test("NPC clusters are static: a character asks the SDK the same question from t
 
 // The SDK's planRoute already shares one planning budget per tick among every bot. A second, fleet-wide queue of two in front of it
 // made 500 bots wait in line for routes (live 2026-12-21: about 7 steps per bot-hour), so each bot's search starts at once.
-test("rememberingRoutes starts every bot's route search at once, with no fleet-wide queue", async () => {
-    const Sdk = require("../../../../living-player/src/Sdk.LivingPlayer.js");
+test("the planner starts every bot's route search at once, with no fleet-wide queue", async () => {
+    const Routes = require("../../../../living-player/src/Routes.LivingPlayer.js");
     let active = 0;
     const release = [];
     const planRoute = () => new Promise(resolve => {
         active += 1;
         release.push(() => { active -= 1; resolve({ result: "planned", tiles: [] }); });
     });
-    const bots = Array.from({ length: 5 }, (_, i) => Sdk.rememberingRoutes(planRoute, () => "QueueBot-" + i, () => ({ x: 3222, y: 3218, z: 0 })));
+    const bots = Array.from({ length: 5 }, () => Routes.remembering({ search: planRoute, memory: Routes.memory(), here: () => ({ x: 3222, y: 3218, z: 0 }) }));
     const pending = bots.map((r, i) => r(3200 + i, 3200, 0));
     await new Promise(res => setImmediate(res));
     assert.equal(active, 5, "all five searches are in flight together");
@@ -299,7 +300,7 @@ test("rememberingRoutes starts every bot's route search at once, with no fleet-w
 // 25 December: the cache calls one hedge "Thorny hedge " and a method asked for by its name lost the space, so it was "not allowed" for good.
 test("methods: a row's name has no stray spaces", () => {
     const Worlds = require("../../../../living-player/src/World.LivingPlayer.js"), rows = [{ name: "Thorny hedge ", level: 56, kind: "make" }, { name: "Nice hedge", level: 60, kind: "make" }];
-    const world = Worlds.of({ skillMethods: () => rows });
+    const world = Worlds.of(fakeSdk({ skillMethods: () => rows }));
     assert.deepEqual(world.methods("construction").map(m => m.name), ["Thorny hedge", "Nice hedge"]);
     assert.equal(world.methods("construction")[1], rows[1], "every other row as it came");
 });

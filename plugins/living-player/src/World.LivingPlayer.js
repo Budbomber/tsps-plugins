@@ -42,18 +42,18 @@ const holderFor = data => {
 const SHORE = 3;
 const atSea = (sdk, s) => {
     try {
-        for (let dx = -SHORE; dx <= SHORE; dx++) for (let dy = -SHORE; dy <= SHORE; dy++) if (sdk.water({ x: s.x + dx, y: s.y + dy, z: s.z ?? 0 }) !== true) return false;
+        for (let dx = -SHORE; dx <= SHORE; dx++) for (let dy = -SHORE; dy <= SHORE; dy++) if (sdk.data.cache.water({ x: s.x + dx, y: s.y + dy, z: s.z ?? 0 }) !== true) return false;
         return true;
     } catch { return false; /* an SDK that cannot tell water */ }
 };
 const clusters = (sdk, kind, keys, here, sharedHolder = null) => {
-    if (!here) return sdk.npcClusters(kind, keys, here) ?? [];
+    if (!here) return sdk.data.server.npcClusters(kind, keys, here) ?? [];
     const key = kind + "|" + [].concat(keys ?? []).join(",");
     const holder = sharedHolder ?? holderFor(sdk?.data) ?? (sdk && (typeof sdk === "object" || typeof sdk === "function") ? sdk : null);
     const clusterCache = cacheFor(clusterCaches, holder);
     let known = clusterCache.get(key);
     if (!known || Date.now() >= known.until) {
-        const all = FLOORS.flatMap(z => sdk.npcClusters(kind, keys, { ...here, z }) ?? []);
+        const all = FLOORS.flatMap(z => sdk.data.server.npcClusters(kind, keys, { ...here, z }) ?? []);
         const rows = kind === "fishingSpots" ? all.filter(s => !atSea(sdk, s)) : all;
         if (clusterCache.size >= CLUSTERS_MOST) clusterCache.clear();
         known = { rows, until: Date.now() + (rows.length ? 60000 : 3000) };
@@ -79,10 +79,10 @@ const nearFirst = (find, { far = false, near = NEAR } = {}) => {
  */
 function stockists(sdk, item, here) {
     const at = new Map();
-    if (!item || typeof sdk?.shops !== "function") return at;
+    if (!item || typeof sdk?.data.db.shops !== "function") return at;
     const cache = cacheFor(staticCaches, holderFor(sdk.data) ?? sdk), key = "stockists:" + String(item).toLowerCase();
     try {
-        if (!cache.has(key)) cache.set(key, (sdk.shops({ item }) ?? []).filter(s => !s.currency || /^coins?$/i.test(s.currency))
+        if (!cache.has(key)) cache.set(key, (sdk.data.db.shops({ item }) ?? []).filter(s => !s.currency || /^coins?$/i.test(s.currency))
             .map(s => ({ shop: String(s.name).toLowerCase(), keepers: [...new Set((s.keepers ?? []).map(k => String(k?.name ?? k).toLowerCase()))] })));
         for (const { shop, keepers } of cache.get(key)) {
             const stands = clusters(sdk, "shops", [shop], here);
@@ -95,12 +95,8 @@ function stockists(sdk, item, here) {
 /** Two items go by one name: the one that does the job. A grapple with no rope on it (9418) is "Mith grapple" too, and no bow takes it. */
 const BY_NAME = { "mith grapple": 9419 };
 const idFor = name => BY_NAME[String(name ?? "").toLowerCase()] ?? null;
-function of(sdk, data = null) {
-    const call = (name, ...args) => {
-        const fn = sdk?.[name];
-        if (typeof fn !== "function") throw new Error("the player SDK has no " + name + " (Living Player needs the SDK catalogue: TSPS #8228 and after)");
-        return fn(...args);
-    };
+function of(sdk) {
+    const { data } = sdk;
     const sharedHolder = holderFor(data);
     const sharedCache = sharedHolder ? cacheFor(staticCaches, sharedHolder) : new Map();
     const localCache = new Map();
@@ -112,13 +108,13 @@ function of(sdk, data = null) {
         // By object id as well: a name can have more places nearby than `limit` (every prayer altar is an "Altar", as the astral one is).
         const only = ids?.length ? { id: [...ids] } : {};
         if (!here || !Number.isFinite(here.x) || !Number.isFinite(here.y)) {
-            return call("objectSites", { name, near: anyFloor ? { x: here?.x, y: here?.y } : here, limit, ...only });
+            return sdk.data.cache.objectSites({ name, near: anyFloor ? { x: here?.x, y: here?.y } : here, limit, ...only });
         }
         const nameKey = name instanceof RegExp ? "/" + name.source + "/" + name.flags : "s:" + String(name);
         const key = nameKey + "|" + (here.x >> 4) + "," + (here.y >> 4) + "," + (anyFloor ? "*" : (here.z ?? 0)) + "|" + limit + (only.id ? "|" + only.id.join(",") : "");
         let known = siteCache.get(key);
         if (!known || Date.now() >= known.until) {
-            const rows = call("objectSites", { name, near: anyFloor ? { x: here.x, y: here.y } : here, limit, ...only }) ?? [];
+            const rows = sdk.data.cache.objectSites({ name, near: anyFloor ? { x: here.x, y: here.y } : here, limit, ...only }) ?? [];
             if (siteCache.size >= SITES_MOST) siteCache.clear();
             known = { rows, until: Date.now() + (rows.length ? 60000 : 3000) };
             siteCache.set(key, known);
@@ -133,7 +129,7 @@ function of(sdk, data = null) {
     // Null when the SDK names no ids: unknown.
     const aggressors = () => onceStatic("aggressors", () => {
         try {
-            return (call("npcClusterKeys", "attackableNames") ?? []).flatMap(name => (typeof sdk?.monsters === "function" ? sdk.monsters({ npc: name }) ?? [] : [])
+            return (sdk.data.server.npcClusterKeys("attackableNames") ?? []).flatMap(name => (typeof sdk?.data.db.monsters === "function" ? sdk.data.db.monsters({ npc: name }) ?? [] : [])
                 .filter(m => m.aggressive && Number.isInteger(m.id)).map(m => ({ id: String(m.id), name, level: m.combatLevel })));
         } catch { return []; }
     });
@@ -142,7 +138,7 @@ function of(sdk, data = null) {
         if (!all.length) return null;
         if (!rows.length) return [];
         try {
-            const everywhere = (kind, keys) => FLOORS.flatMap(z => call("npcClusters", kind, [...new Set(keys)], { x: 3222, y: 3218, z }) ?? []);
+            const everywhere = (kind, keys) => FLOORS.flatMap(z => sdk.data.server.npcClusters(kind, [...new Set(keys)], { x: 3222, y: 3218, z }) ?? []);
             const fresh = everywhere("attackableNames", rows.map(r => r.name));
             return everywhere("ids", rows.map(r => r.id)).filter(a => fresh.some(b => (b.z ?? 0) === (a.z ?? 0) && near(a, b) <= 16));
         } catch { return null; }
@@ -151,7 +147,7 @@ function of(sdk, data = null) {
         /** What every character's world on one server has in common, to keep one of what is worked out from static facts; null elsewhere. */
         shared: sharedHolder === LIVE_WORLD_HOLDER ? LIVE_WORLD_HOLDER : null,
         /** Every method of a skill the level allows: `{ name, level, xp, tools, inputs, outputs, at, members, kind }`. */
-        methods: (skill, level = 99) => onceStatic("m:" + skill, () => call("skillMethods", { skill }).map(m => (m.name && m.name !== m.name.trim() ? { ...m, name: m.name.trim() } : m))).filter(m => (m.level ?? 1) <= level),
+        methods: (skill, level = 99) => onceStatic("m:" + skill, () => sdk.data.server.skillMethods({ skill }).map(m => (m.name && m.name !== m.name.trim() ? { ...m, name: m.name.trim() } : m))).filter(m => (m.level ?? 1) <= level),
         /** Placed objects by name (a string or RegExp), nearest first, on its floor (`anyFloor`: every floor): `{ name, id, x, y, z, distance }`. */
         sites: (name, here, limit = 8, opts = {}) => cachedSites(name, here, limit, opts),
         /**
@@ -169,15 +165,15 @@ function of(sdk, data = null) {
             const id = name => { try { return data?.cache?.loc?.("poh_" + name + "_portal") ?? null; } catch { return null; } };
             const towns = new Map(HOUSE_TOWNS.map(([town, name = town]) => [id(name), town]).filter(([portal]) => portal != null));
             if (!towns.size) return [];
-            return (call("objectSites", { name: "Portal", limit: 5000 }) ?? []).filter(s => towns.has(s.id)).map(s => ({ town: towns.get(s.id), id: s.id, x: s.x, y: s.y, z: s.z ?? 0 }));
+            return (sdk.data.cache.objectSites({ name: "Portal", limit: 5000 }) ?? []).filter(s => towns.has(s.id)).map(s => ({ town: towns.get(s.id), id: s.id, x: s.x, y: s.y, z: s.z ?? 0 }));
         }),
         /** NPCs that offer an option ("bank", "trade"), nearest first: `{ key, x, y, z, count, distance }`. */
         npcsOffering: (option, here) => {
-            if (!here || !Number.isFinite(here.x) || !Number.isFinite(here.y)) return call("npcClusters", "options", [option], here);
+            if (!here || !Number.isFinite(here.x) || !Number.isFinite(here.y)) return sdk.data.server.npcClusters("options", [option], here);
             const key = "opt|" + option + "|" + (here.z ?? 0);
             let known = offeringCache.get(key);
             if (!known || Date.now() >= known.until) {
-                const rows = call("npcClusters", "options", [option], here) ?? [];
+                const rows = sdk.data.server.npcClusters("options", [option], here) ?? [];
                 if (offeringCache.size >= CLUSTERS_MOST) offeringCache.clear();
                 known = { rows, until: Date.now() + (rows.length ? 60000 : 3000) };
                 offeringCache.set(key, known);
@@ -185,11 +181,11 @@ function of(sdk, data = null) {
             return known.rows.map(c => ({ ...c, distance: near(c, here) })).sort((a, b) => a.distance - b.distance);
         },
         /** Quests as the client lists them: `{ name, state, members, difficulty, requirements, startNpc }`. */
-        quests: () => once("quests", () => call("questStates")),
+        quests: () => once("quests", () => sdk.client.queries.questStates()),
         /** Diary tiers: `{ diary, name, tier, done, total, complete, claimed, tasks }`. */
-        diaries: () => once("diaries", () => call("diaryStates")),
+        diaries: () => once("diaries", () => sdk.client.queries.diaryStates()),
         /** The Agility courses a lap can be run on (`read.agilityCourses`): `{ key, name, level, obstacles: [{ index, objects }] }`. */
-        courses: () => onceStatic("courses", () => (typeof sdk?.agilityCourses === "function" ? sdk.agilityCourses() : null) ?? []),
+        courses: () => onceStatic("courses", () => (typeof sdk?.data.server.agilityCourses === "function" ? sdk.data.server.agilityCourses() : null) ?? []),
         /**
          * Where a course's first obstacle stands, from the map's object index (`read.nearestIndexedObject`): `{ x, y, z }` or null. Only a
          * found start is kept for the session: a failed lookup is asked again next time (seen live: a bot idled on "no start known
@@ -201,13 +197,13 @@ function of(sdk, data = null) {
             const start = (() => {
                 const first = Math.min(...course.obstacles.map(o => o.index));
                 const ids = course.obstacles.filter(o => o.index === first).flatMap(o => o.objects ?? []);
-                try { return call("nearestIndexedObject", call("self"), ids, () => true) ?? null; } catch { return null; }
+                try { return sdk.client.queries.nearestIndexedObject(sdk.client.read.self(), ids, () => true) ?? null; } catch { return null; }
             })();
             if (start) sharedCache.set(k, start);
             return start;
         },
         /** Every shop the game lists. */
-        allShops: () => onceStatic("shops:all", () => call("shops", {})),
+        allShops: () => onceStatic("shops:all", () => sdk.data.db.shops({})),
         /** NPC groups by name (lower case), nearest first: `{ key, x, y, z, count, distance }`. */
         // Every floor (seen live: Sanfew is upstairs in Taverley, and Druidic Ritual idled on "no Sanfew known on the map").
         npcsNamed: (names, here) => clusters(sdk, "names", names.map(n => String(n).toLowerCase()), here, sharedHolder),
@@ -232,13 +228,13 @@ function of(sdk, data = null) {
          * cluster (the SDK merges the keys asked for), only that something that strong lives there.
          */
         monstersNear: (at, minLevel, radius = 12) => {
-            const keys = onceStatic("ck:combatLevels", () => call("npcClusterKeys", "combatLevels") ?? []).filter(k => Number(k) >= minLevel);
+            const keys = onceStatic("ck:combatLevels", () => sdk.data.server.npcClusterKeys("combatLevels") ?? []).filter(k => Number(k) >= minLevel);
             if (!keys.length) return [];
             // Asked for every place a character weighs, by every character: the answer for the whole floor is kept a minute.
             const z = at.z ?? 0, key = "strong|" + minLevel + "|" + z;
             let known = offeringCache.get(key);
             if (!known || Date.now() >= known.until) {
-                const rows = call("npcClusters", "combatLevels", keys, { x: at.x, y: at.y, z }) ?? [];
+                const rows = sdk.data.server.npcClusters("combatLevels", keys, { x: at.x, y: at.y, z }) ?? [];
                 if (offeringCache.size >= CLUSTERS_MOST) offeringCache.clear();
                 known = { rows, until: Date.now() + (rows.length ? 60000 : 3000) };
                 offeringCache.set(key, known);
@@ -250,7 +246,7 @@ function of(sdk, data = null) {
          * them (static: `npcClusters("combatLevels")`): `{ x, y, z, count, distance }`. Where a weak target to train on is.
          */
         monstersUpTo: (at, maxLevel) => {
-            const keys = onceStatic("ck:combatLevels", () => call("npcClusterKeys", "combatLevels") ?? []).filter(k => Number(k) >= 1 && Number(k) <= maxLevel);
+            const keys = onceStatic("ck:combatLevels", () => sdk.data.server.npcClusterKeys("combatLevels") ?? []).filter(k => Number(k) >= 1 && Number(k) <= maxLevel);
             return keys.length ? clusters(sdk, "combatLevels", keys, at, sharedHolder) : [];
         },
         /**
@@ -261,12 +257,12 @@ function of(sdk, data = null) {
          */
         hunted: (at, level, radius = 10, min = level) => {
             const spots = onceStatic("hunters:" + level + ":" + min, () => {
-                const everywhere = (kind, keys) => FLOORS.flatMap(z => call("npcClusters", kind, keys, { x: 3222, y: 3218, z }) ?? []);
-                const own = (() => { try { return (call("npcClusterKeys", "hunters") ?? []).map(Number).filter(k => k > 0); } catch { return []; } })();
+                const everywhere = (kind, keys) => FLOORS.flatMap(z => sdk.data.server.npcClusters(kind, keys, { x: 3222, y: 3218, z }) ?? []);
+                const own = (() => { try { return (sdk.data.server.npcClusterKeys("hunters") ?? []).map(Number).filter(k => k > 0); } catch { return []; } })();
                 if (own.length) { const keys = own.filter(k => k >= min && level <= 2 * k).map(String); return keys.length ? everywhere("hunters", keys) : []; }
                 const exact = byOwnId(k => k >= min && level <= 2 * k);
                 if (exact) return exact;
-                const rows = (call("npcClusterKeys", "attackableNames") ?? []).map(name => ({ name, levels: (typeof sdk?.monsters === "function" ? sdk.monsters({ npc: name }) ?? [] : []).filter(m => m.aggressive && m.combatLevel >= min && level <= 2 * m.combatLevel).map(m => String(m.combatLevel)) })).filter(r => r.levels.length);
+                const rows = (sdk.data.server.npcClusterKeys("attackableNames") ?? []).map(name => ({ name, levels: (typeof sdk?.data.db.monsters === "function" ? sdk.data.db.monsters({ npc: name }) ?? [] : []).filter(m => m.aggressive && m.combatLevel >= min && level <= 2 * m.combatLevel).map(m => String(m.combatLevel)) })).filter(r => r.levels.length);
                 if (!rows.length) return [];
                 const strong = everywhere("combatLevels", [...new Set(rows.flatMap(r => r.levels))]);
                 return everywhere("attackableNames", rows.map(r => r.name)).filter(a => strong.some(b => b.z === a.z && near(a, b) <= 16));
@@ -278,48 +274,47 @@ function of(sdk, data = null) {
          * `npcClusters("hunters")`): the dark wizards south of Varrock to a new account. None on an SDK without that kind.
          */
         packs: level => onceStatic("packs:" + level, () => {
-            const keys = (() => { try { return (call("npcClusterKeys", "hunters") ?? []).map(Number); } catch { return []; } })().filter(k => k >= level + PACK_ABOVE && level <= 2 * k).map(String);
-            const spots = keys.length ? FLOORS.flatMap(z => call("npcClusters", "hunters", keys, { x: 3222, y: 3218, z }) ?? []) : byOwnId(k => k >= level + PACK_ABOVE && level <= 2 * k) ?? [];
+            const keys = (() => { try { return (sdk.data.server.npcClusterKeys("hunters") ?? []).map(Number); } catch { return []; } })().filter(k => k >= level + PACK_ABOVE && level <= 2 * k).map(String);
+            const spots = keys.length ? FLOORS.flatMap(z => sdk.data.server.npcClusters("hunters", keys, { x: 3222, y: 3218, z }) ?? []) : byOwnId(k => k >= level + PACK_ABOVE && level <= 2 * k) ?? [];
             return spots.filter(c => c.count >= PACK);
         }),
         /** The keys of an NPC cluster kind (static: `npcClusterKeys(kind)`), e.g. every "name:option" the map's NPCs offer. */
-        npcKeys: kind => onceStatic("ck:" + kind, () => call("npcClusterKeys", kind) ?? []),
+        npcKeys: kind => onceStatic("ck:" + kind, () => sdk.data.server.npcClusterKeys(kind) ?? []),
         /** The lower-case names of every attackable monster the map spawns (static: `npcClusterKeys("attackableNames")`), the form a fresh account sees. */
-        attackable: () => onceStatic("ck:attackableNames", () => call("npcClusterKeys", "attackableNames") ?? []),
+        attackable: () => onceStatic("ck:attackableNames", () => sdk.data.server.npcClusterKeys("attackableNames") ?? []),
         /** Shops by an item they stock or by name: `{ id, name, currency, keepers, stock }`. */
-        shops: query => onceStatic("s:" + JSON.stringify(query), () => call("shops", query)),
+        shops: query => onceStatic("s:" + JSON.stringify(query), () => sdk.data.db.shops(query)),
         // Who drops an item, as the wiki lists it (`read.drops`); an SDK before it answers none.
-        drops: query => onceStatic("d:" + JSON.stringify(query), () => typeof sdk?.drops === "function" ? sdk.drops(query) ?? [] : []),
+        drops: query => onceStatic("d:" + JSON.stringify(query), () => typeof sdk?.data.db.drops === "function" ? sdk.data.db.drops(query) ?? [] : []),
         /** The gates whose own type offers `option` (static: objectSites, locType): the cow field's pen gate, "Release". */
-        gatesOffering: option => onceStatic("gates:" + option, () => (call("objectSites", { name: "Gate", limit: 5000 }) ?? []).filter(s => (call("locType", s.id)?.actions ?? []).includes(option))),
+        gatesOffering: option => onceStatic("gates:" + option, () => (sdk.data.cache.objectSites({ name: "Gate", limit: 5000 }) ?? []).filter(s => (sdk.data.cache.locType(s.id)?.actions ?? []).includes(option))),
         /** A monster's wiki facts (sdk.data.db.monsters: combatLevel, aggressive, poisonous), by id or name; empty on an SDK without it. */
-        monsters: query => onceStatic("mo:" + JSON.stringify(query), () => typeof sdk?.monsters === "function" ? sdk.monsters(query) ?? [] : []),
+        monsters: query => onceStatic("mo:" + JSON.stringify(query), () => typeof sdk?.data.db.monsters === "function" ? sdk.data.db.monsters(query) ?? [] : []),
         /** A component's packed id by its cache name ("gravestone_generic:paybutton"; `sdk.data.cache.component`); null if unknown. */
         component: name => onceStatic("c:" + name, () => { try { return data?.cache?.component?.(name) ?? null; } catch { return null; } }),
         /** An item's id by its name as the game shows it ("Bronze axe"), from the cache's names (`sdk.data.cache.obj`); null if unknown. */
         itemId: name => onceStatic("i:" + name, () => {
             if (idFor(name)) return idFor(name);
             const key = String(name).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-            return data?.cache?.obj?.(key) ?? data?.items?.[key.toUpperCase()] ?? null;
+            return data.cache.obj(key) ?? null;
         }),
-        /** An item as a client knows it (`sdk.data.item`: name, bonuses, weapon tab, value; `ranged`: the ammunition a bow fires); null if unknown. */
-        item: id => Number.isInteger(id) ? onceStatic("it:" + id, () => data?.item?.(id) ?? null) : null,
+        /** An item as a client knows it (`sdk.data.db.item`: name, bonuses, weapon tab, value; `ranged`: the ammunition a bow fires); null if unknown. */
+        item: id => Number.isInteger(id) ? onceStatic("it:" + id, () => data.db.item(id) ?? null) : null,
         /**
          * What an item is worth in a shop, null when unknown. `item`'s `value` is the Exchange price (Pot of flour 94, 10 in a shop; a rune
          * axe 7,243, 12,800 in one): the shop's is worked out from high alchemy, always 60% of it (`sdk.data.db.itemValue`).
          */
         shopValue: id => Number.isInteger(id) ? onceStatic("sv:" + id, () => {
-            let alch = null;
-            try { alch = sdk?.itemValue?.(id)?.highAlch ?? null; } catch { alch = null; }
-            return alch === null ? data?.item?.(id)?.value ?? null : Math.max(1, Math.floor(alch / 0.6 + 1e-6));
+            const alch = data.db.itemValue(id)?.highAlch ?? null;
+            return alch === null ? data.db.item(id)?.value ?? null : Math.max(1, Math.floor(alch / 0.6 + 1e-6));
         }) : null,
-        /** Whether these combat levels, and the quests done (`questDone(name)`), meet an item's wear requirements (`sdk.data.canWearWithStats`); true when the SDK cannot say. */
+        /** Whether these combat levels, and the quests done (`questDone(name)`), meet an item's wear requirements (`sdk.data.server.canWearWithStats`); true when the SDK cannot say. */
         /**
          * The best tool of a kind ("axe", "pickaxe") among item ids it could get, that its levels let it use (`queries.bestTool` with
          * `among`, TSPS's tool tables); null when none, or when the SDK cannot answer for tools it does not hold (an answer outside the ids).
          */
-        bestTool: (kind, ids) => { try { const q = sdk?.queries?.bestTool ? sdk.queries : sdk; const id = q?.bestTool?.(call("self"), kind, { among: ids }) ?? null; return ids.includes(id) ? id : null; } catch { return null; } },
-        canWear: (levels, id, questDone = null) => { try { return data?.canWearWithStats ? data.canWearWithStats(STATS.map(k => levels[k] ?? (k === "hitpoints" ? 10 : 1)), id, questDone) !== false : true; } catch { return true; } },
+        bestTool: (kind, ids) => { const id = sdk.client.queries.bestTool(sdk.client.read.self(), kind, { among: ids }) ?? null; return ids.includes(id) ? id : null; },
+        canWear: (levels, id, questDone = null) => { try { return data.server.canWearWithStats(STATS.map(k => levels[k] ?? (k === "hitpoints" ? 10 : 1)), id, questDone) !== false; } catch { return true; } },
     };
 }
 
@@ -404,6 +399,6 @@ const floorCost = (a, here) => Math.max(Math.abs(a.x - here.x), Math.abs(a.y - h
  * The last `limit` lines the game itself told it, on whichever channel: much of what a click answers ("This trapdoor seems totally locked.")
  * comes as a typed message the client hides under Filtered, not as a plain game message. An NPC's or a player's line has a `from`.
  */
-const gameSays = (sdk, limit = 100) => (sdk.getChat?.({ types: ["game", "typed"] }) ?? []).filter(m => !m.from).slice(-limit);
+const gameSays = (sdk, limit = 100) => (sdk.client.read.getChat?.({ types: ["game", "typed"] }) ?? []).filter(m => !m.from).slice(-limit);
 
 module.exports = { idFor, gameSays, nearFirst, UNDER, underground, offSurface, floorCost, surface, of, fake, near, byFloor, clusters, stockists, FLOOR_TILES, levelOf, toolOrder };

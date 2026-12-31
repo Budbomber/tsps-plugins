@@ -3,6 +3,7 @@
 // else leave), and remembers where it happened so it works somewhere else next time, for longer each time it happens again (Places
 // streak). Pure; the player entry reads the client scene (NPCs in view: who they target, their combat level, its own hitpoints).
 
+const { bagItems } = require("./Bag.LivingPlayer");
 const lower = s => String(s ?? "").toLowerCase();
 const AREA = 8;
 
@@ -162,7 +163,7 @@ function died(messages = []) {
 
 /** Dead, waits up to eight ticks for the line that tells of the gravestone (TSPS sends it later than "Oh dear, you are dead!"). */
 async function graveSaid(sdk, said) {
-    for (let t = 0; t < 8 && died(said())?.kept === false; t++) await sdk.waitForTicks(1);
+    for (let t = 0; t < 8 && died(said())?.kept === false; t++) await sdk.client.actions.waitForTicks(1);
 }
 
 /** One line for the journal and the log: what attacked it, where, and what it did. */
@@ -251,7 +252,7 @@ async function wearAgain({ sdk, actions, wear, text = "" }) {
     if (!wear?.names?.length || Words.DISARM.test(text) || Words.takesOff(text, [{ id: 1, slot: 3, name: "weapon" }]).length) return null;
     const on = [];
     for (const name of wear.names) {
-        if (!(sdk.getInventory() ?? []).some(i => i.name === name)) continue;
+        if (!(bagItems(sdk) ?? []).some(i => i.name === name)) continue;
         await actions.equipItem(new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$"));
         on.push(name);
     }
@@ -262,18 +263,18 @@ async function wearAgain({ sdk, actions, wear, text = "" }) {
  * There may be no bank to be had (a crypt), and what lies in the stone is worth more. How many places that freed.
  */
 async function graveRoom({ sdk, actions }) {
-    const bag = () => sdk.getInventory() ?? [], had = bag().length;
+    const bag = () => bagItems(sdk) ?? [], had = bag().length;
     if (had < 28) return 0;
-    if (!(sdk.getEquipment?.() ?? []).length) for (const it of bag().filter(i => (i.options ?? []).some(o => /^(?:wear|wield)$/i.test(o ?? "")))) {
+    if (!(sdk.client.read.getEquipment?.() ?? []).length) for (const it of bag().filter(i => (i.options ?? []).some(o => /^(?:wear|wield)$/i.test(o ?? "")))) {
         await actions.equipItem(new RegExp("^" + it.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$"));
-        await sdk.waitForTicks(1);
+        await sdk.client.actions.waitForTicks(1);
     }
     if (bag().length >= 28) await dropFood({ sdk, most: 10 });
     return had - bag().length;
 }
 /** Food dropped for the room, `most` pieces of it and never the last four. */
 async function dropFood({ sdk, most = 1 }) {
-    for (const it of (sdk.getInventory() ?? []).filter(i => (i.options ?? []).some(o => /^eat$/i.test(o ?? ""))).slice(4).slice(0, most)) { sdk.useItem(it.slot, "Drop"); await sdk.waitForTicks(1); }
+    for (const it of (bagItems(sdk) ?? []).filter(i => (i.options ?? []).some(o => /^eat$/i.test(o ?? ""))).slice(4).slice(0, most)) { sdk.client.write.useItem(it.slot, "Drop"); await sdk.client.actions.waitForTicks(1); }
 }
 /** The grave after a step: a new death's, none once looted, gone or run out; Death's Office changes nothing about one it knows of. */
 function graveAfter(life, step, now = Date.now()) {

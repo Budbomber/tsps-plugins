@@ -103,7 +103,7 @@ async function buildPiece({ actions, step, sdk = null, timeoutTicks = 20 }) {
             r = await actions.buildFurniture(exactly(s.name), s.slot, { timeoutTicks });
             // Two spaces of one name in a room may take different things (a skill hall's Armour spaces): one of each other kind.
             for (const asked = new Set([r?.space?.id]); r?.success === false && r.reason === "not_built" && sdk;) {
-                const other = (sdk.getNearbyLocs?.({ radius: 60 }) ?? []).find(l => lower(l.name) === lower(s.name) && !asked.has(l.id) && (l.options ?? []).includes("Build"));
+                const other = (sdk.client.read.getNearbyLocs?.({ radius: 60 }) ?? []).find(l => lower(l.name) === lower(s.name) && !asked.has(l.id) && (l.options ?? []).includes("Build"));
                 if (!other) break;
                 asked.add(other.id);
                 await actions.dismissBlockingUI?.();
@@ -144,22 +144,22 @@ const BELOW = {
 };
 const belowFor = room => (lower(room) === "oubliette" ? BELOW.oubliette : BELOW.dungeon);
 const downBy = b => ({ piece: b.way, options: b.options });
-const floorOf = sdk => sdk.location(sdk.self())?.z ?? 1; // 0 is the floor below, 1 the ground
+const floorOf = sdk => sdk.client.read.location(sdk.client.read.self())?.z ?? 1; // 0 is the floor below, 1 the ground
 const FLOOR_TRIES = 6;
 
 /** Down the way in its house, its trapdoor opened first. `dig`: the room it leads to is built when there is none. "ok", or why not. */
 async function goDown({ sdk, actions, down, dig = false }) {
     for (let n = 0; n < FLOOR_TRIES && floorOf(sdk) > 0; n++) {
-        const way = (sdk.getNearbyLocs?.({ radius: 60 }) ?? []).find(l => lower(l.name) === lower(down.piece));
+        const way = (sdk.client.read.getNearbyLocs?.({ radius: 60 }) ?? []).find(l => lower(l.name) === lower(down.piece));
         if (!way) return "no " + down.piece + " in the house";
         const option = down.options.find(o => (way.options ?? []).includes(o));
         if (!option) return "no way down the " + down.piece;
         await actions.interactLoc(way, option, { timeoutTicks: 30 });
-        for (let t = 0; t < 4 && floorOf(sdk) > 0 && !sdk.getDialog?.(); t++) await sdk.waitForTicks(1);
-        if (floorOf(sdk) > 0 && sdk.getDialog?.()) {
+        for (let t = 0; t < 4 && floorOf(sdk) > 0 && !sdk.client.read.getDialog?.(); t++) await sdk.client.actions.waitForTicks(1);
+        if (floorOf(sdk) > 0 && sdk.client.read.getDialog?.()) {
             if (!dig) { await actions.navigateDialog(["No"], { timeoutTicks: 5 }); return "nothing below"; }
             await actions.navigateDialog(["Yes"], { timeoutTicks: 10 });
-            await sdk.waitForTicks(3);
+            await sdk.client.actions.waitForTicks(3);
         }
     }
     return floorOf(sdk) === 0 ? "ok" : "did not get down the " + down.piece;
@@ -167,10 +167,10 @@ async function goDown({ sdk, actions, down, dig = false }) {
 /** Up from the floor below, by the staircase or ladder there: the exit portal is on the ground. */
 async function goUp({ sdk, actions }) {
     for (let n = 0; n < FLOOR_TRIES && floorOf(sdk) === 0; n++) {
-        const up = l => (l.options ?? []).find(o => /^climb(-up)?$/i.test(o ?? "")), way = (sdk.getNearbyLocs?.({ radius: 60 }) ?? []).find(up);
+        const up = l => (l.options ?? []).find(o => /^climb(-up)?$/i.test(o ?? "")), way = (sdk.client.read.getNearbyLocs?.({ radius: 60 }) ?? []).find(up);
         if (!way) return "no way up";
         await actions.interactLoc(way, up(way), { timeoutTicks: 30 });
-        for (let t = 0; t < 4 && floorOf(sdk) === 0; t++) await sdk.waitForTicks(1);
+        for (let t = 0; t < 4 && floorOf(sdk) === 0; t++) await sdk.client.actions.waitForTicks(1);
     }
     return floorOf(sdk) > 0 ? "ok" : "still below";
 }

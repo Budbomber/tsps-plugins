@@ -1,4 +1,5 @@
 "use strict";
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert");
 const { STATUS, snapshot, verdict, shouldStop, tally } = require("../../../../living-player/src/Activity.LivingPlayer.js");
@@ -6,7 +7,7 @@ const { STATUS, snapshot, verdict, shouldStop, tally } = require("../../../../li
 test("a withdrawal after eating measures what arrived and ignores an empty acknowledgement", async () => {
     const A = require("../../../../living-player/src/Activity.LivingPlayer.js");
     const bag = [{ name: "Shrimps" }];
-    const sdk = { getInventory: () => bag, waitForTicks: async () => {} };
+    const sdk = fakeSdk({ getInventory: () => bag, waitForTicks: async () => {} });
     const same = snapshot({ inventory: bag });
     const empty = await A.received(sdk, "Shrimps", async () => ({ success: true }));
     assert.equal(empty.gained, 0);
@@ -182,13 +183,13 @@ test("recovery: a range upstairs is found from another floor, a blocked target t
     const Cooking = require("../../../../living-player/src/Cooking.LivingPlayer");
     const up = Cooking.rangesToTry({ here: { x: 3209, y: 3220, z: 2 }, questDone: () => true, sites: [{ name: "Cooking range", id: 114, x: 3212, y: 3215, z: 0 }] });
     assert.ok(up.length > 0, "ranges are found from floor 2");
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /async function reachableNear\(plan, tile, blocked = \(\) => false, beside = false\)[\s\S]{0,700}await plan\(/);
     assert.match(src, /tile = await reachableNear\(plan, tile, tileBlocked, tile\.beside === true\);/);
 });
 
 test("a blocked tile is never searched for: the map says a tree or a booth is no route's end (live 2026-12-18: 11-27 s per search)", async () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     const body = src.match(/async function reachableNear\(plan, tile, blocked = \(\) => false, beside = false\) \{[\s\S]*?\n\}\n/)[0];
     const routeEnd = r => r?.legs?.at?.(-1)?.tiles?.at?.(-1) ?? null;
     const reachableNear = new Function("routeEnd", body + "return reachableNear;")(routeEnd);
@@ -219,7 +220,7 @@ test("a blocked tile is never searched for: the map says a tree or a booth is no
 });
 
 test("a fishing spot with no way to it costs one search, not one for every tile round it (22 Dec: 7 new accounts stood in Al Kharid's bank for 40 minutes, 26 of 40 waiting behind them)", async () => {
-    const { shoreBeside } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { shoreBeside } = require("./fixtures/source.cjs").player();
     let asked = 0;
     const none = async () => { asked += 1; return { result: "no-route" }; };
     assert.strictEqual(await shoreBeside(none, { x: 10, y: 10 }, 0), null);
@@ -232,7 +233,7 @@ test("a fishing spot with no way to it costs one search, not one for every tile 
 });
 
 test("route helpers are awaited before their result is used (live 2026-12-17: `await byRoute(...).slice` threw)", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     const helpers = "byRoute|nearestBank|reachableNear|nearestByRoute|shoreBeside";
     // A call's own parentheses closed, then a member: `await helper(...).x` awaits the member, not the helper.
     const misuse = [...src.matchAll(new RegExp("await (" + helpers + ")\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\)\\.", "g"))].map(m => m[0].slice(0, 60));
@@ -262,7 +263,7 @@ test("a gather it left for its safety is unsafe, and the rocks are not blamed (l
     const coal = { do: "gather", products: ["Coal"], area: { name: "Coal rocks" } };
     assert.strictEqual(verdict(coal, s, s, { walk: "ok", gathered: "left: Jail guard" }).status, STATUS.UNSAFE);
     assert.strictEqual(verdict(coal, s, s, { walk: "ok", gathered: "ok" }).status, STATUS.FAILED);
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(!result\.fareAsked && !\/\^left: \/\.test\(String\(result\.gathered \?\? ""\)\)\) places = Places\.note\(places, step\.k, got > 0, now\);/);
 });
 
@@ -296,15 +297,15 @@ test("a shopkeeper or banker facing it is not an attack: the step's attacked che
     assert.deepStrictEqual(Danger.threats({ npcs: [shopkeeper], me }), [], "trading faces the shopkeeper: not a threat");
     assert.strictEqual(Danger.threats({ npcs: [shopkeeper, goblin], me }).length, 1);
     const fs = require("node:fs"), path = require("node:path");
-    const src = fs.readFileSync(path.join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     // Both snapshots of a step take the monster check, not getPlayer().inCombat (true while it faces anyone, or anyone faces it).
     assert.strictEqual((src.match(/Activity\.snapshot\(\{[^}]*inCombat: underAttack\(\) \}\)/g) ?? []).length, 2);
-    assert.doesNotMatch(src, /Activity\.snapshot\(\{[^}]*inCombat: Boolean\(sdk\.getPlayer/);
+    assert.doesNotMatch(src, /Activity\.snapshot\(\{[^}]*inCombat: Boolean\(sdk\.client\.read\.getPlayer/);
     assert.match(src, /const underAttack = \(\) => \{ try \{ return Danger\.threats\(/);
 });
 
 test("a walk's human jitter comes after the reachable tile is found, and only onto an open tile (live: Varrock East's counter)", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /tile = await reachableNear\(plan, tile, tileBlocked, tile\.beside === true\);\n(\s*\/\/.*\n)+\s*if \(tolerance >= 2\) \{ const d = \(\) => Math\.floor\(Math\.random\(\) \* 3\) - 1, moved = [^;]+; if \(!tileBlocked\(moved\)\) tile = moved; \}/);
     assert.strictEqual((src.match(/Math\.floor\(Math\.random\(\) \* 3\) - 1/g) ?? []).length, 1, "no jitter before it");
 });
@@ -319,7 +320,7 @@ test("a make method that gives no XP (an unfinished potion) is judged by its pro
 });
 
 test("a shop buy no keeper of which it can reach is set aside before any walk, decided again, and remembered for 30 minutes", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     // The check uses the buy's own keeper search and route check, before the re-decision for steps that cannot start.
     assert.match(src, /if \(step\.do === "buy" && step\.via === "shop" && \(session\.unreachable \?\? \[\]\)\.includes\(step\.item\)\) step = \{ do: "idle"[^\n]*\n\s+if \(step\.do === "buy" && step\.via === "shop" && step\.keepers\?\.length && \(session\.unreachable \?\? \[\]\)\.length < 6\) \{\n\s+const access = \{\};\n\s+const shops = nearestKeepers\(sdk, step\.keepers, here, places, now, step\.item, policy\.wilderness, undefined, access\);\n\s+const reach = await byRoute\(plan, shops[^\n]*\n\s+if \(!reach\.length\) \{\n\s+const unreachable = \[\.\.\.\(session\.unreachable \?\? \[\]\), step\.item\];\n\s+const next = await live\(ctx, observation, persona, life, account, \{ \.\.\.session, unreachable \}\);[\s\S]{0,3400}\n\s+if \(auto && catalogue && \(step\.do === "idle"/);
     // What it set aside is what buyFailed answers, and the note keeps it.
@@ -328,7 +329,7 @@ test("a shop buy no keeper of which it can reach is set aside before any walk, d
 });
 
 test("the items set aside are a list of their own (unreachableItems), and each set-aside step keeps what TSPS called best and the order tried", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /next\.unreachableItems = \[\.\.\.new Set\(\[\.\.\.\(access\.denied \? \[\] : unreachableToRemember\(\[\], step\.item, reach\)\), \.\.\.\(Array\.isArray\(next\.unreachableItems\) \? next\.unreachableItems : \[\]\)\]\)\];/);
     assert.match(src, /next\.setAside = \[\{ item: step\.item, forMethod: step\.forMethod \?\? null, best: step\.best, tried: step\.tried \}/);
     assert.doesNotMatch(src, /next\.unreachable = /);
@@ -487,7 +488,7 @@ test("F15: a literal item name matches itself, whole, and nothing like it", () =
         assert.ok(exactly(name).test(name.toUpperCase()), name);
         assert.ok(!exactly(name).test(not), name + " is not " + not);
     }
-    const { shelfCheck } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { shelfCheck } = require("./fixtures/source.cjs").player();
     const shop = (...items) => ({ items: items.map(([name, count]) => ({ name, count, price: 5 })) });
     const stocked = shelfCheck({ opened: true, shop: shop(["Potion 3", 5], ["Potion (3)", 2]), item: "Potion (3)" });
     assert.deepStrictEqual([stocked.stock.name, stocked.remember], ["Potion (3)", null], "stocked: nothing held against the shop");
@@ -498,19 +499,19 @@ test("F15: a literal item name matches itself, whole, and nothing like it", () =
 
 // Repair brief F14: the executor, on a bag and a spawn.
 const pickup = async ({ bag, item = "Feather", amount, walk = "ok", ground = [], blocked = () => false, sides = {} }) => {
-    const { fetchSpawn } = require("../../../../living-player/src/LivingPlayer.plugin.js"), A = require("../../../../living-player/src/Activity.LivingPlayer.js");
+    const { fetchSpawn } = require("./fixtures/source.cjs").player(), A = require("../../../../living-player/src/Activity.LivingPlayer.js");
     const clicks = [];
     const inventory = () => bag.map(i => ({ ...i }));
     const put = (name, n, stacks) => { const s = stacks && bag.find(i => i.name === name); if (s) s.amount += n; else bag.push({ name, amount: n }); };
     let side = null;
-    const actions = {
+    const actions = fakeSdk({
         pickupItem: async re => { clicks.push("pickup"); const at = ground.findIndex(g => re.test(g.name) && (!g.side || g.side === side)); if (at < 0) return { success: false, message: "none" }; const [g] = ground.splice(at, 1); put(g.gives ?? g.name, g.n ?? 1, g.stacks !== false); return { success: true }; },
         interactLoc: async () => { clicks.push("take"); return { success: false, message: "no object" }; },
         walkTo: async (x, y) => { side = x + "," + y; return { success: true }; },
-    };
+    });
     const step = { do: "fetch", item, amount, tile: { x: 10, y: 10, z: 0 } }, result = {};
     const before = A.snapshot({ inventory: inventory() });
-    await fetchSpawn({ sdk: { getInventory: inventory, waitForTicks: async () => {} }, actions, step, result, walk: async () => walk, blocked });
+    await fetchSpawn({ sdk: fakeSdk({ getInventory: inventory, waitForTicks: async () => {} }), actions, step, result, walk: async () => walk, blocked });
     return { result, clicks, verdict: A.verdict(step, before, A.snapshot({ inventory: inventory() }), result).status };
 };
 test("F14: a spawn pickup is judged by the units gained: a stack that grew is one click and a success", async () => {
@@ -531,7 +532,7 @@ test("F14: a spawn pickup is judged by the units gained: a stack that grew is on
 });
 
 // Repair brief T2: which walk is sent, with controlled places, budgets and recorded calls.
-const { sendWalk } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+const { sendWalk } = require("./fixtures/source.cjs").player();
 
 // Live 2026-12-23: 43 deaths among 120 new accounts read as "Stuck at (3222, 3218, 0)": the walk went on from the respawn in Lumbridge.
 test("a walk that ended in its death says so, and by what", () => {
@@ -546,8 +547,8 @@ test("a walk that ended in its death says so, and by what", () => {
 // Live 2026-12-23: Haunted Mine's way is a charter ship. The bot fetched the fare its walk asked for, and the walk then refused the ship again.
 test("a quest's walk whose only way is a charter ship pays for it; any other walk does not", async () => {
     const asked = [];
-    const actions = { walkTo: async (x, y, t, o) => { asked.push(Boolean(o.charters)); return o.charters ? { success: true }
-        : { success: false, reason: "needs_requirements", message: "The way to (3441, 9637, 0) is a charter ship to Port Phasmatys (COINS=1300): walkTo pays for it with { charters: true }" }; } };
+    const actions = fakeSdk({ walkTo: async (x, y, t, o) => { asked.push(Boolean(o.charters)); return o.charters ? { success: true }
+        : { success: false, reason: "needs_requirements", message: "The way to (3441, 9637, 0) is a charter ship to Port Phasmatys (COINS=1300): walkTo pays for it with { charters: true }" }; } });
     const how = { from: 0, to: 0, teleports: false, ticks: 500 }, go = pays => sendWalk({ run: null, actions, through: async () => null }, { tile: { x: 3441, y: 9637, z: 0 }, tolerance: 3, ms: 1e5, how, pays });
     assert.strictEqual(await go(true), "ok");
     assert.deepStrictEqual(asked, [false, true]);
@@ -564,7 +565,7 @@ const walked = async ({ at, to, left = Infinity, runes = false, ms, ...rest }) =
     const A = require("../../../../living-player/src/Activity.LivingPlayer.js"), calls = [];
     const budget = ms ?? A.walkMs(at, to);
     const run = async (id, args) => { calls.push({ by: id, x: args.tile.x, y: args.tile.y, tolerance: args.tolerance }); return "ok"; };
-    const actions = { walkTo: async (x, y, tolerance, o) => { calls.push({ by: "sdk", x, y, tolerance, z: o.z, ticks: o.timeoutTicks, teleports: Boolean(o.teleports) }); return { success: true }; } };
+    const actions = fakeSdk({ walkTo: async (x, y, tolerance, o) => { calls.push({ by: "sdk", x, y, tolerance, z: o.z, ticks: o.timeoutTicks, teleports: Boolean(o.teleports) }); return { success: true }; } });
     const out = await sendWalk({ run, actions, through: async () => null }, { tile: to, tolerance: 3, ms: budget, how: A.walkChoice({ at, to, ms: budget, leftMs: left, runes, ...rest }) });
     return { out, calls };
 };
@@ -636,7 +637,7 @@ test("a buy that failed at the shop says what the shop showed, coins or not", ()
 });
 
 test("a fishing spot is chosen by one search each, and one no route was found to is passed over for the next", async () => {
-    const { reachableSpot } = require("../../../../living-player/src/LivingPlayer.plugin.js");
+    const { reachableSpot } = require("./fixtures/source.cjs").player();
     const spots = [{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 3, y: 3 }, { x: 4, y: 4 }], asked = [];
     const answers = { 1: { result: "no-route", reason: "search-limit" }, 2: { result: "needs-requirements" }, 3: { result: "planned", legs: [{ kind: "walk", tiles: [{ x: 3, y: 5, z: 0 }] }] } };
     const plan = async (x, y, z, o) => { asked.push(x + ":" + o.reach); return answers[x] ?? null; };
@@ -658,11 +659,11 @@ test("a fishing spot out at sea, for ships, is not one to fish on foot", () => {
     // The sea is everything west of x = 100, and a pond's middle is no sea.
     const pond = t => Math.abs(t.x - 150) <= 2 && Math.abs(t.y - 50) <= 2;
     const row = (x, z = 0) => ({ key: "net", x, y: 50, z, count: 1, distance: 0 });
-    const sdk = { npcClusters: (kind, keys, at) => at.z ? [] : [row(60), row(98), row(150)], water: t => t.x < 100 || pond(t) };
+    const sdk = fakeSdk({ npcClusters: (kind, keys, at) => at.z ? [] : [row(60), row(98), row(150)], water: t => t.x < 100 || pond(t) });
     const xs = (kind, on = sdk) => World.clusters(on, kind, ["net"], { x: 100, y: 50, z: 0 }).map(s => s.x).sort((a, b) => a - b);
     assert.deepStrictEqual(xs("fishingSpots"), [98, 150]);
     assert.deepStrictEqual(xs("names"), [60, 98, 150], "only fishing spots");
-    assert.deepStrictEqual(xs("fishingSpots", { npcClusters: sdk.npcClusters }), [60, 98, 150], "an SDK that cannot tell water: all of them");
+    assert.deepStrictEqual(xs("fishingSpots", fakeSdk({ npcClusters: sdk.npcClusters })), [60, 98, 150], "an SDK that cannot tell water: all of them");
 });
 
 test("a long walk cut short by its time limit is on the way, not unreachable (22 Dec: ten of twelve quests held at Catherby, half way to Ardougne)", () => {
@@ -679,10 +680,10 @@ test("a long walk cut short by its time limit is on the way, not unreachable (22
 });
 
 test("the runner's snapshots say where it stood, or no walk is ever a leg of a journey", () => {
-    const src = require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     const shots = src.match(/Activity\.snapshot\(\{[^}]*\}\)/g) ?? [];
     assert.ok(shots.length >= 2);
-    for (const s of shots) assert.match(s, /at: sdk\.location\(sdk\.self\(\)\)/);
+    for (const s of shots) assert.match(s, /at: sdk\.client\.read\.location\(sdk\.client\.read\.self\(\)\)/);
 });
 
 // Live 2026-12-23: a questing run ended after 2 to 4 failed steps and was started again within a minute; the new run asked Quest Helper under
@@ -696,7 +697,7 @@ test("a give-up while questing on the plan's word goes on in the same run, a lim
     assert.equal(A.afterGiveUp({ activity: "auto", givenUp: 2, doing: "fishing" }), "hold");
     assert.equal(A.afterGiveUp({ givenUp: 3, doing: "fishing" }), "end");
     assert.equal(A.afterGiveUp({ activity: "auto", givenUp: 1, doing: null }), "end");
-    const src = fs.readFileSync(path.join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Activity\.afterGiveUp\(\{ activity: params\.activity, givenUp: givenUp \+ 1, doing \}\)/);
 });
 

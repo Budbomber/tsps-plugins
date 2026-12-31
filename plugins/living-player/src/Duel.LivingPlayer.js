@@ -2,7 +2,7 @@
 
 // What a fight will be like before it is fought, as a player with a damage calculator knows: damage a tick, ticks a kill, damage taken a
 // kill, food and kills a trip. Pure: the game's published formulas (Wiki: Damage per second/Melee, /Ranged, /Magic) over what a player can
-// look up: its levels, the items it wears (sdk.data.item: bonuses, attackSpeed) and the monster's stat block (sdk.data.db.monsters).
+// look up: its levels, the items it wears (sdk.data.db.item: bonuses, attackSpeed) and the monster's stat block (sdk.data.db.monsters).
 // An estimate of plain attacks: special mechanics, prayers, potions and set effects are not in it.
 
 const B = { stab: 0, slash: 1, crush: 2, magic: 3, ranged: 4, dStab: 5, dSlash: 6, dCrush: 7, dMagic: 8, dRanged: 9, strength: 10, rangedStrength: 11, magicDamage: 12 };
@@ -94,12 +94,12 @@ function judge({ levels = {}, worn = [], style = "melee", spell = null, food = 0
 }
 
 /**
- * `judge` from what the client knows: what it wears (getEquipment, sdk.data.item), the monster's facts (sdk.data.db.monsters), its spell's
+ * `judge` from what the client knows: what it wears (getEquipment, sdk.data.db.item), the monster's facts (sdk.data.db.monsters), its spell's
  * hardest hit (skillMethods) and the best of the `foods` it owns. `style` null: the one its weapon fights in. An SDK without the monsters'
  * stats, or a spell without its `maxHit`, gives no view, and the level decides as before.
  */
 function judgeFor({ sdk, world, levels = {}, style = null, spell = null, food = 0, foods = [] }) {
-    const worn = (sdk?.getEquipment?.() ?? []).filter(i => i?.id > 0).map(i => world.item(i.id)).filter(Boolean);
+    const worn = (sdk?.client.read.getEquipment?.() ?? []).filter(i => i?.id > 0).map(i => world.item(i.id)).filter(Boolean);
     const row = spell ? (world.methods("magic") ?? []).find(m => m.kind === "cast" && m.name === spell) : null;
     return judge({ levels, worn, style: style ?? Styles.styleOf(worn.find(d => d.equipSlot === WEAPON)) ?? "melee", food, heal: Math.max(LEAST_HEAL, ...foods.map(n => Food.heal(n))),
         spell: row?.maxHit ? { maxHit: row.maxHit, element: ELEMENT.exec(row.name)?.[1].toLowerCase() ?? null } : null, monstersOf: name => world.monsters({ npc: name }) ?? [] });

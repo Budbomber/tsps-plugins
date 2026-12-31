@@ -93,8 +93,8 @@ const picked = (r, before, after) => r?.success === false && r.reason === "caugh
 /** Walks up to the nearest loc `is` means when it is seen but further off than a click looks (`walk(tile, tolerance)`); whether it had to. */
 const CLICK_LOOKS = 12, SEEN = 50;
 async function nearTo({ sdk, walk, is }) {
-    const here = sdk.location(sdk.self()), off = l => Math.max(Math.abs(l.x - here.x), Math.abs(l.y - here.y));
-    const loc = (sdk.getNearbyLocs?.({ radius: SEEN }) ?? []).filter(is).sort((a, b) => off(a) - off(b))[0];
+    const here = sdk.client.read.location(sdk.client.read.self()), off = l => Math.max(Math.abs(l.x - here.x), Math.abs(l.y - here.y));
+    const loc = (sdk.client.read.getNearbyLocs?.({ radius: SEEN }) ?? []).filter(is).sort((a, b) => off(a) - off(b))[0];
     if (!loc || off(loc) <= CLICK_LOOKS) return false;
     await walk({ x: loc.x, y: loc.y, z: here.z ?? 0 }, 4);
     return true;

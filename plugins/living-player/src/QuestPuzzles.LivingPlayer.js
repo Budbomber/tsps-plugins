@@ -1,6 +1,7 @@
 "use strict";
 
 // Quests: locks, codes, tiles, pipes, wheels and the other puzzles.
+const { bagItems } = require("./Bag.LivingPlayer");
 const Words = require("./Words.LivingPlayer");
 const Danger = require("./Danger.LivingPlayer");
 const {
@@ -11,7 +12,7 @@ const {
 const DAIRY_MOST = 4, HERD_SPAN = 15;
 function dairyCows({ sdk, here, skip = () => false }) {
     let sites;
-    try { sites = sdk.objectSites?.({ name: /^dairy cow$/i, near: here }) ?? []; } catch { sites = []; }
+    try { sites = sdk.data.cache.objectSites?.({ name: /^dairy cow$/i, near: here }) ?? []; } catch { sites = []; }
     const out = [];
     for (const c of [...sites].sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))) {
         if (out.length < DAIRY_MOST && !skip(c) && !out.some(o => Math.max(Math.abs(o.x - c.x), Math.abs(o.y - c.y)) <= HERD_SPAN)) out.push({ x: c.x, y: c.y, z: c.z ?? 0 });
@@ -48,15 +49,15 @@ async function overAgain({ step, again, act }) {
  * new in the bag, or what it `uses` gone from it, and it is over. Not what is eaten or drunk meanwhile: that only leaves the bag, or a dose fewer.
  */
 async function untilWorked({ sdk, act, loc, uses = null }) {
-    const bag = () => { const held = new Map(); for (const i of sdk.getInventory?.() ?? []) held.set(i.id, { name: i.name, n: (held.get(i.id)?.n ?? 0) + (i.count ?? i.amount ?? 1) }); return held; };
-    const had = bag(), from = sdk.location(sdk.self());
+    const bag = () => { const held = new Map(); for (const i of bagItems(sdk) ?? []) held.set(i.id, { name: i.name, n: (held.get(i.id)?.n ?? 0) + (i.count ?? i.amount ?? 1) }); return held; };
+    const had = bag(), from = sdk.client.read.location(sdk.client.read.self());
     let over = false;
     const click = act().finally(() => { over = true; });
     click.catch(() => {});
     while (!over) {
-        await Promise.race([click, sdk.waitForTicks(1)]);
-        if (over || !Danger.threats({ npcs: sdk.getNearbyNpcs?.({ radius: 10 }) ?? [], me: sdk.getPlayer?.() ?? {} }).length) continue;
-        const at = sdk.location(sdk.self()), now = bag();
+        await Promise.race([click, sdk.client.actions.waitForTicks(1)]);
+        if (over || !Danger.threats({ npcs: sdk.client.read.getNearbyNpcs?.({ radius: 10 }) ?? [], me: sdk.client.read.getPlayer?.() ?? {} }).length) continue;
+        const at = sdk.client.read.location(sdk.client.read.self()), now = bag();
         if ((at?.z ?? 0) !== (from?.z ?? 0) || (uses != null && (now.get(uses)?.n ?? 0) < (had.get(uses)?.n ?? 0))
             || [...now].some(([id, i]) => i.n > (had.get(id)?.n ?? 0) && !/\(\d\)$|^vial$/i.test(i.name ?? ""))) return { success: true, result: "worked", message: "it worked", loc };
     }
@@ -70,7 +71,7 @@ const WALKS_MOST = 6, RUN_MOST = 80; // clicks for one walk; tiles a click's wai
  */
 async function walkedTo({ sdk, actions = null, act: click1, loc = null, uses = null }) {
     const act = loc ? () => untilWorked({ sdk, act: click1, loc, uses }) : click1;
-    const here = () => sdk.location(sdk.self());
+    const here = () => sdk.client.read.location(sdk.client.read.self());
     let click = null, moved = 0;
     // At what it clicked, however the wait ended: a foe on it never lets it stand idle, and a second click on a gate goes back through it.
     const there = at => click.loc && at && (at.z ?? 0) === (click.loc.z ?? 0) && Math.max(Math.abs(at.x - click.loc.x), Math.abs(at.y - click.loc.y)) <= 2;
@@ -78,17 +79,17 @@ async function walkedTo({ sdk, actions = null, act: click1, loc = null, uses = n
         const from = here();
         click = await act();
         // A warning on the way in (Shantay Pass's desert): the quest leads there, so yes, and what it lets happen.
-        if (click?.result === "interface" && actions?.answerWarning && sdk.getWarning?.()?.question) {
+        if (click?.result === "interface" && actions?.answerWarning && sdk.client.queries.getWarning?.()?.question) {
             const past = await actions.answerWarning(true);
-            await sdk.waitForTicks(5);
+            await sdk.client.actions.waitForTicks(5);
             return past?.success ? { ...click, result: "idle", message: String(click.message ?? "") + ", past the warning" } : past;
         }
         const to = here();
         moved = from && to ? Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) : 0;
-        if (click?.result !== "timeout" || sdk.getDialog?.() || !moved || moved > RUN_MOST || (from.z ?? 0) !== (to.z ?? 0) || there(to)) break;
+        if (click?.result !== "timeout" || sdk.client.read.getDialog?.() || !moved || moved > RUN_MOST || (from.z ?? 0) !== (to.z ?? 0) || there(to)) break;
     }
-    const shut = () => { try { return sdk.canReachObject?.(sdk.self(), click.loc) === false; } catch { return false; } };
-    if (click?.success && click.result === "idle" && click.loc && !moved && !sdk.getDialog?.() && shut()) return { ...click, success: false, reason: "cant_reach", message: "I can't reach that!" };
+    const shut = () => { try { return sdk.client.queries.canReachObject?.(sdk.client.read.self(), click.loc) === false; } catch { return false; } };
+    if (click?.success && click.result === "idle" && click.loc && !moved && !sdk.client.read.getDialog?.() && shut()) return { ...click, success: false, reason: "cant_reach", message: "I can't reach that!" };
     return click;
 }
 /**
@@ -101,12 +102,12 @@ async function walkedTo({ sdk, actions = null, act: click1, loc = null, uses = n
 const GRID_WORDS = /\bcross the grid by trial and error\b/i, GRID_FALL = 15, GRID_FALLS = 5;
 async function crossGrid({ sdk, actions, text, known = null, edible = () => false }) {
     if (!GRID_WORDS.test(String(text ?? ""))) return null;
-    const me = () => sdk.location(sdk.self()), hp = () => sdk.getPlayer?.()?.hitpoints ?? 99;
+    const me = () => sdk.client.read.location(sdk.client.read.self()), hp = () => sdk.client.read.getPlayer?.()?.hitpoints ?? 99;
     const gaps = new Set(known?.gaps), firm = new Set(known?.firm), falls = gaps.size;
     const out = (success, message) => ({ success, message, known: { gaps: [...gaps], firm: [...firm] } });
-    const until = async (done, most) => { for (let t = 0; t < most && !done(); t++) await sdk.waitForTicks(1); return done(); };
+    const until = async (done, most) => { for (let t = 0; t < most && !done(); t++) await sdk.client.actions.waitForTicks(1); return done(); };
     const area = () => {
-        const walls = (sdk.getNearbyLocs?.({ radius: 25 }) ?? []).filter(l => /^spear wall$/i.test(l.name ?? "")), ys = [...new Set(walls.map(l => l.y))].sort((a, b) => a - b);
+        const walls = (sdk.client.read.getNearbyLocs?.({ radius: 25 }) ?? []).filter(l => /^spear wall$/i.test(l.name ?? "")), ys = [...new Set(walls.map(l => l.y))].sort((a, b) => a - b);
         const xs = walls.filter(l => l.y === ys[0]).map(l => l.x).filter(x => walls.some(l => l.x === x && l.y === ys.at(-1)));
         return ys.length < 2 || xs.length < 3 ? null : { west: Math.min(...xs), east: Math.max(...xs), south: ys[0] + 1, columns: Math.floor((Math.max(...xs) - Math.min(...xs)) / 2), rows: Math.floor((ys.at(-1) - ys[0] - 1) / 2) };
     };
@@ -114,7 +115,7 @@ async function crossGrid({ sdk, actions, text, known = null, edible = () => fals
     if (!grid) return null;
     // Its own tile in a square: two in line are two steps apart, so no walk between neighbours treads on a third.
     const tile = ([c, r]) => ({ x: grid.east - 1 - 2 * c, y: grid.south + 2 * r });
-    const go = async ({ x, y }, most = 12) => { sdk.write.walk(x, y, false); return until(() => me().x === x && me().y === y, most); };
+    const go = async ({ x, y }, most = 12) => { sdk.client.write.walk(x, y, false); return until(() => me().x === x && me().y === y, most); };
     const below = () => Math.abs(me().x - grid.east) > 30 || Math.abs(me().y - grid.south) > 30;
     while (gaps.size - falls < GRID_FALLS) {
         const at = me(), column = Math.floor((grid.east - 1 - at.x) / 2), row = Math.floor((at.y - grid.south) / 2), inside = at.x < grid.east && at.x >= grid.west;
@@ -133,10 +134,10 @@ async function crossGrid({ sdk, actions, text, known = null, edible = () => fals
         if (!way) { gaps.clear(); firm.clear(); return out(false, "every square of the grid it could reach gave way: it starts over"); }
         const last = way.at(-1), over = last[0] >= grid.columns;
         for (let n = 0; !over && hp() <= 2 * GRID_FALL + 5 && n < 5; n++) {
-            const food = (sdk.getInventory() ?? []).find(i => edible(i));
+            const food = (bagItems(sdk) ?? []).find(i => edible(i));
             if (!food && hp() > GRID_FALL + 5) break;
             if (!food) return out(false, "a fall takes " + GRID_FALL + " hitpoints, and it has " + hp() + " and nothing to eat");
-            sdk.useItem(food.slot, "Eat"); await sdk.waitForTicks(3);
+            sdk.client.write.useItem(food.slot, "Eat"); await sdk.client.actions.waitForTicks(3);
         }
         if (!inside && !(await go({ x: grid.east, y: tile(way[0]).y }, 20))) return out(false, "could not get to the grid's edge");
         for (const square of inside ? way.slice(1) : way) {
@@ -148,7 +149,7 @@ async function crossGrid({ sdk, actions, text, known = null, edible = () => fals
             if (!over || square !== last) firm.add(square.join());
         }
         if (below()) {
-            const rocks = () => (sdk.getNearbyLocs?.({ radius: 15 }) ?? []).filter(l => (l.options ?? []).some(o => /^climb/i.test(o ?? ""))).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))[0];
+            const rocks = () => (sdk.client.read.getNearbyLocs?.({ radius: 15 }) ?? []).filter(l => (l.options ?? []).some(o => /^climb/i.test(o ?? ""))).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))[0];
             await until(rocks, 6);
             const out_ = rocks();
             if (out_) await actions.interactLoc(out_, out_.options.find(o => /^climb/i.test(o ?? "")), { timeoutTicks: 25 });
@@ -167,15 +168,15 @@ function pastMaze({ step, sites, fails = 0 }) {
     const { x, y, z = 0 } = pipes[fails % pipes.length] ?? {};
     return pipes.length ? { ...step, do: "qh-walk", at: { x, y, z } } : step;
 }
-const windowShut = (sdk, clicks) => typeof sdk.isInterfaceOpen === "function" && clicks.length > 0 && clicks.every(c => !sdk.isInterfaceOpen(c.id >>> 16));
+const windowShut = (sdk, clicks) => typeof sdk.client.read.isInterfaceOpen === "function" && clicks.length > 0 && clicks.every(c => !sdk.client.read.isInterfaceOpen(c.id >>> 16));
 /** The `n`th place to click down such a list (from 0): LIST_SPOTS of them over its whole length, then the top again. The rows above may be locked. */
 const LIST_SPOTS = 64;
-const rowSlot = (sdk, id, n) => Math.floor((n % LIST_SPOTS) * (Math.max(0, ...(sdk.getWidgetState?.(id)?.flags ?? []).map(f => f.to)) / LIST_SPOTS));
+const rowSlot = (sdk, id, n) => Math.floor((n % LIST_SPOTS) * (Math.max(0, ...(sdk.client.read.getWidgetState?.(id)?.flags ?? []).map(f => f.to)) / LIST_SPOTS));
 /** Waits until an NPC with `name` in its name is in view, as long as a bait lasts (a chompy looks four times in 100 ticks); whether it came. */
 const BAIT_LASTS = 110;
 async function waitCome({ sdk, name, most = BAIT_LASTS }) {
-    const here = () => (sdk.getNearbyNpcs?.({ radius: 20 }) ?? []).some(n => String(n.name ?? "").toLowerCase().split(/\s+/).includes(name));
-    for (let t = 0; !here(); t += 2) { if (t >= most) return false; await sdk.waitForTicks(2); }
+    const here = () => (sdk.client.read.getNearbyNpcs?.({ radius: 20 }) ?? []).some(n => String(n.name ?? "").toLowerCase().split(/\s+/).includes(name));
+    for (let t = 0; !here(); t += 2) { if (t >= most) return false; await sdk.client.actions.waitForTicks(2); }
     return true;
 }
 /**
@@ -210,35 +211,35 @@ function pushesTo({ mirror, me, facing, mark, shut = () => false, limit = () => 
  */
 const MARK_WAIT = 40, REFLECT_MOST = 400;
 async function reflect({ sdk, actions, name }) {
-    const all = () => (sdk.getNearbyNpcs?.({ radius: 15 }) ?? []).filter(n => (n.options ?? []).includes("Push"));
+    const all = () => (sdk.client.read.getNearbyNpcs?.({ radius: 15 }) ?? []).filter(n => (n.options ?? []).includes("Push"));
     const now = () => { const them = all(); return them.find(n => String(n.name ?? "").toLowerCase() === name) ?? them[0] ?? null; };
-    const near = g => { const at = sdk.location(sdk.self()); return Math.max(Math.abs(g.x - at.x), Math.abs(g.y - at.y)) <= 12; };
-    const refused = new Set(), start = sdk.tick();
-    let it = now(), facing = null, seen = null, quiet = sdk.tick();
+    const near = g => { const at = sdk.client.read.location(sdk.client.read.self()); return Math.max(Math.abs(g.x - at.x), Math.abs(g.y - at.y)) <= 12; };
+    const refused = new Set(), start = sdk.client.read.tick();
+    let it = now(), facing = null, seen = null, quiet = sdk.client.read.tick();
     if (!it) return { success: false, message: "no " + name + " to push in view" };
-    while ((it = now()) && sdk.tick() - start < REFLECT_MOST) {
-        const mark = (sdk.getGraphics?.({ sinceTick: sdk.tick() - 15 }) ?? []).filter(near).at(-1) ?? null;
+    while ((it = now()) && sdk.client.read.tick() - start < REFLECT_MOST) {
+        const mark = (sdk.client.read.getGraphics?.({ sinceTick: sdk.client.read.tick() - 15 }) ?? []).filter(near).at(-1) ?? null;
         if (mark) { quiet = mark.tick; seen = mark; }
-        else if (sdk.tick() - quiet > MARK_WAIT) return { success: false, message: "nothing marks where the next comes from" };
-        const mirror = { x: it.x, y: it.y }, me = sdk.location(sdk.self());
+        else if (sdk.client.read.tick() - quiet > MARK_WAIT) return { success: false, message: "nothing marks where the next comes from" };
+        const mirror = { x: it.x, y: it.y }, me = sdk.client.read.location(sdk.client.read.self());
         const limit = t => refused.has(t.x + "," + t.y);
-        const shut = t => (t.x !== mirror.x || t.y !== mirror.y) && sdk.tileBlocked?.(sdk.self(), { x: t.x, y: t.y, z: it.z ?? 0 }) === true;
+        const shut = t => (t.x !== mirror.x || t.y !== mirror.y) && sdk.client.queries.tileBlocked?.(sdk.client.read.self(), { x: t.x, y: t.y, z: it.z ?? 0 }) === true;
         const [to] = (seen && pushesTo({ mirror, me, facing, mark: seen, shut, limit })) ?? [];
-        if (!to) { await sdk.waitForTicks(1); continue; }
+        if (!to) { await sdk.client.actions.waitForTicks(1); continue; }
         const way = [to.x - mirror.x, to.y - mirror.y], from = { x: mirror.x - way[0], y: mirror.y - way[1] };
         if (me.x !== from.x || me.y !== from.y) {
             const walk = await actions.walkTo(from.x, from.y, 0, { z: it.z ?? 0, run: true, timeoutTicks: 8 }).catch(() => null);
-            const at = sdk.location(sdk.self());
-            if (at.x !== from.x || at.y !== from.y) { if (!walk?.success) await sdk.waitForTicks(1); continue; }
+            const at = sdk.client.read.location(sdk.client.read.self());
+            if (at.x !== from.x || at.y !== from.y) { if (!walk?.success) await sdk.client.actions.waitForTicks(1); continue; }
         }
         await actions.interactNpc(it, "Push", { timeoutTicks: 4 });
         const moved = () => { const n = now(); return !n || n.x !== mirror.x || n.y !== mirror.y; };
-        for (let t = 0; t < 3 && !moved(); t++) await sdk.waitForTicks(1);
+        for (let t = 0; t < 3 && !moved(); t++) await sdk.client.actions.waitForTicks(1);
         if (moved()) facing = way; else refused.add(to.x + "," + to.y);
     }
     return it ? { success: false, message: "the " + name + " did not turn enough of them back" } : { success: true, message: "turned back with the " + name };
 }
-// What its unfinished quests need, as the client's Quest Helper panel lists it (sdk.actions.questHelper: the overview's item
+// What its unfinished quests need, as the client's Quest Helper panel lists it (sdk.client.actions.questHelper: the overview's item
 // requirements, ids and quantities), kept in its notes (`cache`: questKey -> { at, done, items: [{ id, quantity }] }). The owner,
 // 2026-12-20: "shouldnt quest helper bridge tell the bots what they need to get?"; a player reads the same list before setting out.
 // How far a client's scene reaches each way (at least): Quest Helper judges a lever or door by the scene, near or far.
@@ -253,10 +254,10 @@ const scene = at => (at ? Math.min(...[at.x & 7, at.y & 7].map(o => Math.min(48 
 const RIDE = /\b(?:travel|ride|fly|sail|carpet|ship|boat|ferry|glider|balloon)\b/i, RIDE_STARTS = 8, RIDE_MOST = 200;
 async function rideOut({ sdk, text }) {
     if (!RIDE.test(String(text ?? ""))) return false;
-    const at = () => { const l = sdk.location(sdk.self()); return l.x + "," + l.y + "," + (l.z ?? 0); };
+    const at = () => { const l = sdk.client.read.location(sdk.client.read.self()); return l.x + "," + l.y + "," + (l.z ?? 0); };
     let last = at(), still = 0, rode = false;
     for (let t = 0; t < RIDE_MOST && still < RIDE_STARTS; t++) {
-        await sdk.waitForTicks(1);
+        await sdk.client.actions.waitForTicks(1);
         const now = at();
         if (now === last) still += 1; else { rode = true; still = 0; last = now; }
     }
@@ -275,28 +276,28 @@ const LOCK_TEXTS = { 298: { slots: [43, 44, 45, 46], enter: 56 } };
 async function turnLock({ sdk, text }) {
     const word = Words.lockWord(text);
     if (!word) return null;
-    const texts = LOCK_TEXTS[(sdk.getInterfaces?.() ?? []).find(i => LOCK_TEXTS[i.groupId])?.groupId];
-    const shown = (sdk.getInterfaces?.() ?? []).map(i => sdk.interfaceComponents?.(i.groupId) ?? []).find(c => c.filter(x => /_left$/.test(x.name)).length === word.length && (texts ? LOCK_TEXTS[c[0].uid >>> 16] : c.some(x => /enter$/.test(x.name))));
+    const texts = LOCK_TEXTS[(sdk.client.read.getInterfaces?.() ?? []).find(i => LOCK_TEXTS[i.groupId])?.groupId];
+    const shown = (sdk.client.read.getInterfaces?.() ?? []).map(i => sdk.client.read.interfaceComponents?.(i.groupId) ?? []).find(c => c.filter(x => /_left$/.test(x.name)).length === word.length && (texts ? LOCK_TEXTS[c[0].uid >>> 16] : c.some(x => /enter$/.test(x.name))));
     const side = end => shown.filter(x => x.name.endsWith(end)).sort((a, b) => (a.name < b.name ? -1 : 1));
     const group = shown ? shown[0].uid >>> 16 : 0;
-    const slots = texts ? texts.slots.map(c => group * 65536 + c) : shown ? LOCK_SLOTS.map(n => [...word].map((_, i) => sdk.varbit?.(n + (i + 1)))).find(ids => ids.every(id => id != null)) : null;
+    const slots = texts ? texts.slots.map(c => group * 65536 + c) : shown ? LOCK_SLOTS.map(n => [...word].map((_, i) => sdk.data.cache.varbit?.(n + (i + 1)))).find(ids => ids.every(id => id != null)) : null;
     if (!shown || !slots) return null;
-    const at = slot => (texts ? String(sdk.getWidgetText?.(slot) ?? "").replace(/<[^>]*>/g, "").trim().charCodeAt(0) - 64 : sdk.getVarbit(slot));
+    const at = slot => (texts ? String(sdk.client.read.getWidgetText?.(slot) ?? "").replace(/<[^>]*>/g, "").trim().charCodeAt(0) - 64 : sdk.client.read.getVarbit(slot));
     const left = side("_left"), right = side("_right");
     for (const [i, letter] of [...word].entries()) {
         const want = letter.charCodeAt(0) - 64;
         for (let n = 0; n < LOCK_LETTERS && at(slots[i]) !== want; n++) {
             const on = (want - at(slots[i]) + LOCK_LETTERS) % LOCK_LETTERS;
-            sdk.clickComponent((on <= LOCK_LETTERS / 2 ? right : left)[i].uid, 1);
-            await sdk.waitForTicks(1);
+            sdk.client.write.clickComponent((on <= LOCK_LETTERS / 2 ? right : left)[i].uid, 1);
+            await sdk.client.actions.waitForTicks(1);
         }
         if (at(slots[i]) !== want) return { success: false, message: "slot " + (i + 1) + " of the lock does not turn to " + letter };
     }
     // More than one part is named so (KURT's label "enter" is not its button "tribalenter"): each until the lock shuts.
     for (const x of shown.filter(x => (texts ? x.uid === group * 65536 + texts.enter : /enter$/.test(x.name))).sort((a, b) => b.name.length - a.name.length)) {
-        sdk.clickComponent(x.uid, 1);
-        await sdk.waitForTicks(2);
-        if (!(sdk.getInterfaces?.() ?? []).some(i => i.groupId === group)) return { success: true, message: "entered " + word };
+        sdk.client.write.clickComponent(x.uid, 1);
+        await sdk.client.actions.waitForTicks(2);
+        if (!(sdk.client.read.getInterfaces?.() ?? []).some(i => i.groupId === group)) return { success: true, message: "entered " + word };
     }
     return { success: false, message: "the lock stays shut on " + word };
 }
@@ -307,18 +308,18 @@ async function turnLock({ sdk, text }) {
 const PUZZLE_OPENS = 8;
 async function openPuzzle({ sdk, actions, worked, text, through }) {
     if (!worked) return null;
-    const there = () => (sdk.getNearbyLocs?.({ radius: 20 }) ?? []).filter(l => l.name && (l.options ?? []).some(o => o && !/^examine$/i.test(o)) && Math.max(Math.abs(l.x - worked.x), Math.abs(l.y - worked.y)) <= 1)
+    const there = () => (sdk.client.read.getNearbyLocs?.({ radius: 20 }) ?? []).filter(l => l.name && (l.options ?? []).some(o => o && !/^examine$/i.test(o)) && Math.max(Math.abs(l.x - worked.x), Math.abs(l.y - worked.y)) <= 1)
         .sort((a, b) => Math.hypot(a.x - worked.x, a.y - worked.y) - Math.hypot(b.x - worked.x, b.y - worked.y))[0];
-    const here = sdk.location(sdk.self());
+    const here = sdk.client.read.location(sdk.client.read.self());
     let loc = (here?.z ?? 0) === (worked.z ?? 0) ? there() : null;
     if (!loc) { await actions.walkTo(worked.x, worked.y, 2, { z: worked.z ?? 0, run: true }); loc = there(); }
     const target = "the puzzle at " + worked.x + "," + worked.y;
     if (!loc) return { target, click: { success: false, message: "nothing to open the puzzle from is at " + worked.x + "," + worked.y } };
-    const groups = () => (sdk.getInterfaces?.() ?? []).map(i => i.groupId), before = new Set(groups());
+    const groups = () => (sdk.client.read.getInterfaces?.() ?? []).map(i => i.groupId), before = new Set(groups());
     const act = () => walkedTo({ sdk, actions, act: () => actions.interactLoc(loc, Words.optionFor(text, loc.options), { timeoutTicks: 30 }) });
     const click = await through(await act(), act, loc);
     const opened = () => groups().some(g => !before.has(g));
-    for (let t = 0; t < PUZZLE_OPENS && !opened(); t++) await sdk.waitForTicks(1);
+    for (let t = 0; t < PUZZLE_OPENS && !opened(); t++) await sdk.client.actions.waitForTicks(1);
     return { target: loc.name + "@" + loc.x + "," + loc.y, click: opened() || click?.success === false ? click : { success: false, message: "the " + loc.name + " did not open a puzzle" } };
 }
 /** A door or trapdoor its click found locked, which offers Pick-lock: picked until it is open (one click keeps trying), up to `most` ticks. The loc as it is then, else null. */
@@ -327,9 +328,9 @@ async function pickLock({ sdk, actions, loc, messages = [], most = 60 }) {
     if (!pick || !messages.some(m => /\blocked\b/i.test(String(m?.text ?? "")))) return null;
     await actions.interactLoc(loc, pick, { timeoutTicks: 20 });
     for (let t = 0; t < most; t++) {
-        const now = (sdk.getNearbyLocs?.({ radius: 15 }) ?? []).find(l => l.x === loc.x && l.y === loc.y && (l.id === loc.id || l.name === loc.name));
+        const now = (sdk.client.read.getNearbyLocs?.({ radius: 15 }) ?? []).find(l => l.x === loc.x && l.y === loc.y && (l.id === loc.id || l.name === loc.name));
         if (now && !(now.options ?? []).includes(pick)) return now;
-        await sdk.waitForTicks(1);
+        await sdk.client.actions.waitForTicks(1);
     }
     return null;
 }
@@ -348,21 +349,21 @@ const READ_CODES = { the_heart_of_darkness: [
 ] };
 /** One of those locks up: reads its paper, opens the chest again and sends the code. Null with none up, no paper, or a page that does not say. */
 async function enterReadCode({ sdk, step }) {
-    const lock = READ_CODES[step?.quest]?.find(l => sdk.isInterfaceOpen?.(l.group)), paper = lock && (sdk.getInventory() ?? []).find(i => i.id === lock.paper);
+    const lock = READ_CODES[step?.quest]?.find(l => sdk.client.read.isInterfaceOpen?.(l.group)), paper = lock && (bagItems(sdk) ?? []).find(i => i.id === lock.paper);
     if (!paper) return null;
-    sdk.closeModal(); await sdk.waitForTicks(1);
-    sdk.useItem(paper.slot, "Read");
-    for (let t = 0; t < 5 && !sdk.isInterfaceOpen(lock.page); t++) await sdk.waitForTicks(1);
+    sdk.client.write.closeModal(); await sdk.client.actions.waitForTicks(1);
+    sdk.client.write.useItem(paper.slot, "Read");
+    for (let t = 0; t < 5 && !sdk.client.read.isInterfaceOpen(lock.page); t++) await sdk.client.actions.waitForTicks(1);
     const words = [];
-    if (sdk.isInterfaceOpen(lock.page)) for (let c = lock.from; c <= lock.to; c++) words.push(...[...String(sdk.getWidgetText(lock.page * 65536 + c) ?? "").matchAll(/<col=faf9f6>([a-z]+)/gi)].map(m => m[1]));
-    sdk.closeModal(); await sdk.waitForTicks(1);
+    if (sdk.client.read.isInterfaceOpen(lock.page)) for (let c = lock.from; c <= lock.to; c++) words.push(...[...String(sdk.client.read.getWidgetText(lock.page * 65536 + c) ?? "").matchAll(/<col=faf9f6>([a-z]+)/gi)].map(m => m[1]));
+    sdk.client.write.closeModal(); await sdk.client.actions.waitForTicks(1);
     const digits = words.length === 4 ? lock.code(words) : [-1];
     if (digits.includes(-1)) return null;
-    sdk.write.interactLoc(...lock.chest);
-    for (let t = 0; t < 8 && !sdk.isInterfaceOpen(lock.group); t++) await sdk.waitForTicks(1);
-    if (!sdk.isInterfaceOpen(lock.group)) return null;
+    sdk.client.write.interactLoc(...lock.chest);
+    for (let t = 0; t < 8 && !sdk.client.read.isInterfaceOpen(lock.group); t++) await sdk.client.actions.waitForTicks(1);
+    if (!sdk.client.read.isInterfaceOpen(lock.group)) return null;
     const code = Number(digits.join(""));
-    sdk.write.countDialog(code); await sdk.waitForTicks(2);
+    sdk.client.write.countDialog(code); await sdk.client.actions.waitForTicks(2);
     return code;
 }
 async function enterCode({ sdk, step }) {
@@ -370,9 +371,9 @@ async function enterCode({ sdk, step }) {
 }
 /** The code of the lock that is up, where the step's words are for it; null otherwise. */
 async function padCode({ sdk, step }) {
-    const pad = [KEYPADS[step?.quest] ?? []].flat().find(p => p.step.test(String(step.why ?? "")) && sdk.isInterfaceOpen?.(p.group));
+    const pad = [KEYPADS[step?.quest] ?? []].flat().find(p => p.step.test(String(step.why ?? "")) && sdk.client.read.isInterfaceOpen?.(p.group));
     if (!pad) return null;
-    sdk.write.countDialog(pad.code); await sdk.waitForTicks(2);
+    sdk.client.write.countDialog(pad.code); await sdk.client.actions.waitForTicks(2);
     return pad.code;
 }
 // A safe with a dial of numbered buttons (The Feud's, behind the mayor's picture): its button for 1, the others after it. A turn within three ticks of the last is lost.
@@ -381,11 +382,11 @@ const DIALS = { the_feud: { group: 330, one: 3, turn: 4 } };
 async function dialSafe({ sdk, step }) {
     const safe = DIALS[step?.quest], code = /\benter the code ((?:\d, ?)+\d)\b/i.exec(String(step?.why ?? ""))?.[1]?.match(/\d/g).map(Number);
     if (!safe || !code) return null;
-    const up = () => Boolean(sdk.isInterfaceOpen?.(safe.group));
-    for (let t = 0; t < 5 && !up(); t++) await sdk.waitForTicks(1);
+    const up = () => Boolean(sdk.client.read.isInterfaceOpen?.(safe.group));
+    for (let t = 0; t < 5 && !up(); t++) await sdk.client.actions.waitForTicks(1);
     if (!up()) return null;
-    for (const digit of code) { sdk.clickComponent(safe.group * 65536 + safe.one + digit - 1, 1); await sdk.waitForTicks(safe.turn); }
-    for (let t = 0; t < 12 && up(); t++) await sdk.waitForTicks(1); // it swings open and is emptied
+    for (const digit of code) { sdk.client.write.clickComponent(safe.group * 65536 + safe.one + digit - 1, 1); await sdk.client.actions.waitForTicks(safe.turn); }
+    for (let t = 0; t < 12 && up(); t++) await sdk.client.actions.waitForTicks(1); // it swings open and is emptied
     return { success: !up(), message: "dials " + code.join(", ") };
 }
 // The cell's lock in King's Ransom (kr_picklock): four tumblers, 0 to 5 high, one chosen at a time. `at`: the first tumbler's height, the others after it.
@@ -393,36 +394,36 @@ const TUMBLERS = { group: 588, first: 20, up: 12, down: 13, check: 14, at: 3901,
 /** Sets each tumbler to the height the step's words give ("Tumbler 1: 3.") and tries the lock; null with none given, or no lock up. */
 async function pickTumblers({ sdk, step }) {
     const heights = [...String(step?.why ?? "").matchAll(/\btumbler \d: (\d)/gi)].map(m => Number(m[1])), lock = TUMBLERS;
-    if (heights.length !== 4 || !sdk.isInterfaceOpen?.(lock.group)) return null;
-    const press = async part => { sdk.clickComponent(lock.group * 65536 + part, 1); await sdk.waitForTicks(1); };
+    if (heights.length !== 4 || !sdk.client.read.isInterfaceOpen?.(lock.group)) return null;
+    const press = async part => { sdk.client.write.clickComponent(lock.group * 65536 + part, 1); await sdk.client.actions.waitForTicks(1); };
     for (const [i, height] of heights.entries()) {
-        const at = () => sdk.getVarbit(lock.at + i);
+        const at = () => sdk.client.read.getVarbit(lock.at + i);
         if (at() === height) continue;
         await press(lock.first + i);
-        for (let n = 0; n <= lock.top && at() !== height && sdk.getVarbit(lock.chosen) === i + 1; n++) await press(at() < height ? lock.up : lock.down);
+        for (let n = 0; n <= lock.top && at() !== height && sdk.client.read.getVarbit(lock.chosen) === i + 1; n++) await press(at() < height ? lock.up : lock.down);
     }
     await press(lock.check);
-    for (let t = 0; t < 5 && sdk.isInterfaceOpen(lock.group); t++) await sdk.waitForTicks(1);
-    return { success: !sdk.isInterfaceOpen(lock.group), message: "sets the tumblers to " + heights.join(", ") };
+    for (let t = 0; t < 5 && sdk.client.read.isInterfaceOpen(lock.group); t++) await sdk.client.actions.waitForTicks(1);
+    return { success: !sdk.client.read.isInterfaceOpen(lock.group), message: "sets the tumblers to " + heights.join(", ") };
 }
 // A Kingdom Divided's two riddles of Rose's (varbit 12296 is the quest): the lock in the Forthos Ruins, whose digits are under four stone
 // piles, and the five statues by the Legless Faun, pressed in the order its panel names (12306.. hold which one was pressed when).
 const ROSE = { quest: "a_kingdom_divided", stage: 12296, piles: { R: [1678, 3567], O: [1670, 3575], S: [1672, 3571], E: [1680, 3576] }, pile: 42446, vines: 42444, lock: 42445,
     pillar: 42449, wall: 42450, names: 42448, pressed: [12306, 12307, 12308, 12309, 12312], cities: [["Hosidius", 42452], ["Arceuus", 42451], ["Shayzien", 42455], ["Lovakengj", 42453], ["Piscarilius", 42454]] };
 async function roseRiddles({ sdk, actions, step, walk }) {
-    const stage = () => sdk.getVarbit(ROSE.stage) ?? 0, here = () => sdk.location(sdk.self()), by = (x, y) => Boolean(here()) && apart(here(), { x, y }) <= 20;
+    const stage = () => sdk.client.read.getVarbit(ROSE.stage) ?? 0, here = () => sdk.client.read.location(sdk.client.read.self()), by = (x, y) => Boolean(here()) && apart(here(), { x, y }) <= 20;
     const lock = stage() >= 46 && stage() < 50 && by(1674, 3575), statues = stage() >= 70 && stage() < 74 && by(1775, 3682);
     if (step?.quest !== ROSE.quest || (!lock && !statues)) return null;
     const failed = message => ({ success: false, message });
-    const until = async (done, ticks = 10) => { for (let t = 0; t < ticks && !done(); t++) await sdk.waitForTicks(1); return Boolean(done()); };
-    const quiet = async () => { for (let t = 0; t < 6 && sdk.getDialog?.(); t++) { sdk.continueDialog(); await sdk.waitForTicks(1); } };
+    const until = async (done, ticks = 10) => { for (let t = 0; t < ticks && !done(); t++) await sdk.client.actions.waitForTicks(1); return Boolean(done()); };
+    const quiet = async () => { for (let t = 0; t < 6 && sdk.client.read.getDialog?.(); t++) { sdk.client.write.continueDialog(); await sdk.client.actions.waitForTicks(1); } };
     const click = async (id, at = null) => {
         await quiet();
-        const loc = (sdk.getNearbyLocs?.({ radius: 20 }) ?? []).find(l => l.id === id && (!at || (l.x === at[0] && l.y === at[1])));
+        const loc = (sdk.client.read.getNearbyLocs?.({ radius: 20 }) ?? []).find(l => l.id === id && (!at || (l.x === at[0] && l.y === at[1])));
         if (loc) await actions.interactLoc(loc, (loc.options ?? []).find(Boolean), { timeoutTicks: 30 });
         return Boolean(loc);
     };
-    const words = () => String(sdk.getDialog?.()?.text ?? "").replace(/<[^>]*>/g, " ");
+    const words = () => String(sdk.client.read.getDialog?.()?.text ?? "").replace(/<[^>]*>/g, " ");
     // A click may be lost to a step not yet ended: three of each.
     const tries = async one => { for (let t = 0; t < 3; t++) if (await one()) return true; return false; };
     if (lock) {
@@ -437,8 +438,8 @@ async function roseRiddles({ sdk, actions, step, walk }) {
         }
         if (!await through(true)) return failed("no way in through the vines");
         const opened = await tries(async () => {
-            if (!await click(ROSE.lock) || !await until(() => sdk.getPrompt?.()?.kind === "amount")) return stage() >= 50;
-            sdk.write.countDialog(Number(Object.values(code).join("")));
+            if (!await click(ROSE.lock) || !await until(() => sdk.client.read.getPrompt?.()?.kind === "amount")) return stage() >= 50;
+            sdk.client.write.countDialog(Number(Object.values(code).join("")));
             return until(() => stage() >= 50);
         });
         await quiet();
@@ -450,12 +451,12 @@ async function roseRiddles({ sdk, actions, step, walk }) {
     const named = () => { const said = words(); return ROSE.cities.map((c, i) => [said.indexOf(c[0]), i + 1]).filter(([k]) => k >= 0).sort((a, b) => a[0] - b[0]).map(([, n]) => n); };
     if (!await tries(async () => await click(ROSE.names) && await until(() => named().length === ROSE.cities.length) && Boolean(order = named()))) return failed("the panel names no order");
     if (!await up(false)) return failed("no way down the wall");
-    const pressed = () => ROSE.pressed.map(v => sdk.getVarbit(v) ?? 0).filter(Boolean);
+    const pressed = () => ROSE.pressed.map(v => sdk.client.read.getVarbit(v) ?? 0).filter(Boolean);
     // Begun wrong, the rest are pressed as well: all five spring back.
     for (let n = 0; n < 15 && stage() < 74; n++) {
         const was = pressed(), next = order.find(c => !was.includes(c));
-        if (!await click(ROSE.cities[next - 1][1]) || !await until(() => sdk.getDialog?.()?.options?.length)) continue;
-        sdk.clickDialog(Math.max(0, sdk.getDialog().options.findIndex(o => /^press it in/i.test(String(o.text ?? o)))));
+        if (!await click(ROSE.cities[next - 1][1]) || !await until(() => sdk.client.read.getDialog?.()?.options?.length)) continue;
+        sdk.client.write.clickDialog(Math.max(0, sdk.client.read.getDialog().options.findIndex(o => /^press it in/i.test(String(o.text ?? o)))));
         await until(() => pressed().length !== was.length || stage() >= 74);
     }
     await quiet();
@@ -469,28 +470,28 @@ async function roseRiddles({ sdk, actions, step, walk }) {
 const LOCK = { group: 285, letter: 43, left: 47, right: 48, enter: 56 };
 async function letterLock({ sdk, text }) {
     const word = /\banswer is ([a-z]{4})\b/i.exec(String(text ?? ""))?.[1].toUpperCase();
-    if (!word || !sdk.isInterfaceOpen?.(LOCK.group)) return null;
+    if (!word || !sdk.client.read.isInterfaceOpen?.(LOCK.group)) return null;
     const uid = child => (LOCK.group << 16) | child, off = i => {
-        const shown = String(sdk.getWidgetText?.(uid(LOCK.letter + i)) ?? "").trim().toUpperCase();
+        const shown = String(sdk.client.read.getWidgetText?.(uid(LOCK.letter + i)) ?? "").trim().toUpperCase();
         return /^[A-Z]$/.test(shown) ? (word.charCodeAt(i) - shown.charCodeAt(0) + 26) % 26 : null;
     };
     for (let i = 0; i < word.length; i++) {
         for (let turns = 0; off(i) && turns < 30; turns++) {
-            sdk.clickComponent(uid((off(i) <= 13 ? LOCK.right : LOCK.left) + 2 * i), 1);
-            await sdk.waitForTicks(1);
+            sdk.client.write.clickComponent(uid((off(i) <= 13 ? LOCK.right : LOCK.left) + 2 * i), 1);
+            await sdk.client.actions.waitForTicks(1);
         }
         if (off(i) !== 0) return { success: false, message: "letter " + (i + 1) + " of the lock did not turn to " + word[i] };
     }
-    sdk.clickComponent(uid(LOCK.enter), 1);
-    await sdk.waitForTicks(3);
+    sdk.client.write.clickComponent(uid(LOCK.enter), 1);
+    await sdk.client.actions.waitForTicks(3);
     return { success: true, message: "entered " + word };
 }
 /** The parts by name of the pipe screen the words speak of ("Connect the pipes as marked"), or null when it is not open. */
 function pipeParts(sdk, text) {
     if (!/\bconnect the pipes\b/i.test(String(text ?? ""))) return null;
-    for (const { groupId, type } of sdk.getInterfaces?.() ?? []) {
+    for (const { groupId, type } of sdk.client.read.getInterfaces?.() ?? []) {
         if (type === 1) continue;
-        const parts = new Map((sdk.interfaceComponents?.(groupId) ?? []).map(c => [String(c.name ?? "").split(":").pop(), c.uid]));
+        const parts = new Map((sdk.client.read.interfaceComponents?.(groupId) ?? []).map(c => [String(c.name ?? "").split(":").pop(), c.uid]));
         if (parts.has("inletam")) return parts;
     }
     return null;
@@ -506,8 +507,8 @@ async function joinPipes({ sdk, text }) {
     if (!parts) return null;
     for (const [from, to] of PIPES) {
         const pipe = parts.get("connection" + from + "_" + to + "_l");
-        if (pipe != null && sdk.isWidgetHidden?.(pipe) === false) continue;
-        for (const end of [from, to]) { sdk.clickComponent(parts.get("inlet" + end + "m"), 1); await sdk.waitForTicks(2); }
+        if (pipe != null && sdk.client.read.isWidgetHidden?.(pipe) === false) continue;
+        for (const end of [from, to]) { sdk.client.write.clickComponent(parts.get("inlet" + end + "m"), 1); await sdk.client.actions.waitForTicks(2); }
     }
     return pipesOpen(sdk, text) ? { success: false, message: "the junction box is still open" } : { success: true, message: "joined the pipes" };
 }
@@ -518,17 +519,17 @@ async function joinPipes({ sdk, text }) {
 const GRID = { group: 624, squares: (624 << 16) | 2, first: 7811, right: [0, 0, 1, 0, 4, 1, 3, 0, 4, 3, 0, 1, 0, 3, 4, 3, 3, 1, 1, 4, 2, 0, 2, 2, 2, 3, 2, 0, 0, 1, 3, 4, 4, 0, 1, 2] };
 const GRID_CLICKS = 5; // for a square, which is right after two at most
 async function alignGrid({ sdk }) {
-    const open = () => (sdk.getInterfaces?.() ?? []).some(i => i.groupId === GRID.group);
+    const open = () => (sdk.client.read.getInterfaces?.() ?? []).some(i => i.groupId === GRID.group);
     if (!open()) return null;
     for (const [i, right] of GRID.right.entries()) {
         for (let n = 0; n < GRID_CLICKS && open(); n++) {
-            const now = sdk.getVarbit(GRID.first + i) ?? 0, off = right === 4 ? now % 2 : (right - now + 4) % 4;
+            const now = sdk.client.read.getVarbit(GRID.first + i) ?? 0, off = right === 4 ? now % 2 : (right - now + 4) % 4;
             if (!off) break;
-            sdk.clickComponentWithOption(GRID.squares, off === 3 ? 2 : 1, i);
-            await sdk.waitForTicks(1);
+            sdk.client.write.clickComponentWithOption(GRID.squares, off === 3 ? 2 : 1, i);
+            await sdk.client.actions.waitForTicks(1);
         }
     }
-    await sdk.waitForTicks(1);
+    await sdk.client.actions.waitForTicks(1);
     return open() ? { success: false, message: "the power grid is still open" } : { success: true, message: "aligned the power grid" };
 }
 /**
@@ -550,27 +551,27 @@ function starsFor(columns, rows) {
     return from(0, columns);
 }
 async function starLock({ sdk }) {
-    const open = () => Boolean(sdk.isInterfaceOpen?.(STARS.group));
+    const open = () => Boolean(sdk.client.read.isInterfaceOpen?.(STARS.group));
     if (!open()) return null;
-    const sums = first => Array.from({ length: STARS.size }, (_, i) => Number.parseInt(sdk.getWidgetText?.((STARS.group << 16) | (first + i)), 10));
+    const sums = first => Array.from({ length: STARS.size }, (_, i) => Number.parseInt(sdk.client.read.getWidgetText?.((STARS.group << 16) | (first + i)), 10));
     const stars = starsFor(sums(STARS.columns), sums(STARS.rows));
     if (stars === null) return { success: false, message: "no way to star the lock" };
     for (let n = 0; n < STARS.rounds && open(); n++) for (let slot = 0; slot < STARS.size ** 2 && open(); slot++) {
-        const bit = 1 << slot, starred = Boolean((sdk.getVarp(STARS.starred) ?? 0) & bit), want = Boolean(stars & bit);
+        const bit = 1 << slot, starred = Boolean((sdk.client.read.getVarp(STARS.starred) ?? 0) & bit), want = Boolean(stars & bit);
         if (starred === want) continue;
         // A cross is wiped first; a star too many becomes a cross, which counts for nothing.
-        for (let clicks = want && ((sdk.getVarp(STARS.crossed) ?? 0) & bit) ? 2 : 1; clicks > 0; clicks--) { sdk.clickComponentWithOption((STARS.group << 16) | STARS.grid, 1, slot); await sdk.waitForTicks(1); }
+        for (let clicks = want && ((sdk.client.read.getVarp(STARS.crossed) ?? 0) & bit) ? 2 : 1; clicks > 0; clicks--) { sdk.client.write.clickComponentWithOption((STARS.group << 16) | STARS.grid, 1, slot); await sdk.client.actions.waitForTicks(1); }
     }
-    for (let t = 0; t < 5 && open(); t++) await sdk.waitForTicks(1);
+    for (let t = 0; t < 5 && open(); t++) await sdk.client.actions.waitForTicks(1);
     return open() ? { success: false, message: "the lock is still shut" } : { success: true, message: "opened the mausoleum's lock" };
 }
 /** The window a goblin potion opens ("Select your goblin"): any will do, confirmed. Quest Helper knows it by words the client writes itself. */
 const GOBLIN = { group: 739, confirm: 30 };
 async function becomeGoblin({ sdk }) {
-    const open = () => (sdk.getInterfaces?.() ?? []).some(i => i.groupId === GOBLIN.group);
+    const open = () => (sdk.client.read.getInterfaces?.() ?? []).some(i => i.groupId === GOBLIN.group);
     if (!open()) return null;
-    sdk.clickComponent((GOBLIN.group << 16) | GOBLIN.confirm, 1);
-    for (let t = 0; t < 6 && open(); t++) await sdk.waitForTicks(1);
+    sdk.client.write.clickComponent((GOBLIN.group << 16) | GOBLIN.confirm, 1);
+    for (let t = 0; t < 6 && open(); t++) await sdk.client.actions.waitForTicks(1);
     return open() ? { success: false, message: "the goblin window is still open" } : { success: true, message: "became a goblin" };
 }
 /**
@@ -580,15 +581,15 @@ async function becomeGoblin({ sdk }) {
  */
 const PICTURE = { group: 253, levers: [8, 9, 10, 11], done: 12, disks: [3541, 3542, 3543, 3544] }, HOLES = { group: 252, square: 9, cross: 10, triangle: 11, circle: 12, star: 13 };
 async function oldLock({ sdk, text }) {
-    const click = async (group, child, gone) => { sdk.write.clickComponent((group << 16) | child, 1); for (let t = 0; t < 5 && !gone(); t++) await sdk.waitForTicks(1); return gone(); };
+    const click = async (group, child, gone) => { sdk.client.write.clickComponent((group << 16) | child, 1); for (let t = 0; t < 5 && !gone(); t++) await sdk.client.actions.waitForTicks(1); return gone(); };
     const shape = /^click the (square|cross|triangle|circle|star) key hole\b/i.exec(String(text ?? ""))?.[1].toLowerCase();
-    if (shape && sdk.isInterfaceOpen?.(HOLES.group)) {
-        const through = await click(HOLES.group, HOLES[shape], () => !sdk.isInterfaceOpen(HOLES.group));
+    if (shape && sdk.client.read.isInterfaceOpen?.(HOLES.group)) {
+        const through = await click(HOLES.group, HOLES[shape], () => !sdk.client.read.isInterfaceOpen(HOLES.group));
         return { success: through, message: through ? "the key went into the " + shape + " hole" : "the " + shape + " hole did not take the key" };
     }
-    const shown = () => Boolean(sdk.isInterfaceOpen?.(PICTURE.group));
+    const shown = () => Boolean(sdk.client.read.isInterfaceOpen?.(PICTURE.group));
     if (!shown()) return null;
-    const now = () => PICTURE.disks.map(v => (sdk.getVarbit(v) ?? 0) % 4), turns = {};
+    const now = () => PICTURE.disks.map(v => (sdk.client.read.getVarbit(v) ?? 0) % 4), turns = {};
     const pull = async lever => { const was = now(); const moved = await click(PICTURE.group, lever, () => now().some((d, i) => d !== was[i])); return moved ? now().map((d, i) => (d - was[i] + 4) % 4) : null; };
     for (const lever of PICTURE.levers) if (!(turns[lever] = await pull(lever))) return { success: false, message: "lever " + lever + " of the picture wall did not move" };
     // The shortest way from here to every disk upright (0 as counted here).
@@ -670,37 +671,37 @@ function discsToMerge(rest) {
 /** Three more discs from Brimstail, who offers them under another answer once the panel is open. `walk(at)`, `talk(npc, answers)`: whether discs came. */
 const DISC_ANSWERS = ["I can't work out what to do with these discs!", "I think Oaknock's machine is now unlocked, what do I do now?"];
 async function moreDiscs({ sdk, walk, talk }) {
-    const him = () => (sdk.getNearbyNpcs?.({ radius: 40 }) ?? []).find(n => n.name === "Brimstail"), here = sdk.location(sdk.self());
-    const held = () => sdk.getInventory().reduce((t, i) => t + (discWorth(i.name) > 0 ? i.amount ?? i.count ?? 1 : 0), 0), before = held();
-    if (!him()) { const site = (sdk.npcClusters?.("names", ["brimstail"], here) ?? [])[0]; if (!site) return false; await walk({ x: site.x, y: site.y, z: site.z ?? here?.z ?? 0 }); }
+    const him = () => (sdk.client.read.getNearbyNpcs?.({ radius: 40 }) ?? []).find(n => n.name === "Brimstail"), here = sdk.client.read.location(sdk.client.read.self());
+    const held = () => bagItems(sdk).reduce((t, i) => t + (discWorth(i.name) > 0 ? i.amount ?? i.count ?? 1 : 0), 0), before = held();
+    if (!him()) { const site = (sdk.data.server.npcClusters?.("names", ["brimstail"], here) ?? [])[0]; if (!site) return false; await walk({ x: site.x, y: site.y, z: site.z ?? here?.z ?? 0 }); }
     const npc = him();
     return Boolean(npc && await talk(npc, DISC_ANSWERS)) && held() > before;
 }
 async function workDiscs({ sdk, actions, more = async () => false }) {
-    const Y = YEWNOCKS, isOpen = g => Boolean(sdk.isInterfaceOpen?.(g)), his = isOpen(Y.machine) || isOpen(Y.exchanger);
+    const Y = YEWNOCKS, isOpen = g => Boolean(sdk.client.read.isInterfaceOpen?.(g)), his = isOpen(Y.machine) || isOpen(Y.exchanger);
     const D = his ? { ...DISCS, lock: null, panel: Y.machine, exchanger: Y.exchanger, side: Y.side, rounds: 60, again: 40 } : DISCS, stage = () => [D.lock, D.panel, D.exchanger].find(g => g && isOpen(g));
     if (!stage()) return null;
-    const until = async (done, ticks = 5) => { for (let t = 0; t < ticks && !done(); t++) await sdk.waitForTicks(1); return done(); };
-    const held = () => sdk.getInventory().map(i => ({ name: i.name, id: i.id, slot: i.slot, worth: discWorth(i.name), amount: i.amount ?? i.count ?? 1 })).filter(d => d.worth > 0);
-    const press = (group, child) => sdk.write.clickComponent((group << 16) | child, 1), picked = id => (sdk.getVarp(D.selected) ?? -1) === id;
+    const until = async (done, ticks = 5) => { for (let t = 0; t < ticks && !done(); t++) await sdk.client.actions.waitForTicks(1); return done(); };
+    const held = () => bagItems(sdk).map(i => ({ name: i.name, id: i.id, slot: i.slot, worth: discWorth(i.name), amount: i.amount ?? i.count ?? 1 })).filter(d => d.worth > 0);
+    const press = (group, child) => sdk.client.write.clickComponent((group << 16) | child, 1), picked = id => (sdk.client.read.getVarp(D.selected) ?? -1) === id;
     // A disc's cell is its place among the discs as the screen opened: nothing leaves the bag until it shuts.
     const put = async (group, child, disc, took = () => true) => {
-        sdk.write.clickComponentWithOption(D.side, 1, his ? disc.slot : held().findIndex(d => d.id === disc.id), disc.id);
+        sdk.client.write.clickComponentWithOption(D.side, 1, his ? disc.slot : held().findIndex(d => d.id === disc.id), disc.id);
         if (!(await until(() => picked(disc.id)))) return false;
         press(group, child);
         return until(() => !picked(disc.id) && took());
     };
     const go = async (name, group) => {
         if (isOpen(group)) return true;
-        await actions.closeInterface?.(); await sdk.waitForTicks(1);
-        const loc = (sdk.getNearbyLocs?.({ radius: 12 }) ?? []).find(l => name.test(l.name) && l.options?.some(Boolean));
+        await actions.closeInterface?.(); await sdk.client.actions.waitForTicks(1);
+        const loc = (sdk.client.read.getNearbyLocs?.({ radius: 12 }) ?? []).find(l => name.test(l.name) && l.options?.some(Boolean));
         if (loc) await actions.interactLoc(loc, loc.options.find(Boolean), { timeoutTicks: 20 });
         return until(() => isOpen(group));
     };
     const MACHINE = his ? /^yewnock's machine$/i : /^oaknock's machine$/i, EXCHANGER = his ? /^yewnock's exchanger$/i : /^oaknock's exchanger$/i;
-    if (isOpen(D.exchanger)) { await actions.closeInterface?.(); await sdk.waitForTicks(1); (!his && await go(MACHINE, D.lock)) || await go(MACHINE, D.panel); }
-    const at = stage(), asks = [0, 1, 2, 3].map(n => sdk.getVarbit(D.asks + n) ?? 0);
-    const shown = n => discIdWorth(sdk.getVarp(Y.shows + n) ?? -1);
+    if (isOpen(D.exchanger)) { await actions.closeInterface?.(); await sdk.client.actions.waitForTicks(1); (!his && await go(MACHINE, D.lock)) || await go(MACHINE, D.panel); }
+    const at = stage(), asks = [0, 1, 2, 3].map(n => sdk.client.read.getVarbit(D.asks + n) ?? 0);
+    const shown = n => discIdWorth(sdk.client.read.getVarp(Y.shows + n) ?? -1);
     const sets = his ? [{ n: 1, worth: shown(0) && shown(1) && shown(0) + shown(1) }, { n: 2, worth: shown(2) }] : at === D.lock ? [{ n: 1, worth: asks[0] }] : [1, 2, 3].map(n => ({ n, worth: asks[n] }));
     if (!at || at === D.exchanger || sets.some(s => !s.worth)) return { success: false, message: "the disc machine does not show what it wants" };
     let tried = new Map(), had = 0;
@@ -710,7 +711,7 @@ async function workDiscs({ sdk, actions, more = async () => false }) {
         if (!lacks) {
             if (!(await go(MACHINE, at))) return { success: false, message: "the disc machine did not open again" };
             const [first, submit] = his ? [0, Y.submit] : at === D.lock ? [8, 12] : [24, 27];
-            if (at === D.panel) { press(at, his ? Y.reset : 38); await sdk.waitForTicks(1); }
+            if (at === D.panel) { press(at, his ? Y.reset : 38); await sdk.client.actions.waitForTicks(1); }
             for (const [i, set] of found.sets.entries()) for (const [k, disc] of set.entries()) if (!(await put(at, his ? Y.places[i][k] : first + i, disc))) return { success: false, message: "a " + disc.name + " did not go into the machine" };
             press(at, submit);
             const worked = await until(() => !isOpen(at), 8);
@@ -722,11 +723,11 @@ async function workDiscs({ sdk, actions, more = async () => false }) {
         tried.set(paid, (tried.get(paid) ?? 0) + 1);
         if (!(await go(EXCHANGER, D.exchanger))) return { success: false, message: "the disc exchanger did not open" };
         for (const [k, disc] of change.entries()) if (!(await put(D.exchanger, his ? Y.gives[k] : 14, disc))) return { success: false, message: "a " + disc.name + " did not go into the exchanger" };
-        press(D.exchanger, his ? Y.change : 13); await sdk.waitForTicks(2);
+        press(D.exchanger, his ? Y.change : 13); await sdk.client.actions.waitForTicks(2);
         press(D.exchanger, his ? Y.accept : 17);
-        if (his) await sdk.waitForTicks(1);
+        if (his) await sdk.client.actions.waitForTicks(1);
         else if (!(await until(() => !isOpen(D.exchanger)))) return { success: false, message: "the exchanger kept its discs" };
-        await sdk.waitForTicks(1);
+        await sdk.client.actions.waitForTicks(1);
         // The very discs it put in came back (a green circle always does): no use giving them again.
         if (held().map(d => d.id + ":" + d.amount).sort().join() === before && (!his || paid <= 4)) tried.set(paid, D.again);
     }
@@ -742,19 +743,19 @@ function runeMarks(guess, code) {
     return right * 10 + guess.filter((r, i) => { if (r === code[i]) return false; const at = rest.indexOf(r); if (at < 0) return false; rest.splice(at, 1); return true; }).length;
 }
 async function pickRunes({ sdk }) {
-    const { group, slots, go, shown, tries, hints, faces, most, wait } = RUNE_LOCK, open = () => sdk.isInterfaceOpen?.(group) === true, bit = id => sdk.getVarbit(id) ?? 0;
-    if (!open() || !sdk.write?.clickComponent) return null;
+    const { group, slots, go, shown, tries, hints, faces, most, wait } = RUNE_LOCK, open = () => sdk.client.read.isInterfaceOpen?.(group) === true, bit = id => sdk.client.read.getVarbit(id) ?? 0;
+    if (!open() || !sdk.client.write?.clickComponent) return null;
     let codes = Array.from({ length: faces ** slots.length }, (_, n) => slots.map((_, i) => 1 + Math.floor(n / faces ** i) % faces));
     for (let n = 0; n < most; n++) {
         const every = Math.max(1, Math.floor(codes.length / 40));
         const parts = c => { const by = new Map(); for (const o of codes) { const m = runeMarks(c, o); by.set(m, (by.get(m) ?? 0) + 1); } return Math.max(...by.values()); };
         const guess = codes.filter((_, i) => i % every === 0).map(c => ({ c, left: parts(c) })).reduce((a, b) => (b.left < a.left ? b : a)).c;
-        for (const [i, child] of slots.entries()) for (let p = 0; p <= faces && open() && bit(shown + i) !== guess[i]; p++) { sdk.write.clickComponent((group << 16) | child); await sdk.waitForTicks(1); }
+        for (const [i, child] of slots.entries()) for (let p = 0; p <= faces && open() && bit(shown + i) !== guess[i]; p++) { sdk.client.write.clickComponent((group << 16) | child); await sdk.client.actions.waitForTicks(1); }
         if (slots.some((_, i) => bit(shown + i) !== guess[i])) return { success: false, message: "the rune lock's slots do not turn" };
         const before = bit(tries);
-        sdk.write.clickComponent((group << 16) | go);
-        for (let t = 0; t < wait && open() && bit(tries) === before; t++) await sdk.waitForTicks(1);
-        await sdk.waitForTicks(1);
+        sdk.client.write.clickComponent((group << 16) | go);
+        for (let t = 0; t < wait && open() && bit(tries) === before; t++) await sdk.client.actions.waitForTicks(1);
+        await sdk.client.actions.waitForTicks(1);
         if (!open()) return { success: true, message: "answered the rune lock " + (n + 1) + " times: it shut" };
         if (bit(tries) === before) return { success: false, message: "the rune lock takes no guess" };
         const said = slots.map((_, i) => bit(hints + i)), marks = said.filter(h => h === 2).length * 10 + said.filter(h => h === 1).length;

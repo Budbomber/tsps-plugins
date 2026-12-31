@@ -1,5 +1,6 @@
 "use strict";
 // Past a watcher who walks up and down (Witch's House's garden, waves 9 and 33: every account was sent out again and again).
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const S = require("../../../../living-player/src/Sneaking.LivingPlayer.js");
@@ -17,11 +18,11 @@ function garden({ start, nora, dir = 1, view = 25 }) {
     let me = { ...start, z: 0 }, target = null, x = nora, d = dir, ticks = 0, seen = 0;
     const sees = () => { const n = { x, y: 3463 }; if (Math.max(Math.abs(n.x - me.x), Math.abs(n.y - me.y)) > 3) return false; for (let y = me.y + Math.sign(3463 - me.y); y !== 3463 && me.y !== 3463; y += Math.sign(3463 - me.y)) if (tall(me.x, y)) return false; return line(me, n); };
     const step = () => { for (let i = 0; i < 2 && target && (me.x !== target.x || me.y !== target.y); i++) { const sx = Math.sign(target.x - me.x), sy = Math.sign(target.y - me.y); me = { x: me.x + sx, y: me.y + (sx ? 0 : sy), z: 0 }; assert.equal(blocked(me.x, me.y), false, "walked into " + me.x + "," + me.y); } };
-    const sdk = {
+    const sdk = fakeSdk({
         self: () => 1, location: () => ({ ...me }), runEnergy: () => 100, tileBlocked: (_, t) => blocked(t.x, t.y), projectileClear: (_, a, b) => line(a, b),
         getNearbyNpcs: () => (Math.abs(x - me.x) <= view ? [{ name: "Nora T. Hagg", x, y: 3463, z: 0 }] : []), write: { walk: (tx, ty) => { target = { x: tx, y: ty }; } },
         waitForTicks: async n => { for (let i = 0; i < n; i++) { ticks++; if (x >= 2930) d = -1; else if (x <= 2904) d = 1; x += d; step(); if (sees()) seen++; } },
-    };
+    });
     return { sdk, me: () => me, ticks: () => ticks, seen: () => seen };
 }
 const step = (x, y) => ({ quest: "witchs_house", at: { x, y, z: 0 } });
@@ -56,7 +57,7 @@ test("only on the watched ground of a quest that has one", () => {
 
 test("sent out: it says so instead of standing there", async () => {
     const g = garden({ start: { x: 2901, y: 3465 }, nora: 2910 }), way = S.watchedWay(step(2910, 3471), g.sdk.location());
-    let n = 0; const sdk = { ...g.sdk, location: () => (++n > 6 ? { x: 2929, y: 3456, z: 0 } : g.sdk.location()) };
+    let n = 0; const sdk = fakeSdk({ ...g.sdk, location: () => (++n > 6 ? { x: 2929, y: 3456, z: 0 } : g.sdk.location()) });
     assert.equal(await S.sneak({ sdk, way }), "caught");
 });
 
@@ -78,8 +79,8 @@ function hall({ start, guard, dir = 1, gone = false }) {
         else if (rest) rest--;
         else { x += d; if (x >= 1703 || x <= 1684) { d = x >= 1703 ? -1 : 1; rest = 3; } }
     };
-    const sdk = { self: () => 0, location: () => ({ ...me }), tileBlocked: (h, t) => walled(t.x, t.y), projectileClear: () => true, runEnergy: () => 100,
-        getNearbyNpcs: () => gone ? [] : [{ name: "Emissary Enforcer", x, y: 9706 }], waitForTicks: async n => { for (let i = 0; i < n; i++) tick(); }, write: { walk: (a, b) => { target = { x: a, y: b }; } } };
+    const sdk = fakeSdk({ self: () => 0, location: () => ({ ...me }), tileBlocked: (h, t) => walled(t.x, t.y), projectileClear: () => true, runEnergy: () => 100,
+        getNearbyNpcs: () => gone ? [] : [{ name: "Emissary Enforcer", x, y: 9706 }], waitForTicks: async n => { for (let i = 0; i < n; i++) tick(); }, write: { walk: (a, b) => { target = { x: a, y: b }; } } });
     return { sdk, me: () => me, caught: () => caught, ticks: () => ticks };
 }
 const DOOR = { do: "qh-loc", quest: "the_final_dawn", at: { x: 1706, y: 9706, z: 0 } };
@@ -131,7 +132,7 @@ function storerooms({ dead = 1, at, guard = 2567, dir = 1, zanikAt = [2569, 5189
         if (dead === 4 && me.y >= 5201) { if (told && Math.abs(told.x - me.x) >= 9 && told.y >= 5197) dead = 5; else catchIt("fifth"); }
     };
     const guards = () => [[1, 2566, 5192], [2, g, 5195], [3, 2577, 5198], [4, 2571, 5202]].filter(([n]) => n >= dead).map(([n, x, y]) => ({ index: n + 1, name: "Guard", options: ["Talk-to"], ...real({ x, y }) }));
-    const sdk = {
+    const sdk = fakeSdk({
         self: () => 1, location: () => (caught ? { x: me.x, y: me.y, z: 0 } : real(me)),
         getTemplateTile: (x, y) => (x >= OFF ? { x: x - OFF, y, z: 0 } : null), getInstanceTile: (x, y) => (caught ? null : real({ x, y })),
         getNearbyNpcs: () => (caught ? [] : [...guards(), { index: 9, name: "Zanik", options: ["Talk-to"], ...real(zanik) }]),
@@ -144,7 +145,7 @@ function storerooms({ dead = 1, at, guard = 2567, dir = 1, zanikAt = [2569, 5189
             interactNpc: index => { target = null; if (index === 2 && me.y >= 5192) { dead = 2; dialog = { text: "Thanks!", next: { text: "Is the coast clear?", next: NOW } }; } else if (index === 9 && dead === 2) dialog = NOW; },
         },
         waitForTicks: async n => { for (let i = 0; i < n; i++) step(); },
-    };
+    });
     return { sdk, wait: () => { told = zanik; }, me: () => me, dead: () => dead, caught: () => caught, missed: () => passing, was };
 }
 const dorg = why => ({ quest: "death_to_the_dorgeshuun", do: "qh-npc", why });
@@ -175,11 +176,11 @@ test("Death to the Dorgeshuun: only in the storerooms, only for those steps; sen
     const room = storerooms({ at: [2567, 5189] });
     assert.equal(S.guardLeg(room.sdk, dorg("Listen to the door.")), null);
     assert.equal(S.guardLeg(room.sdk, { ...SECOND_GUARD, quest: "other" }), null);
-    assert.equal(S.guardLeg({ ...room.sdk, location: () => ({ x: 3166, y: 9623, z: 0 }), getTemplateTile: () => null }, SECOND_GUARD), null);
-    assert.equal(S.guardLeg({ ...room.sdk, getTemplateTile: undefined }, SECOND_GUARD), null);
+    assert.equal(S.guardLeg(fakeSdk({ ...room.sdk, location: () => ({ x: 3166, y: 9623, z: 0 }), getTemplateTile: () => null }), SECOND_GUARD), null);
+    assert.equal(S.guardLeg(fakeSdk({ ...room.sdk, getTemplateTile: undefined }), SECOND_GUARD), null);
     const shut = storerooms({ dead: 4, at: [2577, 5200] }); // Zanik was told nothing: the last guard sees the player
     assert.equal(await S.pastGuards({ sdk: shut.sdk, step: dorg("Approach the final guard from the west so Zanik can kill them.") }), "caught");
-    const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const source = require("./fixtures/source.cjs").source();
     assert.match(source, /Sneaking\.pastGuards\(\{ sdk, step, edible \}\)/);
 });
 
@@ -220,7 +221,7 @@ function hamTunnel({ at = [2397, 5556], busy = false } = {}) {
         }
     };
     const shift = ([x, y]) => ({ x: x + BASE, y, z: 0 });
-    const sdk = {
+    const sdk = fakeSdk({
         self: () => 1, location: () => out ? { x: 3170, y: 3173, z: 0 } : shift(me), getTemplateTile: (x, y) => x > BASE ? { x: x - BASE, y, z: 0 } : null, getInstanceTile: (x, y) => ({ x: x + BASE, y, z: 0 }),
         getDialog: () => dialog, continueDialog: () => { dialog = null; },
         clickDialog: i => { const o = dialog.options[i]; if (/^One of you wait/.test(o)) { serg.find(s => s !== dialog.to).mode = "wait"; } dialog = null; },
@@ -229,7 +230,7 @@ function hamTunnel({ at = [2397, 5556], busy = false } = {}) {
         waitForTicks: async n => { for (let i = 0; i < n && !out; i++) one(); },
         write: { walk: (x, y) => { goal = [x - BASE, y]; door = ladder = null; }, interactNpc: i => { dialog = { kind: "options", to: serg[i], options: ["Both of you wait here", "One of you wait here", "Never mind"] }; },
             interactLoc: (x, y, id) => { if (id === 23378) { door = room(me) ? "out" : "in"; goal = room(me) ? [2399, 5542] : [2398, 5542]; } else { goal = [x - BASE, y]; ladder = { at: goal, way: id === 23376 ? "down" : "up" }; } } },
-    };
+    });
     return { sdk, out: () => out, was };
 }
 const SLICE = { quest: "another_slice_of_ham", why: "Hide behind the marked crate, and wait for the guards to walk past and around the corner." };
@@ -242,7 +243,7 @@ test("Another Slice of H.A.M.: with both sergeants tied up by the first guards i
     const t = hamTunnel({ at: [2407, 5538], busy: true });
     assert.equal(await S.pastGuards({ sdk: t.sdk, step: SLICE }), "starts over");
     assert.equal(t.out(), "up");
-    assert.equal(await S.pastGuards({ sdk: { ...t.sdk, getTemplateTile: () => null }, step: SLICE }), null, "only in the tunnel");
+    assert.equal(await S.pastGuards({ sdk: fakeSdk({ ...t.sdk, getTemplateTile: () => null }), step: SLICE }), null, "only in the tunnel");
 });
 test("Another Slice of H.A.M.: waiting in the side room is still the tunnel's play, not a silent scene", () => {
     const H = require("../../../../living-player/src/Helper.LivingPlayer.js");
@@ -268,14 +269,14 @@ function leverMaze({ at = [3437, 9239], hp = 99, food = 12, energy = 100, darts 
         if (lever !== null && d(me, levers[lever]) <= 1) { pulls.push(lever); if (!first) first = { lever, until: tick + 101 }; else if (first.lever !== lever) done = true; lever = null; goal = null; }
     };
     const shift = ([x, y]) => ({ x: x + BASE, y, z: 0 });
-    const sdk = {
+    const sdk = fakeSdk({
         self: () => 1, location: () => dead ? { x: 3222, y: 3218, z: 0 } : shift(me), getTemplateTile: (x, y) => x > BASE ? { x: x - BASE, y, z: 0 } : null, getInstanceTile: (x, y) => ({ x: x + BASE, y, z: 0 }),
         hitpoints: () => hp, getSkill: () => ({ baseLevel: 99 }), runEnergy: () => Math.floor(energy), running: () => true, getDialog: () => null, continueDialog: () => {},
         getInventory: () => Array.from({ length: food }, (_, slot) => ({ id: 379, name: "Lobster", slot })), useItem: (slot, option) => { ate.push(option); food -= 1; hp = Math.min(99, hp + 12); lever = null; goal = null; },
         getNearbyLocs: () => levers.map((l, i) => ({ id: done || first?.lever === i ? 43968 : 43967, name: "Lever", options: ["Pull"], ...shift(l) })),
         waitForTicks: async n => { for (let i = 0; i < n && !dead; i++) one(); },
         write: { setRun: () => {}, walk: (x, y) => { if (stun) return; goal = [x - BASE, y]; if (d(me, goal) > 20) goal = null; lever = null; }, interactLoc: (x, y, id) => { if (stun || id !== 43967) return; goal = [x - BASE - 1, y]; lever = levers.findIndex(l => l[1] === y); } },
-    };
+    });
     return { sdk, state: () => ({ dead, done, pulls, ate: ate.length, hp }) };
 }
 const LEVER = { quest: "beneath_cursed_sands", why: "Avoid the projectiles, run west to the junction, run south, follow the corridor, and pull the lever at the end." };
@@ -296,7 +297,7 @@ test("Beneath Cursed Sands: a lever run cut short by its guide's second step goe
     const t = leverMaze({ at: [3411, 9258] });
     assert.equal(await S.pastGuards({ sdk: t.sdk, step: { ...LEVER, why: "As fast as possible, run back to the juncture, then run north and pull the second lever." }, ...eats }), "done");
     assert.equal(t.state().done, true, "whichever is pulled first");
-    assert.equal(await S.pastGuards({ sdk: { ...t.sdk, getTemplateTile: () => null }, step: LEVER, ...eats }), null);
+    assert.equal(await S.pastGuards({ sdk: fakeSdk({ ...t.sdk, getTemplateTile: () => null }), step: LEVER, ...eats }), null);
 });
 
 // A walker along a route and a player whose clicks are walked one tile a tick (two when it runs).
@@ -304,9 +305,9 @@ const walkers = ({ me, them, tick }) => {
     const sent = [], talked = [];
     const near = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
     let to = null, run = false;
-    const sdk = { self: () => 0, location: () => ({ ...me, z: 0 }), getDialog: () => null, getPlayer: () => ({ ...me, index: 1 }), getNearbyNpcs: () => (them ? [{ ...them }] : []),
+    const sdk = fakeSdk({ self: () => 0, location: () => ({ ...me, z: 0 }), getDialog: () => null, getPlayer: () => ({ ...me, index: 1 }), getNearbyNpcs: () => (them ? [{ ...them }] : []),
         write: { walk: (x, y, r) => { to = { x, y }; run = r === true; sent.push([x, y, run]); }, npc: () => talked.push(1) },
-        waitForTicks: async n => { for (let i = 0; i < n; i++) { for (let s = 0; s < (run ? 2 : 1) && to && near(me, to); s++) { me.x += Math.sign(to.x - me.x); me.y += Math.sign(to.y - me.y); } them = tick(them, me) ?? null; } } };
+        waitForTicks: async n => { for (let i = 0; i < n; i++) { for (let s = 0; s < (run ? 2 : 1) && to && near(me, to); s++) { me.x += Math.sign(to.x - me.x); me.y += Math.sign(to.y - me.y); } them = tick(them, me) ?? null; } } });
     return { sdk, sent, talked, me, near };
 };
 
@@ -316,13 +317,13 @@ test("one who looks back from ten tiles is followed from twelve, never so far th
     assert.equal(step("Follow Carl, hiding behind objects when he turns around.").behind, 12);
     assert.equal(step("Follow the guard, hiding behind the market stalls so he does not see you.").behind, undefined, "the guard, as before");
     let n = 0, worst = 0, nearest = 99;
-    const w = walkers({ me: { x: 3754, y: 3307 }, them: { id: 9558, index: 7, x: 3748, y: 3310 }, tick: (them, me) => {
+    const w = walkers(fakeSdk({ me: { x: 3754, y: 3307 }, them: { id: 9558, index: 7, x: 3748, y: 3310 }, tick: (them, me) => {
         if (++n > 90) return null;
         const next = { ...them, ...(n % 23 < 15 ? {} : {}), ...(n <= 8 ? { y: them.y + 1 } : n > 23 ? { x: them.x - 1 } : {}) };
         const off = Math.max(Math.abs(next.x - me.x), Math.abs(next.y - me.y));
         worst = Math.max(worst, off); if (n > 15 && n <= 23) nearest = Math.min(nearest, off); if (n === 90) nearest = Math.min(nearest, off);
         return next;
-    } });
+    } }));
     const out = await Q.tail({ sdk: w.sdk, ids: [9558], behind: 12 });
     assert.equal(out.end, "gone");
     assert.ok(worst <= 14, "never lost: " + worst);
@@ -337,7 +338,7 @@ test("Carl is followed the whole way to the church, whether he walks or stands w
     for (const late of [0, 3, 8, 9, 10, 11, 12, 14]) {
         const steps = WALK.match(/.!?/g), looks = { at: 0, dx: 0, dy: 0 };
         let failed = null, at = 0, ended = false;
-        const w = walkers({ me: { x: 3754, y: 3307 }, them: { id: 9558, index: 7, x: 3748, y: 3310 }, tick: (them, me) => {
+        const w = walkers(fakeSdk({ me: { x: 3754, y: 3307 }, them: { id: 9558, index: 7, x: 3748, y: 3310 }, tick: (them, me) => {
             if (!them) return null;
             const off = Math.max(Math.abs(them.x - me.x), Math.abs(them.y - me.y));
             if (off <= 1 || off > 14) { failed ??= off <= 1 ? "ran into him" : "lost him"; return null; }
@@ -348,7 +349,7 @@ test("Carl is followed the whole way to the church, whether he walks or stands w
             const key = "qweasdzxc".indexOf(steps[at][0]), dx = key % 3 - 1, dy = 1 - Math.floor(key / 3);
             if (steps[at++][1]) Object.assign(looks, { at: 1, dx: -dx, dy: -dy });
             return { ...them, x: them.x + dx, y: them.y + dy };
-        } });
+        } }));
         await w.sdk.waitForTicks(late);
         await Q.tail({ sdk: w.sdk, ids: [9558], behind: 12 });
         assert.deepEqual([failed, ended], [null, true], "begun " + late + " ticks late, at step " + at);
@@ -361,19 +362,19 @@ test("somebody led: walked, not run, with them beside it, and told to come on wh
     const step = H.stepFor({ status: "in_progress", activeStep: { id: "DetailedQuestStep:1", text: [text], targets: [{ kind: "tile", x: 1757, y: 3068, plane: 0 }] } }, { questKey: "twilights_promise" });
     assert.deepEqual([step.do, step.lead], ["qh-walk", true]);
     let resting = false, n = 0, worst = 0;
-    const w = walkers({ me: { x: 1722, y: 3075 }, them: { id: 13393, index: 9, x: 1721, y: 3075, name: "Knight of Varlamore", interactingIndex: 1 }, tick: (them, me) => {
+    const w = walkers(fakeSdk({ me: { x: 1722, y: 3075 }, them: { id: 13393, index: 9, x: 1721, y: 3075, name: "Knight of Varlamore", interactingIndex: 1 }, tick: (them, me) => {
         if (++n === 12) resting = true;
         const off = Math.max(Math.abs(them.x - me.x), Math.abs(them.y - me.y)); worst = Math.max(worst, off);
         if (Math.max(Math.abs(them.x - 1757), Math.abs(them.y - 3068)) <= 2) return null;
         return resting || off <= 1 ? them : { ...them, x: them.x + Math.sign(me.x - them.x), y: them.y + Math.sign(me.y - them.y) };
-    } });
+    } }));
     let talks = 0;
     const out = await Q.lead({ sdk: w.sdk, to: { x: 1757, y: 3068 }, talk: async () => { talks++; resting = false; } });
     assert.equal(out.end, "gone", "at the fountain the scene takes over");
     assert.equal(talks, 1);
     assert.ok(worst <= 8, "never far ahead: " + worst);
     assert.ok(w.sent.every(s => s[2] === false), "never runs");
-    assert.equal(await Q.lead({ sdk: walkers({ me: { x: 1, y: 1 }, them: null, tick: () => null }).sdk, to: { x: 9, y: 9 }, talk: async () => {} }), null, "nobody follows: the plain walk");
+    assert.equal(await Q.lead({ sdk: walkers(fakeSdk({ me: { x: 1, y: 1 }, them: null, tick: () => null })).sdk, to: { x: 9, y: 9 }, talk: async () => {} }), null, "nobody follows: the plain walk");
 });
 
 test("Shades of Mort'ton: the temple is repaired by a click on its wall, where the guide only names the place", () => {
@@ -425,7 +426,7 @@ test("Land of the Goblins: with the last dose drunk, another potion is brewed be
 test("the goblin a potion makes of it is confirmed in the window that opens (Hopespear's Will: drunk 168 times, never confirmed)", async () => {
     const Q = require("../../../../living-player/src/Questing.LivingPlayer.js");
     let open = [90, 739]; const pressed = [];
-    const sdk = { getInterfaces: () => open.map(groupId => ({ groupId })), clickComponent: (uid, option) => { pressed.push([uid >>> 16, uid & 0xffff, option]); open = [90]; }, waitForTicks: async () => {} };
+    const sdk = fakeSdk({ getInterfaces: () => open.map(groupId => ({ groupId })), clickComponent: (uid, option) => { pressed.push([uid >>> 16, uid & 0xffff, option]); open = [90]; }, waitForTicks: async () => {} });
     assert.equal((await Q.becomeGoblin({ sdk })).success, true);
     assert.deepEqual(pressed, [[739, 30, 1]]);
     assert.equal(await Q.becomeGoblin({ sdk }), null, "no window: nothing to do");
@@ -475,7 +476,7 @@ async function alongCarl(streets, { text = "Follow Carl, hiding behind objects w
         if (ticks > 8 && off() > 14) failed ??= "lost at step " + i;
         if (off() <= 1) failed ??= "walked into him at step " + i;
     };
-    const sdk = { self: () => 0, location: () => ({ ...me, z: 0 }), getDialog: () => (i === route.length - 1 ? {} : null), getNearbyNpcs: () => [{ ...carl }], write: { walk: (x, y, r) => { clicked = [{ x, y }, r === true]; } }, waitForTicks: async n => { for (let k = 0; k < n; k++) tick(); } };
+    const sdk = fakeSdk({ self: () => 0, location: () => ({ ...me, z: 0 }), getDialog: () => (i === route.length - 1 ? {} : null), getNearbyNpcs: () => [{ ...carl }], write: { walk: (x, y, r) => { clicked = [{ x, y }, r === true]; } }, waitForTicks: async n => { for (let k = 0; k < n; k++) tick(); } });
     if (late) await sdk.waitForTicks(late);
     let furthest = 0; const wait = sdk.waitForTicks; sdk.waitForTicks = async n => { await wait(n); furthest = Math.max(furthest, off()); };
     const H = require("../../../../living-player/src/Helper.LivingPlayer.js");
@@ -507,12 +508,12 @@ test("Ghosts Ahoy: Robin's Runedraw is played, by the two totals on the board (f
     const game = bag => {
         const mine = [], robins = [], pressed = []; let over = null, held = false, wait = 0, open = true;
         const sum = l => l.reduce((a, b) => a + b, 0), turn = () => !over && !held && mine.length === robins.length;
-        const sdk = { getInterfaces: () => (open ? [{ groupId: 9 }] : []), closeModal: () => { open = false; },
+        const sdk = fakeSdk({ getInterfaces: () => (open ? [{ groupId: 9 }] : []), closeModal: () => { open = false; },
             getWidgetText: uid => ({ 27: mine.length ? String(sum(mine)) : "", 29: robins.length ? String(sum(robins)) : "", 28: over === "won" ? "You win!" : over ? "You lose!" : held ? "HELD" : turn() && mine.length ? "Your turn" : "" })[uid & 65535] ?? null,
             clickComponent: uid => { const c = uid & 65535; if (!turn()) return; pressed.push(c);
                 if (c === 6) { if (sum(mine) > sum(robins)) { held = true; wait = 5; } return; }
                 const r = bag.shift(); if (!r) over = "lost"; else { mine.push(r); wait = 2; } },
-            waitForTicks: async n => { for (let i = 0; i < n; i++) if (wait > 0 && --wait === 0 && !over) { const r = bag.shift(); if (!r) over = "won"; else { robins.push(r); if (held) { if (sum(robins) > sum(mine)) over = "lost"; else wait = 2; } } } } };
+            waitForTicks: async n => { for (let i = 0; i < n; i++) if (wait > 0 && --wait === 0 && !over) { const r = bag.shift(); if (!r) over = "won"; else { robins.push(r); if (held) { if (sum(robins) > sum(mine)) over = "lost"; else wait = 2; } } } } });
         return { sdk, pressed, isOpen: () => open };
     };
     const won = game([5, 0]);
@@ -559,21 +560,21 @@ test("out of Marim's cell: the lock is picked as the guard goes away, and the wa
         const inCell = () => me.x >= 2770 && me.x <= 2777 && me.y >= 2792 && me.y <= 2795;
         const guards = () => { const t = tick % 252, a = on(t < 126 ? t : 125), b = on(t >= 126 ? t - 126 : 125); return [{ id: 5247, name: "Trefaji", x: a[0], y: a[1], z: 0 }, { id: 5248, name: "Aberab", x: b[0], y: b[1], z: 0 }]; };
         const go = () => { if (!target) return; if (inCell()) { me = { ...me, ...target }; return; } const way = route(me, target).slice(0, 2); if (way.length) me = { ...me, ...way.at(-1) }; };
-        const sdk = { self: () => 1, location: () => ({ ...me }), getChat: () => [], getNearbyNpcs: () => guards(),
+        const sdk = fakeSdk({ self: () => 1, location: () => ({ ...me }), getChat: () => [], getNearbyNpcs: () => guards(),
             getNearbyLocs: () => [{ id: 4800, name: "Jail Door", x: 2774, y: 2796, options: ["Pick-lock"] }, { id: 4799, name: "Jail Door", x: 2771, y: 2795, options: ["Pick-lock"] }],
             write: { walk: (x, y) => { target = { x, y }; }, interactLoc: () => assert.fail("by the actions") },
             waitForTicks: async n => { for (let i = 0; i < n; i++) { assert.ok(++tick < start + 1500, "goes on for ever"); go();
                 if (picking && --picking === 0) { if (fails-- > 0) continue; me = { x: 2771, y: 2796, z: 0 }; target = null; }
-                if (!inCell() && !picking && guards().some(g => Math.max(Math.abs(g.x - me.x), Math.abs(g.y - me.y)) <= 1)) { punches++; me = { x: 2772, y: 2794, z: 0 }; target = null; } } } };
-        const actions = { interactLoc: async (l, option) => { assert.deepEqual([l.x, l.y, option], [2771, 2795, "Pick-lock"], "his own cell's door"); target = null; me = { x: 2771, y: 2795, z: 0 }; picking = 5; return { success: true }; } };
+                if (!inCell() && !picking && guards().some(g => Math.max(Math.abs(g.x - me.x), Math.abs(g.y - me.y)) <= 1)) { punches++; me = { x: 2772, y: 2794, z: 0 }; target = null; } } } });
+        const actions = fakeSdk({ interactLoc: async (l, option) => { assert.deepEqual([l.x, l.y, option], [2771, 2795, "Pick-lock"], "his own cell's door"); target = null; me = { x: 2771, y: 2795, z: 0 }; picking = 5; return { success: true }; } });
         const step = { do: "qh-watch", quest: "monkey_madness_i", at: { x: 2779, y: 2802, z: 0 }, why: "Wait for the gorilla guard to start going away from the prison cell, then sneak out and go to the north side of the prison." };
         const got = await S.breakJail({ sdk, actions, step: luck ? step : { do: "recover", from: "grave", tile: { x: 2781, y: 2780, z: 0 } } });
         assert.equal(got, "out of the cell", JSON.stringify({ start, luck, me })); escapes++; assert.ok(me.x <= 2763 || me.y >= 2805, JSON.stringify(me));
     }
     assert.ok(punches <= escapes / 4, punches + " blows in " + escapes);
-    const free = { self: () => 1, location: () => ({ x: 2721, y: 2750, z: 0 }) };
+    const free = fakeSdk({ self: () => 1, location: () => ({ x: 2721, y: 2750, z: 0 }) });
     assert.equal(await S.breakJail({ sdk: free, actions: {}, step: { quest: "monkey_madness_i", why: "sneak out" } }), null, "not in the cell");
-    const plugin = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const plugin = require("./fixtures/source.cjs").source();
     assert.match(plugin, /Sneaking\.breakJail\(\{ sdk, actions, step, edible \}\)/);
 });
 
@@ -582,7 +583,7 @@ test("out of Marim's cell: the lock is picked as the guard goes away, and the wa
 test("a walk that starts or ends up in Marim's cell gets out of it first, whatever it is for", async () => {
     const jail = { x: 2776, y: 2794, z: 0 }, free = { x: 2760, y: 2805, z: 0 };
     let me = jail, walks = 0;
-    const sdk = { self: () => 1, location: () => ({ ...me }) };
+    const sdk = fakeSdk({ self: () => 1, location: () => ({ ...me }) });
     const out = async () => { if (me !== jail) return null; me = free; return "out of the cell"; };
     const walk = async () => { walks++; return me === jail ? "failed: No route from (2776, 2794, 0) to (2781, 2780, 0)" : "ok"; };
     assert.deepEqual(await S.walkFromJail({ sdk, walk, out }), "ok");
@@ -598,7 +599,7 @@ test("a walk that starts or ends up in Marim's cell gets out of it first, whatev
     me = jail; walks = 0;
     assert.match(await S.walkFromJail({ sdk, walk, out: async () => "still in the cell" }), /^failed/);
     assert.ok(walks <= 1);
-    const plugin = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const plugin = require("./fixtures/source.cjs").source();
     assert.match(plugin, /Sneaking\.walkFromJail\(/);
 });
 
@@ -607,6 +608,6 @@ test("a walk that starts or ends up in Marim's cell gets out of it first, whatev
 test("in Marim's prison nothing makes it leave but the lock", () => {
     for (const [x, y] of [[2772, 2793], [2776, 2794], [2771, 2796], [2769, 2797], [2762, 2798], [2760, 2805]]) assert.equal(S.jailed({ x, y, z: 0 }), true, x + "," + y);
     for (const t of [{ x: 2772, y: 2793, z: 1 }, { x: 2779, y: 2802, z: 0 }, { x: 2721, y: 2750, z: 0 }, {}, null]) assert.equal(S.jailed(t), false, JSON.stringify(t));
-    const plugin = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const plugin = require("./fixtures/source.cjs").source();
     assert.match(plugin, /if \(Sneaking\.jailed\(me\)\) \{ danger\.flee = null; continue; \}\s+if \(danger\.flee\) continue;/, "before any danger counts");
 });

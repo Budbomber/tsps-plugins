@@ -23,7 +23,7 @@ test("every indexed skill has a sourced research candidate, separate from verifi
 // the script and its parameters as the SDK resolves them, and a method key the registry says bots play.
 test("proposed Agility and Thieving probes resolve against the Living Player's parameters and playable methods", () => {
     const registry = require("../../scripts/tsps-sdk.cjs").sdkModule("Script");
-    const script = registry.defineBotScript(require("../../../../living-player/src/LivingPlayer.plugin.js").script);
+    const script = registry.defineBotScript(require("./fixtures/source.cjs").player().script);
     const Registry = require("../../../../living-player/src/Registry.LivingPlayer.js");
     const methods = Registry.forWorld(require("../../../../living-player/src/World.LivingPlayer.js").fake(require("./fixtures/world.json"))).methods;
     for (const skill of ["agility", "thieving"]) {

@@ -1,6 +1,7 @@
 "use strict";
 
 // Quests: dialogues, menus and windows, and what was said.
+const { bagItems } = require("./Bag.LivingPlayer");
 const Words = require("./Words.LivingPlayer");
 const {
     GUIDE_TRIES, SAME_MENU_MOST, shows, lower, NO_ROOM, ROOM_MOST, apart, FREE_WAIT, HUNT_AWAY, HUNT_PLACES, TAKEN, attackableNpc,
@@ -177,11 +178,11 @@ function askedNames(wants) {
 const ACT_PANEL = /^jester controls$/i, ACT_ENDS = 14; // ticks from the panel's closing to the king's thanks, with a few to spare
 const firstWord = text => /[a-z]+/i.exec(String(text ?? "").replace(/<[^>]*>/g, " "))?.[0].toLowerCase() ?? null;
 function trickCalled(sdk, done = -1) {
-    for (const { groupId } of sdk.getInterfaces?.() ?? []) {
-        const parts = sdk.interfaceComponents?.(groupId) ?? [];
+    for (const { groupId } of sdk.client.read.getInterfaces?.() ?? []) {
+        const parts = sdk.client.read.interfaceComponents?.(groupId) ?? [];
         if (!parts.some(c => ACT_PANEL.test(String(c.text ?? "").trim()))) continue;
         const tricks = parts.filter(c => firstWord(c.text) && !ACT_PANEL.test(String(c.text).trim()));
-        for (const n of sdk.getNearbyNpcs?.() ?? []) {
+        for (const n of sdk.client.read.getNearbyNpcs?.() ?? []) {
             const word = (n.chatTick ?? -1) > done ? firstWord(n.chat) : null, button = word && tricks.find(c => firstWord(c.text) === word);
             if (button) return { uid: button.uid, tick: n.chatTick };
         }
@@ -219,7 +220,7 @@ function portionFor(words, options, memo) {
 /** The button of an open screen that shows one of the guide's answers (`quiz`), or null: a test's answers are shuffled each time. */
 function quizAnswer(sdk, quiz) {
     const plain = s => lower(String(s ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()), right = new Set(quiz.map(plain));
-    return right.size ? (sdk.getInterfaces?.() ?? []).filter(i => i.type !== 1).flatMap(i => sdk.interfaceComponents?.(i.groupId) ?? []).find(c => right.has(plain(sdk.getWidgetText?.(c.uid) ?? c.text))) ?? null : null;
+    return right.size ? (sdk.client.read.getInterfaces?.() ?? []).filter(i => i.type !== 1).flatMap(i => sdk.client.read.interfaceComponents?.(i.groupId) ?? []).find(c => right.has(plain(sdk.client.read.getWidgetText?.(c.uid) ?? c.text))) ?? null : null;
 }
 const NOTICE = 959; // the game's warning_interface: a text and one or two buttons
 // A number box, not a menu (the Underground Pass' oily cloth): one does for a step, and it is searched again for the next.
@@ -228,8 +229,8 @@ const TAKE_HOW_MANY = /\bhow (?:much|many) would you like to take\b/i;
 const BARGE = { group: 604, script: 1993, north: 33189, step: 391, right: 38, left: 39, near: 1, every: 2 };
 /** Keeps the arrow in the middle: the rudder button to press now, 0 for none, or null when it steers nothing. */
 function rudder(sdk) {
-    if (!sdk.isInterfaceOpen?.(BARGE.group)) return null;
-    const args = (sdk.getWidgetScripts?.() ?? []).filter(s => s.scriptId === BARGE.script).at(-1)?.args;
+    if (!sdk.client.read.isInterfaceOpen?.(BARGE.group)) return null;
+    const args = (sdk.client.read.getWidgetScripts?.() ?? []).filter(s => s.scriptId === BARGE.script).at(-1)?.args;
     if (!args) return null;
     const off = (args[1] - BARGE.north) / BARGE.step, now = args[7], want = off > BARGE.near ? 2 : off < -BARGE.near ? 1 : 0;
     // Right takes it from left to straight, and from straight to right; left the other way round.
@@ -242,7 +243,7 @@ const SCENE_LONG = 300, BABBLE = 30; // ticks into a talk that words spoken over
 const ITEM_BOX = { group: 193, script: 2868 };
 function boxButtons(sdk, d) {
     if (d?.kind !== "item") return null;
-    const drawn = (sdk.getWidgetScripts?.() ?? []).filter(s => s.scriptId === ITEM_BOX.script).at(-1)?.args?.[0];
+    const drawn = (sdk.client.read.getWidgetScripts?.() ?? []).filter(s => s.scriptId === ITEM_BOX.script).at(-1)?.args?.[0];
     return typeof drawn === "string" && drawn.includes("|") ? drawn.split("|") : null;
 }
 async function readScene({ sdk, actions = null, result = {}, most = 40, quiet = 18, prefer = [], quiz = [], unless = [], heard = null, tries = 0, ear = null, full = () => false, struck = () => false, words = result.recipe ?? "", text = "" }) {
@@ -256,10 +257,10 @@ async function readScene({ sdk, actions = null, result = {}, most = 40, quiet = 
     const hides = mapHidden(sdk), inScene = () => (hides ? flagged(sdk) : inCutscene(sdk));
     if (hides) quiet = Math.max(quiet, SCENE_PAUSE);
     // What the game says between two lines ("The Fremennik drinks his tankard first.") is the scene going on.
-    const told = () => (sdk.getChat?.({ types: ["game", "typed"], limit: 5 }) ?? []).reduce((a, m) => ((m?.serial ?? 0) > (a?.serial ?? 0) ? m : a), null);
+    const told = () => (sdk.client.read.getChat?.({ types: ["game", "typed"], limit: 5 }) ?? []).reduce((a, m) => ((m?.serial ?? 0) > (a?.serial ?? 0) ? m : a), null);
     let toldTo = told()?.serial ?? 0, beats = 0;
     // So is what people about it say over their heads (My Arm in Tai Bwo Wannai), but for those who were at it already.
-    const speakers = () => (sdk.getNearbyNpcs?.({ radius: 20 }) ?? []).filter(n => n.chatTick != null), began = sdk.tick?.() ?? 0;
+    const speakers = () => (sdk.client.read.getNearbyNpcs?.({ radius: 20 }) ?? []).filter(n => n.chatTick != null), began = sdk.client.read.tick?.() ?? 0;
     const babblers = new Set(speakers().filter(n => began - n.chatTick <= BABBLE).map(n => n.index));
     const spokenAt = () => speakers().reduce((n, s) => (babblers.has(s.index) ? n : Math.max(n, s.chatTick)), 0);
     let heardTo = began;
@@ -270,9 +271,9 @@ async function readScene({ sdk, actions = null, result = {}, most = 40, quiet = 
         toldOf = Math.max(toldOf, now?.serial ?? 0); heardOf = Math.max(heardOf, at); return on;
     };
     for (let t = 0; t < 900 && still < (LEADS.test(spoken) ? Math.max(quiet, LEAD_QUIET) : WAITS.test(spoken) ? Math.max(quiet, WAIT_QUIET) : quiet) && (lines > 0 || t < most); t++) {
-        const d = sdk.getDialog?.();
+        const d = sdk.client.read.getDialog?.();
         // "How many would you like to take?": one of what it offers.
-        const menu = sdk.getCreationMenu?.();
+        const menu = sdk.client.read.getCreationMenu?.();
         // A cutscene may hold an empty box, without a Continue, for its whole length (Making History's tour: 57 ticks).
         same = d && !(d.options?.length) && d.text === last ? same + (inScene() ? 0 : 1) : 0; last = d?.text ?? null;
         if (same > 0 && speaksOn(t)) same = 1;
@@ -281,9 +282,9 @@ async function readScene({ sdk, actions = null, result = {}, most = 40, quiet = 
         const warning = d || warned >= 2 ? null : await actions.answerWarning(true);
         if (warning && warning.reason !== "not_open") { warned += 1; lines += 1; still = 0; }
         // A notice in place of the next question (The Blood Moon Rises' suggested settings, then Vampyrium's own): its first button, and the talk goes on.
-        else if (!d && notices < 2 && sdk.isInterfaceOpen?.(NOTICE)) { sdk.clickComponent((NOTICE << 16) | 1, 1); notices += 1; lines += 1; still = 0; await sdk.waitForTicks(1); }
-        else if (menu?.items?.length) { sdk.makeItem((saidRow(menu.items, text) ?? menu.items[0]).index, 1); lines += 1; still = 0; }
-        else if (d?.kind === "other" && quizAnswer(sdk, quiz)) { sdk.clickComponent(quizAnswer(sdk, quiz).uid, 1); lines += 1; still = same = 0; await sdk.waitForTicks(1); }
+        else if (!d && notices < 2 && sdk.client.read.isInterfaceOpen?.(NOTICE)) { sdk.client.write.clickComponent((NOTICE << 16) | 1, 1); notices += 1; lines += 1; still = 0; await sdk.client.actions.waitForTicks(1); }
+        else if (menu?.items?.length) { sdk.client.write.makeItem((saidRow(menu.items, text) ?? menu.items[0]).index, 1); lines += 1; still = 0; }
+        else if (d?.kind === "other" && quizAnswer(sdk, quiz)) { sdk.client.write.clickComponent(quizAnswer(sdk, quiz).uid, 1); lines += 1; still = same = 0; await sdk.client.actions.waitForTicks(1); }
         else if (d && !(d.options?.length)) {
             result.said = String(d.text ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 90) || result.said;
             spoken = String(d.text ?? "").replace(/<[^>]*>/g, " ").trim();
@@ -296,8 +297,8 @@ async function readScene({ sdk, actions = null, result = {}, most = 40, quiet = 
             if (heard && heard.length < 12) heard.push(String(d.text ?? "").replace(/<[^>]*>/g, " "));
             if (ear) await ear.hear(d);
             const buttons = boxButtons(sdk, d);
-            if (buttons) sdk.send({ type: "dialogue_continue", widgetId: ITEM_BOX.group << 16, childIndex: answerFor(buttons, allowed(prefer, unless, d), seen, vary) });
-            else sdk.continueDialog();
+            if (buttons) sdk.client.write.send({ type: "dialogue_continue", widgetId: ITEM_BOX.group << 16, childIndex: answerFor(buttons, allowed(prefer, unless, d), seen, vary) });
+            else sdk.client.write.continueDialog();
             lines += 1; still = 0;
         } else if (d) {
             const texts = d.options.map(o => String(o.text ?? o));
@@ -306,17 +307,17 @@ async function readScene({ sdk, actions = null, result = {}, most = 40, quiet = 
             const later = notYet({ sdk, texts, text });
             const i = later >= 0 ? later : portionFor(words, texts, recipe) ?? answerFor(texts, reply ? [reply] : allowed(prefer, unless, d), seen, vary);
             if ((result.choices ??= []).length < 6) result.choices.push(texts.map((o, k) => (k === i ? "*" : "") + o.replace(/<[^>]*>/g, "").slice(0, 30)).join(" | "));
-            sdk.clickDialog(i); lines += 1; still = 0;
-        } else if (!typed && sdk.getPrompt?.()?.kind === "amount" && TAKE_HOW_MANY.test(sdk.getPrompt().title ?? "")) {
-            typed = true; sdk.write.countDialog(1); lines += 1; still = 0;
+            sdk.client.write.clickDialog(i); lines += 1; still = 0;
+        } else if (!typed && sdk.client.read.getPrompt?.()?.kind === "amount" && TAKE_HOW_MANY.test(sdk.client.read.getPrompt().title ?? "")) {
+            typed = true; sdk.client.write.countDialog(1); lines += 1; still = 0;
         } else {
             const call = trickCalled(sdk, trick), helm = rudder(sdk);
             if (helm != null) {
                 still = 0;
-                if (helm && t % BARGE.every === 0) sdk.clickComponent(helm, 1);
+                if (helm && t % BARGE.every === 0) sdk.client.write.clickComponent(helm, 1);
             } else if (call) {
                 acting = true; still = 0;
-                if (call.uid) { sdk.clickComponent(call.uid, 1); trick = call.tick; lines += 1; }
+                if (call.uid) { sdk.client.write.clickComponent(call.uid, 1); trick = call.tick; lines += 1; }
             } else {
                 // A talk that ends in blows (Beneath Cursed Sands' head guard) is over: its fight is the next step.
                 if (lines > 0 && still >= 2 && struck()) break;
@@ -332,18 +333,18 @@ async function readScene({ sdk, actions = null, result = {}, most = 40, quiet = 
             }
         }
         if (t % 3 === 2 && full()) { result.noRoom = true; break; }
-        await sdk.waitForTicks(1);
+        await sdk.client.actions.waitForTicks(1);
     }
     return lines;
 }
 /** Every one here is taken: the nearest other place they live (`sites`, nearest first) that it can walk to and sees them at, or null. */
 async function huntElsewhere({ sdk, step, shows, sites, walk }) {
-    const here = sdk.location(sdk.self());
+    const here = sdk.client.read.location(sdk.client.read.self());
     for (const s of sites.filter(s => apart(s, here) > HUNT_AWAY).slice(0, HUNT_PLACES)) {
         const at = { x: s.x, y: s.y, z: s.z ?? 0 };
         if (await walk(at) !== "ok") continue;
-        await sdk.waitForTicks(2);
-        if ((sdk.getNearbyNpcs?.({ radius: 20 }) ?? []).some(n => shows(n, step.ids) && attackableNpc(n))) return at;
+        await sdk.client.actions.waitForTicks(2);
+        if ((sdk.client.read.getNearbyNpcs?.({ radius: 20 }) ?? []).some(n => shows(n, step.ids) && attackableNpc(n))) return at;
     }
     return null;
 }
@@ -355,13 +356,13 @@ async function huntNamed({ sdk, step, shows, names = [], sites, walk, fails = 0 
 /** Asked by another step's talk (the stairs up to it) whether it is ready, beside boxes of bandages it has not stocked up from: the place of "not yet" in the menu, or -1. */
 function notYet({ sdk, texts, text }) {
     if (READY.test(text ?? "") || !texts.some(t => /\bi'm ready\b/i.test(t)) || bandagesHeld(sdk) >= BANDAGES_AHEAD) return -1;
-    return (sdk.getNearbyLocs?.({ radius: 15 }) ?? []).some(l => /^medical box$/i.test(l.name ?? "") && (l.options ?? []).includes("Take-many")) ? texts.findIndex(t => /\bnot (?:quite )?ready\b/i.test(t)) : -1;
+    return (sdk.client.read.getNearbyLocs?.({ radius: 15 }) ?? []).some(l => /^medical box$/i.test(l.name ?? "") && (l.options ?? []).includes("Take-many")) ? texts.findIndex(t => /\bnot (?:quite )?ready\b/i.test(t)) : -1;
 }
 /** Stays at such work (Words.byHeat) until the guide's step changes, at most `most` ticks; how long. */
 async function workAt({ sdk, step, again, most = 60 }) {
     if (!Words.byHeat(step.why)) return 0;
     for (let t = 2; ; t += 2) {
-        await sdk.waitForTicks(2);
+        await sdk.client.actions.waitForTicks(2);
         const now = await again();
         if (t >= most || (now?.helper?.text && now.helper.text !== step.helper?.text)) return t;
     }
@@ -372,7 +373,7 @@ async function eachOnce({ sdk, step, first, again, act }) {
     const done = new Set([first.id + "@" + first.x + "," + first.y]), key = l => l.id + "@" + l.x + "," + l.y;
     for (let n = 0; ; n++) {
         const now = await again();
-        const next = (sdk.getNearbyLocs?.({ radius: 40 }) ?? []).filter(l => (step.ids ?? []).includes(l.id) && !done.has(key(l))).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))[0];
+        const next = (sdk.client.read.getNearbyLocs?.({ radius: 40 }) ?? []).filter(l => (step.ids ?? []).includes(l.id) && !done.has(key(l))).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))[0];
         if (!next || (now?.helper?.text && now.helper.text !== step.helper?.text)) return n;
         done.add(key(next));
         await act(next);
@@ -387,12 +388,12 @@ const EMPTIED = /\b(?:has|have) (?:already |recently |just )*been (?:already |re
 async function otherThan({ sdk, step, loc, messages = [], act, told }) {
     const empty = list => list.some(m => EMPTIED.test(String(m?.text ?? "")));
     if (!empty(messages)) return null;
-    const rest = (sdk.getNearbyLocs?.({ radius: 15 }) ?? []).filter(l => (step.ids ?? []).includes(l.id) && l.id !== loc.id).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0));
+    const rest = (sdk.client.read.getNearbyLocs?.({ radius: 15 }) ?? []).filter(l => (step.ids ?? []).includes(l.id) && l.id !== loc.id).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0));
     for (const l of rest) {
         await act(l);
         if (!empty(told())) return l.name;
     }
-    await sdk.waitForTicks(REFILL_WAIT);
+    await sdk.client.actions.waitForTicks(REFILL_WAIT);
     return "all empty";
 }
 /**
@@ -406,15 +407,15 @@ async function offerings({ sdk, actions, step }) {
     if (!/^qh-(?:loc|use)$/.test(step?.do ?? "") || !/\bmarked pillar\b/i.test(step.why ?? "") || !PILLARS.some(([x, y]) => x === step.at?.x && y === step.at?.y)) return null;
     const failed = (message, more = {}) => ({ success: false, message, ...more });
     const plain = t => String(t ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-    const pillar = i => sdk.getNearbyLoc(PILLARS[i][0], PILLARS[i][1]);
+    const pillar = i => sdk.client.read.getNearbyLoc(PILLARS[i][0], PILLARS[i][1]);
     // What a click on a pillar was answered: a line of chat, or a box.
     const answer = async (act, re) => {
-        const since = Math.max(0, ...(sdk.getChat?.({ limit: 5 }) ?? []).map(m => m.serial ?? 0));
+        const since = Math.max(0, ...(sdk.client.read.getChat?.({ limit: 5 }) ?? []).map(m => m.serial ?? 0));
         await act();
         for (let t = 0; t < 6; t++) {
-            const box = plain(sdk.getDialog?.()?.text), said = [box, ...(sdk.getChat?.({ limit: 8 }) ?? []).filter(m => (m.serial ?? 0) > since).map(m => plain(m.text))].find(x => re.test(x));
-            if (said) { if (box === said) sdk.continueDialog?.(); return said; }
-            await sdk.waitForTicks(1);
+            const box = plain(sdk.client.read.getDialog?.()?.text), said = [box, ...(sdk.client.read.getChat?.({ limit: 8 }) ?? []).filter(m => (m.serial ?? 0) > since).map(m => plain(m.text))].find(x => re.test(x));
+            if (said) { if (box === said) sdk.client.write.continueDialog?.(); return said; }
+            await sdk.client.actions.waitForTicks(1);
         }
         return "";
     };
@@ -427,15 +428,15 @@ async function offerings({ sdk, actions, step }) {
         wants[about] = n - 1;
     }
     if (new Set(wants).size !== 6) return failed("the pillars' clues do not add up: " + wants.map(n => n + 1).join(","));
-    const held = n => (sdk.getInventory() ?? []).find(i => OFFERED[n][1].test(i.name ?? ""));
+    const held = n => (bagItems(sdk) ?? []).find(i => OFFERED[n][1].test(i.name ?? ""));
     const lacks = OFFERED.map(([name], n) => ({ name, amount: 1, n })).filter(o => !held(o.n));
     if (lacks.length) return failed("lacks an offering: the " + lacks.map(o => ["1st", "2nd", "3rd", "4th", "5th", "6th"][o.n] + ", " + o.name).join("; "), { lacks: lacks.map(({ name, amount }) => ({ name, amount })) });
     const DONE = /disappears into|you place the|already placed/i, ANY = /disappears into|you place the|already placed|rejects the offering|read ode to eternity|not read/i;
     for (let i = 0; i < 6; i++) {
         const give = () => answer(() => actions.useItemOnLoc(held(wants[i]), pillar(i), { timeoutTicks: 25 }), ANY);
         let said = await give();
-        const ode = /read ode/i.test(said) && (sdk.getInventory() ?? []).find(b => /^ode to eternity$/i.test(b.name ?? ""));
-        if (ode) { sdk.useItem(ode.slot, "Read"); await sdk.waitForTicks(2); said = await give(); }
+        const ode = /read ode/i.test(said) && (bagItems(sdk) ?? []).find(b => /^ode to eternity$/i.test(b.name ?? ""));
+        if (ode) { sdk.client.write.useItem(ode.slot, "Read"); await sdk.client.actions.waitForTicks(2); said = await give(); }
         if (!DONE.test(said)) return failed(said || "nothing came of the " + OFFERED[wants[i]][0]);
     }
     return { success: true, message: "gave the six pillars their offerings" };
@@ -447,14 +448,14 @@ async function offerings({ sdk, actions, step }) {
 const TRIALS_MOST = 90, NO_ANSWER = /\bdoes(?: not|n't) respond\b|\bnothing happens\b/i;
 async function trialOrder({ sdk, actions, step }) {
     if (!/\btrial and error\b/i.test(String(step.why ?? "")) || (step.ids ?? []).length < 3) return null;
-    const things = () => (sdk.getNearbyLocs?.({ radius: 15 }) ?? []).filter(l => step.ids.includes(l.id) || step.ids.includes(l.displayId));
-    const serial = () => (sdk.getChat?.({ limit: 1 }) ?? []).at(-1)?.serial ?? 0;
+    const things = () => (sdk.client.read.getNearbyLocs?.({ radius: 15 }) ?? []).filter(l => step.ids.includes(l.id) || step.ids.includes(l.displayId));
+    const serial = () => (sdk.client.read.getChat?.({ limit: 1 }) ?? []).at(-1)?.serial ?? 0;
     const right = []; let wrong = new Set(), clicks = 0;
     const press = async id => {
         const loc = things().find(l => l.id === id); if (!loc) return null;
         const since = serial(); clicks += 1;
-        await actions.interactLoc(loc, (loc.options ?? []).find(o => o && !/^examine$/i.test(o)), { timeoutTicks: 20 }); await sdk.waitForTicks(1);
-        return !(sdk.getChat?.({ limit: 5 }) ?? []).some(m => (m.serial ?? 0) > since && NO_ANSWER.test(m.text ?? ""));
+        await actions.interactLoc(loc, (loc.options ?? []).find(o => o && !/^examine$/i.test(o)), { timeoutTicks: 20 }); await sdk.client.actions.waitForTicks(1);
+        return !(sdk.client.read.getChat?.({ limit: 5 }) ?? []).some(m => (m.serial ?? 0) > since && NO_ANSWER.test(m.text ?? ""));
     };
     while (clicks < TRIALS_MOST && things().length) {
         const next = things().map(l => l.id).find(id => !right.includes(id) && !wrong.has(id));
@@ -471,10 +472,10 @@ async function trialOrder({ sdk, actions, step }) {
  * who was cured once and says to talk (Shades of Mort'ton, seen live: 22 talks to a Razmire who had turned back). Its name, or null.
  */
 async function cureFirst({ sdk, actions, npc, option }) {
-    const serum = /^talk/i.test(option ?? "") && /^afflicted\b/i.test(npc?.name ?? "") ? (sdk.getInventory() ?? []).find(i => /^serum 20[78]\b/i.test(i.name ?? "")) : null;
+    const serum = /^talk/i.test(option ?? "") && /^afflicted\b/i.test(npc?.name ?? "") ? (bagItems(sdk) ?? []).find(i => /^serum 20[78]\b/i.test(i.name ?? "")) : null;
     if (!serum) return null;
     await actions.useItemOnNpc(serum, npc, { timeoutTicks: 20 });
-    for (let t = 0; t < 5 && (sdk.getNearbyNpcs?.({ radius: 20 }) ?? []).some(n => n.index === npc.index && n.name === npc.name); t++) await sdk.waitForTicks(1);
+    for (let t = 0; t < 5 && (sdk.client.read.getNearbyNpcs?.({ radius: 20 }) ?? []).some(n => n.index === npc.index && n.name === npc.name); t++) await sdk.client.actions.waitForTicks(1);
     return serum.name;
 }
 /**
@@ -483,33 +484,33 @@ async function cureFirst({ sdk, actions, npc, option }) {
  * are the ids it should bring: in the bag after the box, the click worked, whatever it said (Clock Tower's black cog).
  */
 async function clickAndTalk({ sdk, act, through = async click => click, target = null, talkOn, gets = null }) {
-    const held = () => (gets ? (sdk.getInventory() ?? []).filter(i => gets.includes(i.id)).reduce((n, i) => n + (i.count ?? i.amount ?? 1), 0) : 0);
+    const held = () => (gets ? (bagItems(sdk) ?? []).filter(i => gets.includes(i.id)).reduce((n, i) => n + (i.count ?? i.amount ?? 1), 0) : 0);
     const had = held();
     const once = async () => {
         const click = await act();
-        if (!sdk.getDialog?.()) return click;
+        if (!sdk.client.read.getDialog?.()) return click;
         await talkOn();
         return click?.success === false && (!gets || held() > had) ? { success: true, message: "a box it opened, read on" } : click;
     };
     const click = await through(await once(), once, target);
     // A box may open a tick or two after the click: waited for, except for an item off the ground.
-    if (sdk.getDialog?.() || (!gets && click?.success !== false)) await talkOn();
+    if (sdk.client.read.getDialog?.() || (!gets && click?.success !== false)) await talkOn();
     return click?.success === false && gets && held() > had ? { success: true, message: "in the bag" } : click;
 }
 /** An item used on somebody (`give`: one use and the talk it opens), again while the words ask for more of them and the bag has one (Words.givenTimes). */
 async function giveEach({ sdk, step, give }) {
     let click = await give();
-    for (let n = 1; n < Words.givenTimes(step.why) && click?.success !== false && sdk.getInventory().some(i => lower(i.name) === lower(step.item)); n++) click = await give();
+    for (let n = 1; n < Words.givenTimes(step.why) && click?.success !== false && bagItems(sdk).some(i => lower(i.name) === lower(step.item)); n++) click = await give();
     return click;
 }
 /** The book the words say to read (or "Translate ..."), opened from the bag when the window the guide lights a part of (`clicks`) is not open; its name, or null. */
 async function openBook({ sdk, text, clicks = [] }) {
     const verb = /\bread\b/i.exec(String(text ?? ""))?.[0] ?? /^(?:translate|decipher|open|study|inspect)\b/i.exec(String(text ?? ""))?.[0];
-    if (!clicks.length || !verb || (sdk.getInterfaces?.() ?? []).some(i => i.groupId === clicks[0].id >> 16)) return null;
+    if (!clicks.length || !verb || (sdk.client.read.getInterfaces?.() ?? []).some(i => i.groupId === clicks[0].id >> 16)) return null;
     const option = i => (i.options ?? []).find(o => lower(o) === lower(verb));
-    const book = (sdk.getInventory() ?? []).find(i => Words.mention(text, i.name) >= 0 && option(i));
+    const book = (bagItems(sdk) ?? []).find(i => Words.mention(text, i.name) >= 0 && option(i));
     if (!book) return null;
-    sdk.useItem(book.slot, option(book)); await sdk.waitForTicks(2);
+    sdk.client.write.useItem(book.slot, option(book)); await sdk.client.actions.waitForTicks(2);
     return book.name;
 }
 /** Something used on "the fire" where none burns (its own went out, the guide still sees it): another lit first, of the logs in the bag; or null. */
@@ -531,7 +532,7 @@ async function resync({ sdk, actions, asked, name, ask, synced = {}, now = Date.
     const open = await actions.openQuestJournal(name).catch(() => null);
     if (!open?.success) return asked;
     const answer = await ask().catch(() => null);
-    await actions.closeInterface?.(); await sdk.waitForTicks(1);
+    await actions.closeInterface?.(); await sdk.client.actions.waitForTicks(1);
     return answer?.success ? answer : asked;
 }
 /**
@@ -553,10 +554,10 @@ const glimpse = async ({ step, ask }) => { if (Words.OR_ELSE.test(String(step?.w
 const COUNTED = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 async function sayNumber({ sdk, text }) {
     const said = new RegExp("\\b(?:solution|answer|code|combination)\\b.*? is:? (\\d+|" + COUNTED.join("|") + ")\\b", "i").exec(text ?? "")?.[1] ?? /\bpasscode "(\d+)"/i.exec(text ?? "")?.[1];
-    if (!said || !sdk.write?.countDialog) return null;
+    if (!said || !sdk.client.write?.countDialog) return null;
     const number = /^\d/.test(said) ? Number(said) : COUNTED.indexOf(lower(said));
-    sdk.write.countDialog(number);
-    await sdk.waitForTicks(2);
+    sdk.client.write.countDialog(number);
+    await sdk.client.actions.waitForTicks(2);
     return number;
 }
 /**
@@ -566,22 +567,22 @@ async function sayNumber({ sdk, text }) {
  */
 async function playDice({ sdk, text, talkOn }) {
     const stake = /^gamble with\b.*?\b(\d+) coins\b/i.exec(text ?? "")?.[1];
-    if (!stake || !sdk.write?.countDialog) return null;
-    sdk.write.countDialog(Number(stake));
-    await sdk.waitForTicks(2);
+    if (!stake || !sdk.client.write?.countDialog) return null;
+    sdk.client.write.countDialog(Number(stake));
+    await sdk.client.actions.waitForTicks(2);
     await talkOn();
-    const button = verb => { for (const { groupId, type } of sdk.getInterfaces?.() ?? []) {
+    const button = verb => { for (const { groupId, type } of sdk.client.read.getInterfaces?.() ?? []) {
         if (type === 1) continue;
-        const parts = sdk.interfaceComponents?.(groupId) ?? [], it = parts.find(c => new RegExp("gamble_" + verb + "_button$").test(c.name ?? ""));
-        if (it) return { uid: it.uid, shown: ![it, parts.find(c => c.name === it.name.replace(/_button$/, ""))].some(c => c && sdk.isWidgetHidden?.(c.uid)) };
+        const parts = sdk.client.read.interfaceComponents?.(groupId) ?? [], it = parts.find(c => new RegExp("gamble_" + verb + "_button$").test(c.name ?? ""));
+        if (it) return { uid: it.uid, shown: ![it, parts.find(c => c.name === it.name.replace(/_button$/, ""))].some(c => c && sdk.client.read.isWidgetHidden?.(c.uid)) };
     } return null; };
     let seen = false;
     for (let t = 0; t < DICE_WAIT; t++) {
         const roll = button("roll"), on = button("continue");
         if (!roll && !on) { if (seen || t > 5) break; } else seen = true;
         const press = [roll, on].find(b => b?.shown);
-        if (press) sdk.clickComponent(press.uid, 1);
-        await sdk.waitForTicks(press ? 2 : 1);
+        if (press) sdk.client.write.clickComponent(press.uid, 1);
+        await sdk.client.actions.waitForTicks(press ? 2 : 1);
     }
     if (!seen) return "no dice";
     await talkOn();
@@ -592,12 +593,12 @@ const DICE_WAIT = 60; // ticks: two throws a side at 3 ticks each, and what the 
 async function pressButton({ sdk, text }) {
     const named = lower(/\bclick the ['"\u2018\u201c]?(\w+)['"\u2019\u201d]? button in the interface\b/i.exec(text ?? "")?.[1]);
     if (!named) return null;
-    for (const { groupId, type } of sdk.getInterfaces?.() ?? []) {
+    for (const { groupId, type } of sdk.client.read.getInterfaces?.() ?? []) {
         if (type === 1) continue; // an overlay: on screen all the time
-        const button = (sdk.interfaceComponents?.(groupId) ?? []).find(c => lower(c.name) === named || lower(c.text) === named);
+        const button = (sdk.client.read.interfaceComponents?.(groupId) ?? []).find(c => lower(c.name) === named || lower(c.text) === named);
         if (!button) continue;
-        sdk.clickComponent(button.uid, 1);
-        await sdk.waitForTicks(2);
+        sdk.client.write.clickComponent(button.uid, 1);
+        await sdk.client.actions.waitForTicks(2);
         return named;
     }
     return null;
@@ -607,15 +608,15 @@ async function pressButton({ sdk, text }) {
  * does. Its name, or null when no such list is open. The rows are what the server's script for the window drew, in order.
  */
 async function pickRow({ sdk, text }) {
-    const list = (sdk.getInterfaces?.() ?? []).filter(i => i.type !== 1).flatMap(i => sdk.interfaceComponents?.(i.groupId) ?? []).find(c => c.name === "text");
+    const list = (sdk.client.read.getInterfaces?.() ?? []).filter(i => i.type !== 1).flatMap(i => sdk.client.read.interfaceComponents?.(i.groupId) ?? []).find(c => c.name === "text");
     if (!list) return null;
-    const drawn = (sdk.getWidgetScripts?.() ?? []).flatMap(s => (s.args ?? []).filter(a => typeof a === "string" && a.includes("|"))).pop();
+    const drawn = (sdk.client.read.getWidgetScripts?.() ?? []).flatMap(s => (s.args ?? []).filter(a => typeof a === "string" && a.includes("|"))).pop();
     const rows = (drawn ?? "").split("|").map(r => r.replace(/\s*\(.*\)\s*$/, "").trim());
     const said = " " + lower(text).replace(/[^a-z0-9]+/g, " ") + " ";
     const row = rows.findIndex(r => r && said.includes(" " + lower(r).replace(/[^a-z0-9]+/g, " ").trim() + " "));
     if (row < 0) return null;
-    sdk.send({ type: "dialogue_continue", widgetId: list.uid, childIndex: row });
-    await sdk.waitForTicks(2);
+    sdk.client.write.send({ type: "dialogue_continue", widgetId: list.uid, childIndex: row });
+    await sdk.client.actions.waitForTicks(2);
     return rows[row];
 }
 /**
@@ -623,25 +624,25 @@ async function pickRow({ sdk, text }) {
  * number the words give is there or a press gives no more. What it pressed, or null when no such window is open.
  */
 async function fromLocker({ sdk, text }) {
-    const bag = () => sdk.getInventory().map(i => i.id + "x" + (i.count ?? i.amount ?? 1)).sort().join(), took = [];
-    for (const { groupId, type } of Words.searchedFor(text, "items") || /^(?:search|open) .* for /i.test(text ?? "") ? sdk.getInterfaces?.() ?? [] : []) {
+    const bag = () => bagItems(sdk).map(i => i.id + "x" + (i.count ?? i.amount ?? 1)).sort().join(), took = [];
+    for (const { groupId, type } of Words.searchedFor(text, "items") || /^(?:search|open) .* for /i.test(text ?? "") ? sdk.client.read.getInterfaces?.() ?? [] : []) {
         if (type === 1) continue;
         const wanted = [];
-        for (const button of (sdk.interfaceComponents?.(groupId) ?? []).filter(c => /_button$/.test(c.name ?? ""))) {
+        for (const button of (sdk.client.read.interfaceComponents?.(groupId) ?? []).filter(c => /_button$/.test(c.name ?? ""))) {
             const name = button.name.replace(/_button$/, "").replace(/_/g, " ");
             // "a ram rod" for its ramrod.
             const spelt = new RegExp("\\b" + [...name.replace(/ /g, "")].join(" ?") + "s?\\b", "i").exec(text)?.[0], thing = spelt ? spelt.replace(/s$/i, "") : name;
             if (!spelt && !Words.searchedFor(text, thing)) continue;
             const count = Number(new RegExp("\\b(\\d+) " + thing, "i").exec(text)?.[1] ?? (new RegExp("\\ban? " + thing + "\\b", "i").test(text) ? 1 : 8));
-            const last = name.split(" ").at(-1), held = sdk.getInventory().filter(i => String(i.name ?? "").toLowerCase().split(" ").at(-1) === last).length;
+            const last = name.split(" ").at(-1), held = bagItems(sdk).filter(i => String(i.name ?? "").toLowerCase().split(" ").at(-1) === last).length;
             wanted.push({ button, thing: name, most: count - held });
         }
         // The fewest first: the bag may fill up with the rest.
         for (const { button, thing, most } of wanted.sort((a, b) => a.most - b.most)) {
             for (let n = 0; n < most; n++) {
                 const before = bag();
-                sdk.clickComponent(button.uid, 1);
-                for (let t = 0; t < 3 && bag() === before; t++) await sdk.waitForTicks(1);
+                sdk.client.write.clickComponent(button.uid, 1);
+                for (let t = 0; t < 3 && bag() === before; t++) await sdk.client.actions.waitForTicks(1);
                 if (bag() === before) break;
                 took.push(thing);
             }
@@ -656,20 +657,20 @@ async function fromLocker({ sdk, text }) {
  */
 const LAIR = { x0: 3130, x1: 3205, y0: 4540, y1: 4620 };
 async function lineUp({ sdk, loc, option }) {
-    if (!/^jump-to$/i.test(option ?? "") || !loc || loc.x < LAIR.x0 || loc.x > LAIR.x1 || loc.y < LAIR.y0 || loc.y > LAIR.y1 || !sdk.write?.walk) return null;
-    const me = () => sdk.location(sdk.self()), off = t => Math.abs(t.x - me().x) + Math.abs(t.y - me().y);
+    if (!/^jump-to$/i.test(option ?? "") || !loc || loc.x < LAIR.x0 || loc.x > LAIR.x1 || loc.y < LAIR.y0 || loc.y > LAIR.y1 || !sdk.client.write?.walk) return null;
+    const me = () => sdk.client.read.location(sdk.client.read.self()), off = t => Math.abs(t.x - me().x) + Math.abs(t.y - me().y);
     const spots = [[-2, 0], [2, 0], [0, -2], [0, 2]].map(([dx, dy]) => ({ x: loc.x + dx, y: loc.y + dy, z: loc.z ?? me().z }));
     if (spots.some(t => off(t) === 0)) return null;
     // Up to four steps along a ledge: further is another ledge or pillar, which the quest's own steps jump to.
-    for (const t of spots.filter(t => off(t) <= 4 && !sdk.tileBlocked?.(sdk.self(), t)).sort((a, b) => off(a) - off(b))) {
-        sdk.write.walk(t.x, t.y, false);
-        for (let n = 0; n < 6 && off(t); n++) await sdk.waitForTicks(1);
+    for (const t of spots.filter(t => off(t) <= 4 && !sdk.client.queries.tileBlocked?.(sdk.client.read.self(), t)).sort((a, b) => off(a) - off(b))) {
+        sdk.client.write.walk(t.x, t.y, false);
+        for (let n = 0; n < 6 && off(t); n++) await sdk.client.actions.waitForTicks(1);
         if (!off(t)) return true;
     }
     return false;
 }
 /** Its own click opened a talk or a question: that is over in a few ticks, and leaving throws the click away (the denture crate). */
-const midTalk = ({ sdk, step, hp }) => /^qh-/.test(step?.do ?? "") && hp >= 0.35 && Boolean(sdk.getDialog?.());
+const midTalk = ({ sdk, step, hp }) => /^qh-/.test(step?.do ?? "") && hp >= 0.35 && Boolean(sdk.client.read.getDialog?.());
 /**
  * No way on foot, and somebody in view lets it by ("Walk-past"): by them, as a player does. Eagles' Peak's eagle is passed again on the way
  * out of the nest (seen live: two bots stood in it, talking to Nickolaus). `npcs`: those in view, with their options. Or null.
@@ -690,31 +691,31 @@ const talkQuiet = (fails = 0) => (fails > 0 ? WAIT_QUIET : TALK_QUIET);
  */
 const ARRAV = { phoenix: 11173, "black arm": 11174, key: 759 }, ASK_EVERY = 25;
 async function handOver({ sdk, actions, step, talk, most = 300 }) {
-    const held = id => (sdk.getInventory() ?? []).filter(i => i.id === id).reduce((n, i) => n + (i.amount ?? i.count ?? 1), 0), mine = held(ARRAV["black arm"]) > held(ARRAV.phoenix) ? "black arm" : "phoenix", theirs = mine === "phoenix" ? "black arm" : "phoenix";
-    const wants = step.asks === "key" ? ARRAV.key : ARRAV[theirs], me = sdk.getPlayer?.()?.name, title = s => s.replace(/\b\w/g, c => c.toUpperCase());
+    const held = id => (bagItems(sdk) ?? []).filter(i => i.id === id).reduce((n, i) => n + (i.amount ?? i.count ?? 1), 0), mine = held(ARRAV["black arm"]) > held(ARRAV.phoenix) ? "black arm" : "phoenix", theirs = mine === "phoenix" ? "black arm" : "phoenix";
+    const wants = step.asks === "key" ? ARRAV.key : ARRAV[theirs], me = sdk.client.read.getPlayer?.()?.name, title = s => s.replace(/\b\w/g, c => c.toUpperCase());
     const line = step.asks === "key" ? "Can a Phoenix member lend me the weapon store key?" : "Swapping a " + title(mine) + " half certificate for a " + title(theirs) + " one";
-    const lines = () => (sdk.getChat?.({ types: ["public"], limit: 30 }) ?? []).filter(m => m.from && m.from !== me);
+    const lines = () => (sdk.client.read.getChat?.({ types: ["public"], limit: 30 }) ?? []).filter(m => m.from && m.from !== me);
     // Only what is still being asked for: a line of a while ago is answered, or its speaker is gone.
     let heard = Math.max(0, ...lines().map(m => m.serial ?? 0)), got = held(wants) > 0, gave = [], last = got ? 20 : 60;
     const done = new Set(), queue = [];
     for (let t = 0; t < most && !(got && (step.asks === "key" || gave.includes("half") || last-- <= 0)); t++) {
-        const lying = (sdk.getGroundItems?.({ radius: 8 }) ?? []).find(i => i.id === wants);
+        const lying = (sdk.client.read.getGroundItems?.({ radius: 8 }) ?? []).find(i => i.id === wants);
         if (!got && lying) got = Boolean((await actions.pickupItem(lying, { timeoutTicks: 20 }))?.success) || held(wants) > 0;
-        if (!got && t % ASK_EVERY === 0) sdk.write.say(line);
+        if (!got && t % ASK_EVERY === 0) sdk.client.write.say(line);
         for (const m of lines().filter(m => (m.serial ?? 0) > heard)) {
             heard = m.serial ?? heard;
             const kind = /\blend me the weapon store key\b/i.test(m.text) ? "key" : new RegExp("\\bhalf certificate for an? " + mine + " one\\b", "i").test(m.text) ? "half" : null;
             if (kind && !done.has(m.from + kind) && !queue.some(q => q.from === m.from && q.kind === kind)) queue.push({ from: m.from, kind });
         }
-        const next = queue.find(q => (q.kind === "key" ? held(ARRAV.key) > 0 && step.asks !== "key" : held(ARRAV[mine]) > 1)), to = next && (sdk.getNearbyPlayers?.({ radius: 15 }) ?? []).find(p => p.name === next.from);
+        const next = queue.find(q => (q.kind === "key" ? held(ARRAV.key) > 0 && step.asks !== "key" : held(ARRAV[mine]) > 1)), to = next && (sdk.client.read.getNearbyPlayers?.({ radius: 15 }) ?? []).find(p => p.name === next.from);
         if (to) {
-            const id = next.kind === "key" ? ARRAV.key : ARRAV[mine], had = held(id), at = sdk.location(sdk.self());
+            const id = next.kind === "key" ? ARRAV.key : ARRAV[mine], had = held(id), at = sdk.client.read.location(sdk.client.read.self());
             if (Math.max(Math.abs(at.x - to.x), Math.abs(at.y - to.y)) > 1) await actions.walkTo(to.x, to.y, 1, { z: to.z ?? 0, timeoutTicks: 30 }).catch(() => null);
-            sdk.write.useItemOnPlayer(sdk.getInventory().find(i => i.id === id).slot, to.index);
-            await sdk.waitForTicks(2); await talk();
+            sdk.client.write.useItemOnPlayer(bagItems(sdk).find(i => i.id === id).slot, to.index);
+            await sdk.client.actions.waitForTicks(2); await talk();
             if (held(id) < had) { gave.push(next.kind); done.add(next.from + next.kind); queue.splice(queue.indexOf(next), 1); }
         }
-        await sdk.waitForTicks(1);
+        await sdk.client.actions.waitForTicks(1);
     }
     return { success: got, message: got ? "got it from another player" : "nobody to give it yet", gave };
 }
@@ -725,7 +726,7 @@ function saidRow(items, text) {
 }
 /** A make menu its click opened (Vale Totems: "What animal would you like to carve?"): the one the words name, once. Its name, or null. */
 async function fromMenu({ sdk, actions, text }) {
-    const it = saidRow(sdk.getCreationMenu?.()?.items ?? [], text);
+    const it = saidRow(sdk.client.read.getCreationMenu?.()?.items ?? [], text);
     if (!it) return null;
     const made = await actions.makeFromMenu(it.name, 1, { timeoutTicks: 20 });
     return made?.success === false ? null : it.name;
@@ -733,12 +734,12 @@ async function fromMenu({ sdk, actions, text }) {
 /** A talk with somebody who is striking at it (Mountain Daughter's Kendal): Auto Retaliate off until `act` is done, for a blow back breaks the
  *  talk off. `danger.truce`: whom the watch beside it leaves alone meanwhile. */
 async function holdFire({ sdk, npc, option, danger, act }) {
-    const mine = danger.stand && /^talk-to$/i.test(option ?? "") || /^talk-to$/i.test(option ?? "") && (npc?.options ?? []).some(o => /^attack$/i.test(o ?? "")) && npc.interactingPlayer === true && npc.interactingIndex === sdk.getPlayer?.()?.index;
+    const mine = danger.stand && /^talk-to$/i.test(option ?? "") || /^talk-to$/i.test(option ?? "") && (npc?.options ?? []).some(o => /^attack$/i.test(o ?? "")) && npc.interactingPlayer === true && npc.interactingIndex === sdk.client.read.getPlayer?.()?.index;
     if (!mine) return act();
-    const on = sdk.autoRetaliate?.(sdk.self()) !== false;
+    const on = sdk.client.read.autoRetaliate?.(sdk.client.read.self()) !== false;
     danger.truce = npc.index;
-    if (on) sdk.write.setAutoRetaliate(false);
-    try { return await act(); } finally { danger.truce = null; if (on) sdk.write.setAutoRetaliate(true); }
+    if (on) sdk.client.write.setAutoRetaliate(false);
+    try { return await act(); } finally { danger.truce = null; if (on) sdk.client.write.setAutoRetaliate(true); }
 }
 /** Build on a hotspot: the first piece in the window it opens (a quest offers one). A click with no window is all the step wanted. Null: not Build. */
 async function buildOn({ sdk, actions, loc, option, step }) {
@@ -755,13 +756,13 @@ const CONTACT = /^Use NPC Contact to talk to (\w+)/i, CONTACT_LIST = 75, CONTACT
 const CONTACT_IDS = { turael: 6, mazchna: 7, duradel: 11, cyrisus: 13 };
 async function callUp({ sdk, text, clicks = [], talkOn }) {
     if (!CONTACT.test(text ?? "") || !clicks.length) return null;
-    const wait = async (done, most) => { for (let t = 0; t < most && !done(); t++) await sdk.waitForTicks(1); return done(); }, shown = () => Boolean(sdk.isInterfaceOpen?.(CONTACT_LIST));
+    const wait = async (done, most) => { for (let t = 0; t < most && !done(); t++) await sdk.client.actions.waitForTicks(1); return done(); }, shown = () => Boolean(sdk.client.read.isInterfaceOpen?.(CONTACT_LIST));
     // The game calls it Astral Contact now; the guide, and an older cache, NPC Contact.
-    if (!shown()) try { sdk.write.spellOnTarget("Astral Contact"); } catch { sdk.write.spellOnTarget("NPC Contact"); }
+    if (!shown()) try { sdk.client.write.spellOnTarget("Astral Contact"); } catch { sdk.client.write.spellOnTarget("NPC Contact"); }
     if (!await wait(shown, LIST_TICKS)) return { success: false, message: "NPC Contact did not open its list" };
     const id = CONTACT_IDS[lower(CONTACT.exec(text)[1])];
-    if (id) sdk.write.localTrigger(CONTACT_PICK, -1, -1, 0, scriptArgs([id, 0])); else for (const c of clicks) sdk.clickComponent(c.id, 1);
-    const answered = await wait(() => Boolean(sdk.getDialog?.()), ANSWER_TICKS);
+    if (id) sdk.client.write.localTrigger(CONTACT_PICK, -1, -1, 0, scriptArgs([id, 0])); else for (const c of clicks) sdk.client.write.clickComponent(c.id, 1);
+    const answered = await wait(() => Boolean(sdk.client.read.getDialog?.()), ANSWER_TICKS);
     if (answered) await talkOn();
     return { success: answered, message: answered ? "called them with NPC Contact" : "nobody answered NPC Contact" };
 }
@@ -771,9 +772,9 @@ async function callUp({ sdk, text, clicks = [], talkOn }) {
  * Told of none, the part named as its button: "confirm" lies on "confirm_button" (Hopespear's Will, seen live).
  */
 function buttonOf(sdk, id) {
-    const takes = i => (sdk.getWidgetState?.(i)?.flags ?? []).some(f => (f.flags & 0x7fe) !== 0);
+    const takes = i => (sdk.client.read.getWidgetState?.(i)?.flags ?? []).some(f => (f.flags & 0x7fe) !== 0);
     for (let i = id; i >= id - 3 && (i >> 16) === (id >> 16); i--) if (takes(i)) return i;
-    const parts = sdk.interfaceComponents?.(id >> 16) ?? [], label = parts.find(c => c.uid === id)?.name;
+    const parts = sdk.client.read.interfaceComponents?.(id >> 16) ?? [], label = parts.find(c => c.uid === id)?.name;
     return (label && parts.find(c => c.name === label + "_button")?.uid) || id;
 }
 /**
@@ -782,7 +783,7 @@ function buttonOf(sdk, id) {
  */
 function listBeside(sdk, text, id) {
     if (!/^select the .+ tab\b/i.test(String(text ?? ""))) return null;
-    const rows = i => (sdk.getWidgetState?.(i)?.flags ?? []).some(f => (f.flags & 0x7fe) !== 0 && f.to > 0);
+    const rows = i => (sdk.client.read.getWidgetState?.(i)?.flags ?? []).some(f => (f.flags & 0x7fe) !== 0 && f.to > 0);
     for (let n = 0; n < 64; n++) { const i = ((id >> 16) << 16) | n; if (i !== id && rows(i)) return i; }
     return null;
 }
@@ -851,12 +852,12 @@ function forgeNow(bit) {
  * Null when the words are no such step or no preform is held; the guide names one tool, the bar says which it is by then.
  */
 async function forge({ sdk, text }) {
-    if (!FORGE_WORDS.test(String(text ?? "")) || !(sdk.getEquipment?.() ?? []).some(i => /^preform$/i.test(i?.name ?? ""))) return null;
-    const bit = id => Number(sdk.getVarbit?.(id) ?? 0), heat = () => bit(FORGE.temperature), done = () => bit(FORGE.done);
+    if (!FORGE_WORDS.test(String(text ?? "")) || !(sdk.client.read.getEquipment?.() ?? []).some(i => /^preform$/i.test(i?.name ?? ""))) return null;
+    const bit = id => Number(sdk.client.read.getVarbit?.(id) ?? 0), heat = () => bit(FORGE.temperature), done = () => bit(FORGE.done);
     // The bare click: an action waits for the player to be still, and a dip ends only when the preform is as hot or as cold as it gets.
     const click = (name, option) => {
-        const at = (sdk.getNearbyLocs?.({ radius: 25 }) ?? []).find(l => lower(l.name) === lower(name) && (!option || (l.options ?? []).includes(option)));
-        if (at) sdk.write.interactLoc(at.x, at.y, at.id, option ?? at.options?.find(Boolean));
+        const at = (sdk.client.read.getNearbyLocs?.({ radius: 25 }) ?? []).find(l => lower(l.name) === lower(name) && (!option || (l.options ?? []).includes(option)));
+        if (at) sdk.client.write.interactLoc(at.x, at.y, at.id, option ?? at.options?.find(Boolean));
         return Boolean(at);
     };
     const from = done();
@@ -870,13 +871,13 @@ async function forge({ sdk, text }) {
             const fast = Math.abs(off) > 250, warm = off > 0;
             if (!click(warm ? "Lava pool" : "Waterfall", (warm ? (fast ? "Dunk" : "Heat") : (fast ? "Quench" : "Cool")) + "-preform")) return { success: false, message: "cannot " + (warm ? "warm" : "cool") + " the preform: not in view" };
             // The dips grow the longer it stays: a fast one is left early, the slow one ends it.
-            for (let t = 0; t < 40 && left > 0; t++, left--) { const now = heat(); if (warm ? now >= aim - (fast ? 200 : 15) : now <= aim + (fast ? 200 : 15)) break; await sdk.waitForTicks(1); }
+            for (let t = 0; t < 40 && left > 0; t++, left--) { const now = heat(); if (warm ? now >= aim - (fast ? 200 : 15) : now <= aim + (fast ? 200 : 15)) break; await sdk.client.actions.waitForTicks(1); }
             idle = heat() === hot ? idle + 1 : idle;
             continue;
         }
         if (!click(tool.name)) return { success: false, message: "cannot use the " + tool.name + ": not in view" };
         for (let t = 0, still = 0, seen = done(); left > 0 && still < 15; t++, left--) {
-            await sdk.waitForTicks(1);
+            await sdk.client.actions.waitForTicks(1);
             still = done() === seen ? still + 1 : 0; seen = done();
             if (seen >= FORGE.full || forgeNow(bit).tool !== tool || !ok(heat())) break;
         }
@@ -892,11 +893,11 @@ async function forge({ sdk, text }) {
 const PIECE = /_piece\d+$/;
 async function pickPiece({ sdk, text, again }) {
     if (!/\bselect\b[^.]*\bpieces?\b/i.test(text ?? "")) return null;
-    const pieces = (sdk.getInterfaces?.() ?? []).flatMap(i => sdk.interfaceComponents?.(i.groupId) ?? []).filter(c => PIECE.test(c.name)).sort((a, b) => (a.name < b.name ? -1 : 1));
+    const pieces = (sdk.client.read.getInterfaces?.() ?? []).flatMap(i => sdk.client.read.interfaceComponents?.(i.groupId) ?? []).filter(c => PIECE.test(c.name)).sort((a, b) => (a.name < b.name ? -1 : 1));
     if (!pieces.length) return null;
     for (const piece of pieces) {
-        sdk.clickComponent(piece.uid, 1);
-        await sdk.waitForTicks(2);
+        sdk.client.write.clickComponent(piece.uid, 1);
+        await sdk.client.actions.waitForTicks(2);
         const next = await again();
         if (next && next.do !== "qh-words") return { next };
     }
@@ -908,7 +909,7 @@ async function pickPiece({ sdk, text, again }) {
  */
 async function onceAgreed({ sdk, actions, text }) {
     const m = /\bonce (?:he|she|they)(?:'s|'ve| has| have)? agreed\b[^,.]*, (?:right-click )?([a-z-]+) the (.+?)(?: to [a-z ]+)?[.]?$/i.exec(String(text ?? "").trim());
-    const loc = m && (sdk.getNearbyLocs?.({ radius: 20 }) ?? []).filter(l => lower(l.name) === lower(m[2])).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))[0];
+    const loc = m && (sdk.client.read.getNearbyLocs?.({ radius: 20 }) ?? []).filter(l => lower(l.name) === lower(m[2])).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))[0];
     const option = (loc?.options ?? []).find(o => lower(o) === lower(m[1]));
     return option && (await actions.interactLoc(loc, option, { timeoutTicks: 30 }))?.success ? loc.name : null;
 }
@@ -921,10 +922,10 @@ async function onceAgreed({ sdk, actions, text }) {
 const LOCATES = 24, STRETCH = 32;
 async function talismanHunt({ sdk, text, walk }) {
     if (!/\buse (?:the |your )?\S+ talisman to hunt down\b/i.test(String(text ?? ""))) return null;
-    const it = (sdk.getInventory() ?? []).find(i => /\btalisman$/i.test(i?.name ?? ""));
+    const it = (bagItems(sdk) ?? []).find(i => /\btalisman$/i.test(i?.name ?? ""));
     if (!it) return null;
-    const lines = since => (sdk.getChat?.({ limit: 10 }) ?? []).filter(m => (m.serial ?? 0) > since).map(m => String(m.text ?? ""));
-    const newest = () => (sdk.getChat?.({ limit: 1 }) ?? []).at(-1)?.serial ?? 0;
+    const lines = since => (sdk.client.read.getChat?.({ limit: 10 }) ?? []).filter(m => (m.serial ?? 0) > since).map(m => String(m.text ?? ""));
+    const newest = () => (sdk.client.read.getChat?.({ limit: 1 }) ?? []).at(-1)?.serial ?? 0;
     const way = { x: { by: STRETCH, went: 0, same: 0 }, y: { by: STRETCH, went: 0, same: 0 } };
     const turn = (axis, sign) => {
         if (!sign) return 0;
@@ -936,22 +937,22 @@ async function talismanHunt({ sdk, text, walk }) {
     let said = "no word from its " + it.name;
     for (let n = 0; n < LOCATES; n++) {
         const since = newest();
-        sdk.useItem(it.slot, "Locate");
+        sdk.client.write.useItem(it.slot, "Locate");
         let told = [];
-        for (let t = 0; t < 4 && !told.length; t++) { told = lines(since).filter(l => /\bis here\b|guides you|already captured/i.test(l)); if (!told.length) await sdk.waitForTicks(1); }
+        for (let t = 0; t < 4 && !told.length; t++) { told = lines(since).filter(l => /\bis here\b|guides you|already captured/i.test(l)); if (!told.length) await sdk.client.actions.waitForTicks(1); }
         if (!told.length) return { here: false, said };
         said = told.at(-1);
-        if (/\bis here\b/i.test(said)) { await sdk.waitForTicks(2); return { here: true, said }; }
+        if (/\bis here\b/i.test(said)) { await sdk.client.actions.waitForTicks(2); return { here: true, said }; }
         const to = /guides you ([a-z-]+)/i.exec(said)?.[1]?.toLowerCase();
         if (!to) return { here: false, said };
         if (lines(since).some(l => /moved elsewhere/i.test(l))) for (const a of [way.x, way.y]) Object.assign(a, { by: STRETCH, went: 0, same: 0 });
         const dx = turn(way.x, to.includes("east") ? 1 : to.includes("west") ? -1 : 0), dy = turn(way.y, to.includes("north") ? 1 : to.includes("south") ? -1 : 0);
-        const from = sdk.location(sdk.self()), near = Math.min(3, Math.max(Math.abs(dx), Math.abs(dy)) >> 2);
+        const from = sdk.client.read.location(sdk.client.read.self()), near = Math.min(3, Math.max(Math.abs(dx), Math.abs(dy)) >> 2);
         let went = false;
         // Straight that way, else along one axis, else a shorter or a longer stretch: water, cliffs and walls lie between.
         for (const [x, y] of [[dx, dy], [dx, 0], [0, dy], [dx >> 1, dy >> 1], [dx + (dx >> 1), dy + (dy >> 1)]].filter(([x, y]) => x || y)) {
             if (went) break;
-            const r = await walk({ x: from.x + x, y: from.y + y, z: from.z ?? 0 }, near), at = sdk.location(sdk.self());
+            const r = await walk({ x: from.x + x, y: from.y + y, z: from.z ?? 0 }, near), at = sdk.client.read.location(sdk.client.read.self());
             went = r === "ok" || apart(at, from) > 4;
         }
         if (!went) return { here: false, said: said + " No way there." };
@@ -967,19 +968,19 @@ async function talismanHunt({ sdk, text, walk }) {
 const PULL_FAR = 96, PULL_TRIES = 5;
 async function talismansHunt({ sdk, text, walk }) {
     if (!/\buse the talismans to find the (?:correct |right )?(?:location|place|spot)\b/i.test(String(text ?? ""))) return null;
-    const them = (sdk.getInventory() ?? []).filter(i => /\btalisman$/i.test(i?.name ?? ""));
+    const them = (bagItems(sdk) ?? []).filter(i => /\btalisman$/i.test(i?.name ?? ""));
     if (them.length < 2) return null;
-    const here = () => sdk.location(sdk.self()), start = here(), box = { x: [start.x - PULL_FAR, start.x + PULL_FAR], y: [start.y - PULL_FAR, start.y + PULL_FAR] };
+    const here = () => sdk.client.read.location(sdk.client.read.self()), start = here(), box = { x: [start.x - PULL_FAR, start.x + PULL_FAR], y: [start.y - PULL_FAR, start.y + PULL_FAR] };
     let said = "no word from its talismans";
     for (let n = 0; n < LOCATES; n++) {
         const at = here(); let told = 0;
         for (const it of them) {
-            const since = (sdk.getChat?.({ limit: 1 }) ?? []).at(-1)?.serial ?? 0;
-            sdk.useItem(it.slot, "Locate");
+            const since = (sdk.client.read.getChat?.({ limit: 1 }) ?? []).at(-1)?.serial ?? 0;
+            sdk.client.write.useItem(it.slot, "Locate");
             let way = null;
             for (let t = 0; t < 4 && !way; t++) {
-                way = (sdk.getChat?.({ limit: 10 }) ?? []).filter(m => (m.serial ?? 0) > since).map(m => /pulls you (north|south|east|west)\b/i.exec(m.text ?? "")).filter(Boolean).at(-1) ?? null;
-                if (!way) await sdk.waitForTicks(1);
+                way = (sdk.client.read.getChat?.({ limit: 10 }) ?? []).filter(m => (m.serial ?? 0) > since).map(m => /pulls you (north|south|east|west)\b/i.exec(m.text ?? "")).filter(Boolean).at(-1) ?? null;
+                if (!way) await sdk.client.actions.waitForTicks(1);
             }
             if (!way) break;
             told++; said = way.input;
@@ -1013,11 +1014,11 @@ const sows = step => Words.SEED.test(step?.use?.name ?? "");
 /** The patch `tool` (a seed) goes in, raked while it offers that and a rake is in the bag: the patch as it is then. */
 const RAKES = 30;
 async function weedFirst({ sdk, actions, loc, tool }) {
-    const now = () => (sdk.getNearbyLocs?.({ radius: 15 }) ?? []).find(l => l.x === loc.x && l.y === loc.y && l.id === loc.id) ?? loc;
+    const now = () => (sdk.client.read.getNearbyLocs?.({ radius: 15 }) ?? []).find(l => l.x === loc.x && l.y === loc.y && l.id === loc.id) ?? loc;
     const weedy = l => (l.options ?? []).includes("Rake");
-    if (!Words.SEED.test(tool?.name ?? "") || !weedy(loc) || !sdk.getInventory().some(i => i.name === "Rake")) return loc;
+    if (!Words.SEED.test(tool?.name ?? "") || !weedy(loc) || !bagItems(sdk).some(i => i.name === "Rake")) return loc;
     await actions.interactLoc(loc, "Rake", { timeoutTicks: 30 });
-    for (let t = 0; t < RAKES && weedy(now()); t++) await sdk.waitForTicks(1);
+    for (let t = 0; t < RAKES && weedy(now()); t++) await sdk.client.actions.waitForTicks(1);
     return now();
 }
 // "You may not enter the battleground with any armour or weaponry of any kind." since `from`.
@@ -1025,7 +1026,7 @@ const BARS_ARMS = /\b(?:may|can) ?(?:not|'t) (?:enter|go|come|pass|bring|take)\b
 const barsArms = (chat, from = 0) => (chat ?? []).some(m => (m.serial ?? 0) > from && BARS_ARMS.test(String(m.text ?? "")));
 /** Takes off what the step's words say to (Words.takesOff): the names that came off, or null when they ask for nothing it wears. */
 async function undress({ sdk, actions, step }) {
-    const off = comesOff(step, sdk.getEquipment?.() ?? []), done = [];
+    const off = comesOff(step, sdk.client.read.getEquipment?.() ?? []), done = [];
     for (const item of off) if (await takeOff({ sdk, actions, item })) done.push(item.name);
     return off.length ? done : null;
 }
@@ -1041,7 +1042,7 @@ async function freeHands({ sdk, actions, said }) {
     const head = HEAD_BARE.test(String(said ?? "")), hands = HANDS_FREE.test(String(said ?? ""));
     if (!all && !hands && !head) return null;
     const done = [];
-    for (const item of (sdk.getEquipment?.() ?? []).filter(i => i?.id > 0 && (all || (hands && Words.ARMS.has(i.slot)) || (head && i.slot === 0)))) if (await takeOff({ sdk, actions, item })) done.push(item.name);
+    for (const item of (sdk.client.read.getEquipment?.() ?? []).filter(i => i?.id > 0 && (all || (hands && Words.ARMS.has(i.slot)) || (head && i.slot === 0)))) if (await takeOff({ sdk, actions, item })) done.push(item.name);
     return done.length ? done : null;
 }
 /**
@@ -1081,46 +1082,46 @@ const TYPED = { the_garden_of_death: { asks: /possible translation/i, enough: /t
 const ROW = { group: 25, first: 3, choices: [[13, 12], [15, 14], [17, 16]], before: 3 };
 /** Chooses the picture that starts the row, when a door asks; whether it chose. A wrong one shuts other doors, so it never guesses. */
 async function answerRow({ sdk }) {
-    if (!sdk.isInterfaceOpen?.(ROW.group)) return false;
-    const shown = sdk.getClientEvents?.({ method: "sendInterfaceRawModel" }) ?? [];
+    if (!sdk.client.read.isInterfaceOpen?.(ROW.group)) return false;
+    const shown = sdk.client.read.getClientEvents?.({ method: "sendInterfaceRawModel" }) ?? [];
     const model = part => shown.filter(e => e.args?.[0] === ROW.group * 65536 + part).at(-1)?.args[1];
     const button = ROW.choices.find(([picture]) => model(picture) === model(ROW.first) - ROW.before)?.[1];
     if (!button) return false;
-    sdk.clickComponent(ROW.group * 65536 + button, 1);
-    await sdk.waitForTicks(2);
+    sdk.client.write.clickComponent(ROW.group * 65536 + button, 1);
+    await sdk.client.actions.waitForTicks(2);
     return true;
 }
 // The window of whoever keeps what a death lost (gravestone_retrieval): one button, which asks for the fee and, paid, hands over all that fits.
 const KEPT = { group: 602, button: 602 * 65536 + 6, rounds: 34 };
 /** That window up: pays and takes everything, eating its food (`edible`) for the room. Null with no such window; its message ends the errand (Helper.TOLD's `over`). */
 async function takeBack({ sdk, edible }) {
-    if (!sdk.isInterfaceOpen?.(KEPT.group)) return null;
-    const last = () => (sdk.getChat?.({ limit: 8 }) ?? []).reduce((a, m) => ((m?.serial ?? 0) > (a?.serial ?? 0) ? m : a), null);
+    if (!sdk.client.read.isInterfaceOpen?.(KEPT.group)) return null;
+    const last = () => (sdk.client.read.getChat?.({ limit: 8 }) ?? []).reduce((a, m) => ((m?.serial ?? 0) > (a?.serial ?? 0) ? m : a), null);
     for (let n = 0; n < KEPT.rounds; n++) {
         const from = last()?.serial ?? 0;
-        sdk.clickComponent(KEPT.button, 1); await sdk.waitForTicks(2);
-        const pay = (sdk.getDialog?.()?.options ?? []).findIndex(o => /^yes, pay [\d,]+ x coins\.$/i.test(String(o.text ?? o)));
-        if (pay >= 0) { sdk.clickDialog(pay); await sdk.waitForTicks(3); continue; }
+        sdk.client.write.clickComponent(KEPT.button, 1); await sdk.client.actions.waitForTicks(2);
+        const pay = (sdk.client.read.getDialog?.()?.options ?? []).findIndex(o => /^yes, pay [\d,]+ x coins\.$/i.test(String(o.text ?? o)));
+        if (pay >= 0) { sdk.client.write.clickDialog(pay); await sdk.client.actions.waitForTicks(3); continue; }
         const said = last(), text = (said?.serial ?? 0) > from ? String(said.text ?? "") : "";
-        if (/nothing to take/i.test(text)) { sdk.closeModal?.(); return { success: true, message: "It has everything back that was kept for it." }; }
-        if (/enough coins/i.test(text)) { sdk.closeModal?.(); return { success: false, message: text }; }
-        const food = /too full/i.test(text) ? (sdk.getInventory() ?? []).find(edible) : null;
+        if (/nothing to take/i.test(text)) { sdk.client.write.closeModal?.(); return { success: true, message: "It has everything back that was kept for it." }; }
+        if (/enough coins/i.test(text)) { sdk.client.write.closeModal?.(); return { success: false, message: text }; }
+        const food = /too full/i.test(text) ? (bagItems(sdk) ?? []).find(edible) : null;
         if (/too full/i.test(text) && !food) break;
-        if (food) { sdk.useItem(food.slot, "Eat"); await sdk.waitForTicks(3); }
+        if (food) { sdk.client.write.useItem(food.slot, "Eat"); await sdk.client.actions.waitForTicks(3); }
     }
-    sdk.closeModal?.();
+    sdk.client.write.closeModal?.();
     return { success: false, message: "no room for all that was kept for it" };
 }
 /** The record a search opened: read, closed, and what is said of it heard to its end; no other term is asked for. */
 const RECORD = 748;
 async function hearRecord(sdk) {
     for (let t = 0, quiet = 0; t < 120 && quiet < 6; t++) {
-        const d = sdk.getDialog?.();
-        if (d?.options?.length) sdk.clickDialog(Math.max(0, d.options.findIndex(o => /^no\b/i.test(String(o.text ?? o)))));
-        else if (d) sdk.continueDialog();
-        else if (sdk.isInterfaceOpen?.(RECORD)) sdk.closeModal?.();
+        const d = sdk.client.read.getDialog?.();
+        if (d?.options?.length) sdk.client.write.clickDialog(Math.max(0, d.options.findIndex(o => /^no\b/i.test(String(o.text ?? o)))));
+        else if (d) sdk.client.write.continueDialog();
+        else if (sdk.client.read.isInterfaceOpen?.(RECORD)) sdk.client.write.closeModal?.();
         quiet = d ? 0 : quiet + 1;
-        await sdk.waitForTicks(1);
+        await sdk.client.actions.waitForTicks(1);
     }
 }
 /** Types them one by one while the game asks for another; what it did, or null when nothing of the kind is asked. */
@@ -1132,27 +1133,27 @@ async function typeWords({ sdk, step }) {
     // Whatever stands between two questions is clicked through; false when none comes.
     const asked = async () => {
         for (let t = 0; t < 12; t++) {
-            const d = sdk.getDialog?.();
+            const d = sdk.client.read.getDialog?.();
             if (d) {
-                if (list.enough.test(String(d.text ?? ""))) { enough = true; sdk.continueDialog(); return false; }
-                if (d.options?.length) sdk.clickDialog(Math.max(0, d.options.findIndex(o => /^yes\b/i.test(String(o.text ?? o)))));
-                else sdk.continueDialog();
+                if (list.enough.test(String(d.text ?? ""))) { enough = true; sdk.client.write.continueDialog(); return false; }
+                if (d.options?.length) sdk.client.write.clickDialog(Math.max(0, d.options.findIndex(o => /^yes\b/i.test(String(o.text ?? o)))));
+                else sdk.client.write.continueDialog();
             } else {
-                const p = sdk.getPrompt?.();
+                const p = sdk.client.read.getPrompt?.();
                 if (p?.kind === "text" && list.asks.test(p.title ?? "")) return true;
                 if (n === 0 && t >= 4) return false;
             }
-            await sdk.waitForTicks(1);
+            await sdk.client.actions.waitForTicks(1);
         }
         return false;
     };
     for (const word of list.words) {
         if (!(await asked())) break;
-        sdk.write.textDialog(word); n += 1;
-        await sdk.waitForTicks(1);
+        sdk.client.write.textDialog(word); n += 1;
+        await sdk.client.actions.waitForTicks(1);
     }
     if (n && term) await hearRecord(sdk);
-    else if (n && !enough && await asked()) sdk.closeModal?.();
+    else if (n && !enough && await asked()) sdk.client.write.closeModal?.();
     return n ? n + " words" + (enough ? ", enough" : "") : null;
 }
 /** Plays whichever of the two the quest is at, where it is; null for another step or place. */
@@ -1167,52 +1168,52 @@ function waterTurns(gallons) {
 }
 async function waterTree({ sdk, actions, step, walk }) {
     if (step?.quest !== WATER.quest || !/^Read the Old Note\b/i.test(step.why ?? "")) return null;
-    const note = (sdk.getWidgetScripts?.() ?? []).filter(s => s.scriptId === WATER.scroll).at(-1)?.args?.join(" ") ?? "";
+    const note = (sdk.client.read.getWidgetScripts?.() ?? []).filter(s => s.scriptId === WATER.scroll).at(-1)?.args?.join(" ") ?? "";
     const turns = waterTurns(Number(/\d+/.exec(note.replace(/<[^>]*>/g, " "))?.[0] ?? NaN));
     if (!turns) return null;
     const failed = message => ({ success: false, message });
-    const until = async (done, ticks = 10) => { for (let t = 0; t < ticks && !done(); t++) await sdk.waitForTicks(1); return Boolean(done()); };
-    const quiet = async () => { for (let t = 0; t < 6 && sdk.getDialog?.(); t++) { sdk.continueDialog(); await sdk.waitForTicks(1); } };
+    const until = async (done, ticks = 10) => { for (let t = 0; t < ticks && !done(); t++) await sdk.client.actions.waitForTicks(1); return Boolean(done()); };
+    const quiet = async () => { for (let t = 0; t < 6 && sdk.client.read.getDialog?.(); t++) { sdk.client.write.continueDialog(); await sdk.client.actions.waitForTicks(1); } };
     const click = async at => {
         await quiet();
         const way = await walk({ x: at.x, y: at.y, z: 0 }, 2);
-        const loc = (sdk.getNearbyLocs?.({ radius: 20 }) ?? []).find(l => l.id === at.id || (l.x === at.x && l.y === at.y && (l.options ?? []).some(Boolean)));
+        const loc = (sdk.client.read.getNearbyLocs?.({ radius: 20 }) ?? []).find(l => l.id === at.id || (l.x === at.x && l.y === at.y && (l.options ?? []).some(Boolean)));
         return loc ? actions.interactLoc(loc, (loc.options ?? []).find(Boolean), { timeoutTicks: 30 }) : failed("not at it: " + way);
     };
     for (const side of ["south", "north"]) {
         let done = false;
         for (let n = 0; n < 3 && !done; n++) {
             const went = await click(WATER[side]);
-            if (!await until(() => sdk.isInterfaceOpen?.(WATER.menu))) { if (n === 2) return failed("the " + side + "ern valve does not turn: " + (went?.message ?? "")); continue; }
-            sdk.send({ type: "dialogue_continue", widgetId: (WATER.menu << 16) | WATER.rows, childIndex: turns[side] });
-            done = await until(() => new RegExp("\\bset the valve to " + turns[side] + "\\b").test(sdk.getDialog?.()?.text ?? ""));
+            if (!await until(() => sdk.client.read.isInterfaceOpen?.(WATER.menu))) { if (n === 2) return failed("the " + side + "ern valve does not turn: " + (went?.message ?? "")); continue; }
+            sdk.client.write.send({ type: "dialogue_continue", widgetId: (WATER.menu << 16) | WATER.rows, childIndex: turns[side] });
+            done = await until(() => new RegExp("\\bset the valve to " + turns[side] + "\\b").test(sdk.client.read.getDialog?.()?.text ?? ""));
         }
         if (!done) return failed("the " + side + "ern valve is not set");
     }
     const cut = await click(WATER.tree);
-    await sdk.waitForTicks(4);
+    await sdk.client.actions.waitForTicks(4);
     await quiet();
     return cut?.success ? { success: true, message: "watered the tree: " + turns.north + " north, " + turns.south + " south" } : failed("the tree is not cut: " + (cut?.message ?? ""));
 }
 /** Desert Treasure II's golem (interface 838): eight like cells on a board of 64 squares (varbits), any of them on any of the squares wanted, then the power. */
 const GOLEM = { group: 838, cells: (838 << 16) | 35, squares: (838 << 16) | 32, power: (838 << 16) | 4, at: 15165, wanted: [16, 10, 27, 33, 52, 5, 62, 47], most: 3 };
-const GOLEM_ASKS = /^(?:drag the charges to the right tiles|click the power-on button)\b/i, golemOpen = (sdk, text) => GOLEM_ASKS.test(String(text ?? "")) && Boolean(sdk.isInterfaceOpen?.(GOLEM.group));
+const GOLEM_ASKS = /^(?:drag the charges to the right tiles|click the power-on button)\b/i, golemOpen = (sdk, text) => GOLEM_ASKS.test(String(text ?? "")) && Boolean(sdk.client.read.isInterfaceOpen?.(GOLEM.group));
 async function powerGolem({ sdk, actions, step }) {
     // Its panel shut again, and the guide asks for the charges all the same: the golem is inspected again.
-    const golem = GOLEM_ASKS.test(String(step?.why ?? "")) && !golemOpen(sdk, step.why) ? (sdk.getNearbyLocs?.({ radius: 20 }) ?? []).find(l => l.name === "Golem" && (l.options ?? []).includes("Inspect")) : null;
-    if (golem) { await actions.interactLoc(golem, "Inspect", { timeoutTicks: 25 }); for (let t = 0; t < 5 && !golemOpen(sdk, step.why); t++) await sdk.waitForTicks(1); }
+    const golem = GOLEM_ASKS.test(String(step?.why ?? "")) && !golemOpen(sdk, step.why) ? (sdk.client.read.getNearbyLocs?.({ radius: 20 }) ?? []).find(l => l.name === "Golem" && (l.options ?? []).includes("Inspect")) : null;
+    if (golem) { await actions.interactLoc(golem, "Inspect", { timeoutTicks: 25 }); for (let t = 0; t < 5 && !golemOpen(sdk, step.why); t++) await sdk.client.actions.waitForTicks(1); }
     if (!golemOpen(sdk, step?.why)) return null;
-    const at = () => GOLEM.wanted.map((_, i) => sdk.getVarbit(GOLEM.at + i) ?? 0);
+    const at = () => GOLEM.wanted.map((_, i) => sdk.client.read.getVarbit(GOLEM.at + i) ?? 0);
     for (let n = 0; n < GOLEM.wanted.length * GOLEM.most && golemOpen(sdk, step.why); n++) {
         const now = at(), cell = now.findIndex(square => !GOLEM.wanted.includes(square));
         if (cell < 0) break;
         const to = GOLEM.wanted.find(square => !now.includes(square));
-        sdk.write.widgetDrag(GOLEM.cells, cell, -1, GOLEM.squares, to, -1); await sdk.waitForTicks(1);
-        if (at()[cell] !== to) await sdk.waitForTicks(1);
+        sdk.client.write.widgetDrag(GOLEM.cells, cell, -1, GOLEM.squares, to, -1); await sdk.client.actions.waitForTicks(1);
+        if (at()[cell] !== to) await sdk.client.actions.waitForTicks(1);
     }
     if (at().some(square => !GOLEM.wanted.includes(square))) return { success: false, message: "the charges did not go to their squares" };
-    sdk.clickComponent(GOLEM.power, 1); await sdk.waitForTicks(3);
-    return sdk.isInterfaceOpen(GOLEM.group) ? { success: false, message: "the golem's panel is still open" } : { success: true, message: "powered the golem" };
+    sdk.client.write.clickComponent(GOLEM.power, 1); await sdk.client.actions.waitForTicks(3);
+    return sdk.client.read.isInterfaceOpen(GOLEM.group) ? { success: false, message: "the golem's panel is still open" } : { success: true, message: "powered the golem" };
 }
 /** The step's item was used on `loc` and the game said nothing happens (`messages`: since the click): the one option it shows is what a player clicks. { option, click }, or null. */
 async function ownOption({ step, loc, messages = [], act }) {
@@ -1248,10 +1249,10 @@ const SHIPYARD = { group: 939, options: 17 }, FACILITIES = { pandemonium: { step
 async function buildFacility({ sdk, step }) {
     const wanted = FACILITIES[step?.quest];
     if (!wanted?.step.test(String(step.why ?? ""))) return null;
-    for (let t = 0; t < 4 && !sdk.isInterfaceOpen?.(SHIPYARD.group); t++) await sdk.waitForTicks(1);
-    if (!sdk.isInterfaceOpen?.(SHIPYARD.group)) return null;
-    sdk.write.localTrigger((SHIPYARD.group << 16) | SHIPYARD.options, -1, -1, 0, scriptArgs([wanted.row]));
-    await sdk.waitForTicks(6); // built behind a fade
+    for (let t = 0; t < 4 && !sdk.client.read.isInterfaceOpen?.(SHIPYARD.group); t++) await sdk.client.actions.waitForTicks(1);
+    if (!sdk.client.read.isInterfaceOpen?.(SHIPYARD.group)) return null;
+    sdk.client.write.localTrigger((SHIPYARD.group << 16) | SHIPYARD.options, -1, -1, 0, scriptArgs([wanted.row]));
+    await sdk.client.actions.waitForTicks(6); // built behind a fade
     return wanted.name;
 }
 /** Every cat a guide's step asks for (`step.keep`) has to follow its owner: in the bag it does not count. */
@@ -1264,10 +1265,10 @@ const catOut = ({ sdk, step }) => (step.keep ?? []).some(k => CAT.test(k)) ? let
 const PAGE = { group: 460, buttons: 462, whole: 875, first: 876, selected: [12155, 12157, 12159], boxes: 13, box: 2, down: [0, -1, 2] };
 const PAGE_CLICKS = 200;
 async function pastePage({ sdk }) {
-    const open = () => (sdk.getInterfaces?.() ?? []).some(i => i.groupId === PAGE.group);
+    const open = () => (sdk.client.read.getInterfaces?.() ?? []).some(i => i.groupId === PAGE.group);
     if (!open()) return null;
-    const whole = () => sdk.getVarp(PAGE.whole) === 1;
-    const piece = i => { const [x, y, flip, turn] = [0, 1, 2, 3].map(n => sdk.getVarp(PAGE.first + 4 * i + n) ?? 0); return { x, y, flip, turn }; };
+    const whole = () => sdk.client.read.getVarp(PAGE.whole) === 1;
+    const piece = i => { const [x, y, flip, turn] = [0, 1, 2, 3].map(n => sdk.client.read.getVarp(PAGE.first + 4 * i + n) ?? 0); return { x, y, flip, turn }; };
     const button = i => {
         const it = piece(i), to = piece(0);
         if (it.flip !== 1) return 8;
@@ -1278,9 +1279,9 @@ async function pastePage({ sdk }) {
     for (let n = 0; n < PAGE_CLICKS && open() && !whole(); n++) {
         const i = [0, 1, 2].find(k => button(k) !== null);
         if (i === undefined) break;
-        const box = PAGE.selected.findIndex((v, k) => ((sdk.getVarbit(v) ?? 0) === 1) !== (k === i));
-        sdk.clickComponentWithOption((PAGE.buttons << 16) | (box >= 0 ? PAGE.boxes + box : button(i)), 1, box >= 0 ? PAGE.box : -1, -1);
-        await sdk.waitForTicks(1);
+        const box = PAGE.selected.findIndex((v, k) => ((sdk.client.read.getVarbit(v) ?? 0) === 1) !== (k === i));
+        sdk.client.write.clickComponentWithOption((PAGE.buttons << 16) | (box >= 0 ? PAGE.boxes + box : button(i)), 1, box >= 0 ? PAGE.box : -1, -1);
+        await sdk.client.actions.waitForTicks(1);
     }
     return whole() ? { success: true, message: "pasted the page together" } : { success: false, message: "the page's pieces do not fit" };
 }
@@ -1294,9 +1295,9 @@ function pinMarks(guess, code) {
     return out.reduce((t, m, i) => t + (m === 2 ? 2 : left[guess[i]] > 0 ? (left[guess[i]]--, 1) : 0) * 3 ** i, 0);
 }
 async function pickPins({ sdk }) {
-    const open = () => sdk.isInterfaceOpen?.(PINS.group) === true;
-    if (!open() || !sdk.write?.countDialog) return null;
-    const told = () => (sdk.getWidgetScripts?.() ?? []).filter(s => s.scriptId === PINS.script).at(-1)?.args.slice(6).map(Number) ?? null;
+    const open = () => sdk.client.read.isInterfaceOpen?.(PINS.group) === true;
+    if (!open() || !sdk.client.write?.countDialog) return null;
+    const told = () => (sdk.client.read.getWidgetScripts?.() ?? []).filter(s => s.scriptId === PINS.script).at(-1)?.args.slice(6).map(Number) ?? null;
     const digits = n => Array.from({ length: PINS.slots }, (_, i) => Math.floor(n / PINS.faces ** i) % PINS.faces);
     let state = told();
     if (!state) return null;
@@ -1308,9 +1309,9 @@ async function pickPins({ sdk }) {
         // Of some that may be it, the one whose answers would part the rest the most.
         const every = Math.max(1, Math.floor(codes.length / 40)), rest = codes.filter((_, i) => i % Math.max(1, Math.floor(codes.length / 400)) === 0).map(digits);
         const best = codes.filter((_, i) => i % every === 0).map(c => ({ c, parts: new Set(rest.map(r => pinMarks(digits(c), r))).size })).reduce((a, b) => (b.parts > a.parts ? b : a)).c;
-        sdk.write.countDialog(best);
-        await sdk.waitForTicks(2);
-        for (let t = 0; t < PINS.wait && (!open() || (told()?.[1] ?? 0) === attempt); t++) await sdk.waitForTicks(1);
+        sdk.client.write.countDialog(best);
+        await sdk.client.actions.waitForTicks(2);
+        for (let t = 0; t < PINS.wait && (!open() || (told()?.[1] ?? 0) === attempt); t++) await sdk.client.actions.waitForTicks(1);
         if (!open()) return { success: true, message: "picked the lock in " + (n + 1) + " guesses" };
         state = told();
         if (state[1] === attempt) return { success: false, message: "the lock takes no guess" };

@@ -1,6 +1,7 @@
 "use strict";
 
 // Quests: items. What to fetch, carry, use, drop and make room for, and the record kept of each quest.
+const { bagItems } = require("./Bag.LivingPlayer");
 const World = require("./World.LivingPlayer");
 const Words = require("./Words.LivingPlayer");
 const Helper = require("./Helper.LivingPlayer");
@@ -19,9 +20,9 @@ const FINISHED_WITH = [[/^(?:(?:small|desert) )?lizard$/i, 4, [6696]], [/^(?:gia
 /** The last blow for the foe at `index`, once it is weak enough and the item is carried: () => whether it was used. */
 function finisher({ sdk, actions, index }) {
     return async () => {
-        const it = (sdk.getNearbyNpcs?.({ radius: 15 }) ?? []).find(n => n.index === index), row = it && FINISHED_WITH.find(([name]) => name.test(it.name ?? ""));
+        const it = (sdk.client.read.getNearbyNpcs?.({ radius: 15 }) ?? []).find(n => n.index === index), row = it && FINISHED_WITH.find(([name]) => name.test(it.name ?? ""));
         if (!row || !(it.hitpoints <= row[1] / 2)) return false;
-        const item = (sdk.getInventory() ?? []).find(i => row[2].includes(i?.id));
+        const item = (bagItems(sdk) ?? []).find(i => row[2].includes(i?.id));
         return Boolean(item) && Boolean((await actions.useItemOnNpc(item, it, { timeoutTicks: 10 }))?.success);
     };
 }
@@ -34,8 +35,8 @@ const SHELVES_A_GO = 20, LIBRARY_SIZE = 30;
 async function searchShelves({ sdk, actions, step, tries = 0, sites, talkOn = async () => {} }) {
     const title = step?.do === "qh-walk" && step.at ? lower(/\bfind (?:the )?(.+?) book in one of the bookcases\b/i.exec(step.why ?? "")?.[1]) : "";
     if (!title) return null;
-    const bag = () => sdk.getInventory() ?? [], had = new Set(bag().map(i => i.id)), book = () => bag().find(i => lower(i.name).includes(title));
-    const done = async () => { const b = book(); sdk.useItem(b.slot, "Read"); await sdk.waitForTicks(2); await talkOn(); return "found " + b.name; };
+    const bag = () => bagItems(sdk) ?? [], had = new Set(bag().map(i => i.id)), book = () => bag().find(i => lower(i.name).includes(title));
+    const done = async () => { const b = book(); sdk.client.write.useItem(b.slot, "Read"); await sdk.client.actions.waitForTicks(2); await talkOn(); return "found " + b.name; };
     if (book()) return done();
     const row = s => Math.floor(s.y / 5), all = sites().filter(s => Math.max(Math.abs(s.x - step.at.x), Math.abs(s.y - step.at.y)) <= LIBRARY_SIZE)
         .sort((a, b) => (a.z ?? 0) - (b.z ?? 0) || row(a) - row(b) || (row(a) % 2 ? b.x - a.x : a.x - b.x) || a.y - b.y);
@@ -43,13 +44,13 @@ async function searchShelves({ sdk, actions, step, tries = 0, sites, talkOn = as
     let n = 0;
     for (; n < Math.min(SHELVES_A_GO, all.length); n++) {
         const s = all[(tries * SHELVES_A_GO + n) % all.length];
-        if (bag().length >= 28) { const other = bag().find(i => !had.has(i.id) && (i.options ?? []).some(o => /^read$/i.test(o ?? ""))); if (!other) return "no room for a book"; await actions.dropItem(other.name, 1); await sdk.waitForTicks(1); }
+        if (bag().length >= 28) { const other = bag().find(i => !had.has(i.id) && (i.options ?? []).some(o => /^read$/i.test(o ?? ""))); if (!other) return "no room for a book"; await actions.dropItem(other.name, 1); await sdk.client.actions.waitForTicks(1); }
         const w = await actions.walkTo(s.x, s.y, 2, { z: s.z ?? 0, run: true, timeoutTicks: 100 }).catch(() => null);
-        const shelf = w?.success ? sdk.getNearbyLoc(s.x, s.y, s.id) : null;
+        const shelf = w?.success ? sdk.client.read.getNearbyLoc(s.x, s.y, s.id) : null;
         if (!shelf) continue;
         await actions.interactLoc(shelf, "Search", { timeoutTicks: 15 }).catch(() => null);
-        await sdk.waitForTicks(2);
-        if (sdk.getDialog?.()) await talkOn();
+        await sdk.client.actions.waitForTicks(2);
+        if (sdk.client.read.getDialog?.()) await talkOn();
         if (book()) return done();
     }
     return "searched " + n + " of " + all.length + " shelves";
@@ -66,7 +67,7 @@ async function getCloser({ sdk, actions, step, messages, act }) {
     const z = step.at.z ?? 0, sides = [];
     for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) for (let d = 1; d <= SIDE_FAR; d++) {
         const t = { x: step.at.x + dx * d, y: step.at.y + dy * d, d };
-        if (sdk.tileBlocked?.(sdk.self(), { x: t.x, y: t.y, z })) continue;
+        if (sdk.client.queries.tileBlocked?.(sdk.client.read.self(), { x: t.x, y: t.y, z })) continue;
         sides.push(t);
         break;
     }
@@ -86,10 +87,10 @@ async function getCloser({ sdk, actions, step, messages, act }) {
 async function lookAt({ sdk, item, text, talkOn, most = 15 }) {
     const word = /^(investigate|inspect|read|search|look at)\b/i.exec(text ?? "")?.[1];
     if (!word) return null;
-    try { sdk.pickup(item.x, item.y, item.id, word[0].toUpperCase() + word.slice(1).toLowerCase()); } catch { return null; }
+    try { sdk.client.write.pickup(item.x, item.y, item.id, word[0].toUpperCase() + word.slice(1).toLowerCase()); } catch { return null; }
     for (let t = 0; t < most; t += 1) {
-        await sdk.waitForTicks(1);
-        if (sdk.getDialog?.()) { await talkOn(); return { success: true, message: "looked at it" }; }
+        await sdk.client.actions.waitForTicks(1);
+        if (sdk.client.read.getDialog?.()) { await talkOn(); return { success: true, message: "looked at it" }; }
     }
     return null;
 }
@@ -101,17 +102,17 @@ function gotElsewhere({ step, fails = 0, ground = [], nameOf = () => null }) {
 }
 /** "Pick up the witch's diary ... and read it": the item of `ids` in the bag, read; its name, or null when it is not there or not to be read. */
 async function readTaken({ sdk, text, ids = [], talkOn = async () => {} }) {
-    const book = Words.thenRead(text) ? (sdk.getInventory() ?? []).find(i => ids.includes(i.id) && (i.options ?? []).some(o => /^read$/i.test(o ?? ""))) : null;
+    const book = Words.thenRead(text) ? (bagItems(sdk) ?? []).find(i => ids.includes(i.id) && (i.options ?? []).some(o => /^read$/i.test(o ?? ""))) : null;
     if (!book) return null;
-    sdk.useItem(book.slot, "Read"); await sdk.waitForTicks(2);
-    if (sdk.getDialog?.()) await talkOn();
+    sdk.client.write.useItem(book.slot, "Read"); await sdk.client.actions.waitForTicks(2);
+    if (sdk.client.read.getDialog?.()) await talkOn();
     return book.name;
 }
 /** Words that set something in the bag alight, where no fire can be lit (or it was refused, `tries`): off to the nearest tile that takes one, which; or null. */
 const FIRE_FAR = 30;
 async function toFireGround({ sdk, actions, text, clear, blocked = () => false, tries = 0 }) {
     if (!/\btinderbox\b.*\b(?:on fire|alight|light|burn)\b/i.test(String(text ?? ""))) return null;
-    const here = sdk.location(sdk.self());
+    const here = sdk.client.read.location(sdk.client.read.self());
     if (!tries && clear(here)) return null;
     const spot = require("./Gathering.LivingPlayer").fireSpot(here, clear, { skip: t => (t.x === here.x && t.y === here.y) || blocked(t), radius: FIRE_FAR });
     if (!spot) return null;
@@ -202,10 +203,10 @@ const orItself = ({ refused, planned = null, carried = [] }) => ((/^qh-/.test(pl
 /** "After, try scanning with the commorb v2": that item's own Scan, from the bag; its name, or null. */
 async function scanWith({ sdk, text }) {
     const named = /\bscan(?:ning)? with (?:the |your )?([^.,]+)/i.exec(text ?? "")?.[1];
-    const item = named && sdk.getInventory().find(i => Words.mention(named, i.name) >= 0 && (i.options ?? []).some(o => /^scan$/i.test(o ?? "")));
+    const item = named && bagItems(sdk).find(i => Words.mention(named, i.name) >= 0 && (i.options ?? []).some(o => /^scan$/i.test(o ?? "")));
     if (!item) return null;
-    sdk.useItem(item.slot, item.options.find(o => /^scan$/i.test(o ?? "")));
-    await sdk.waitForTicks(3);
+    sdk.client.write.useItem(item.slot, item.options.find(o => /^scan$/i.test(o ?? "")));
+    await sdk.client.actions.waitForTicks(3);
     return item.name;
 }
 /** The names a quest step put in the bag that were not there before (dyed mail, a key handed over), coins and junk (`isJunk`) apart;
@@ -259,11 +260,11 @@ function mineFirst({ step, held = [], mine }) {
 /** Waiting for what a bait brings, and the bait is gone ("you'll need to place another one"): the last thing the quest had it make is put down. Its name, or null. */
 async function baitAgain({ sdk, text, made = [] }) {
     if (!/\b(?:place|drop|put down) another\b/i.test(String(text ?? ""))) return null;
-    const last = [...made].reverse().map(n => (sdk.getInventory() ?? []).find(i => lower(i.name) === lower(n))).find(Boolean);
+    const last = [...made].reverse().map(n => (bagItems(sdk) ?? []).find(i => lower(i.name) === lower(n))).find(Boolean);
     const drop = (last?.options ?? []).find(o => /^drop$/i.test(o ?? ""));
-    if (!drop || [...(sdk.getNearbyNpcs?.({ radius: 15 }) ?? []), ...(sdk.getGroundItems?.({ radius: 15 }) ?? [])].some(e => lower(e.name) === lower(last.name))) return null;
-    sdk.useItem(last.slot, drop);
-    await sdk.waitForTicks(2);
+    if (!drop || [...(sdk.client.read.getNearbyNpcs?.({ radius: 15 }) ?? []), ...(sdk.client.read.getGroundItems?.({ radius: 15 }) ?? [])].some(e => lower(e.name) === lower(last.name))) return null;
+    sdk.client.write.useItem(last.slot, drop);
+    await sdk.client.actions.waitForTicks(2);
     return last.name;
 }
 /** What its unfinished quests' steps made (questLogAfter), for the bag rules: lower-case name -> all of it. */
@@ -274,24 +275,24 @@ const toClean = (said, carried) => (/\b(?:dirty|clean it)\b/i.test(String(said ?
 async function offToUse({ sdk, actions, step }) {
     // Port Phasmatys' barrier: "You can't pass the barriers of Port Phasmatys while wearing the bedsheet."
     if (step?.do === "qh-loc" && /^Enter Port Phasmatys\b/i.test(step.why ?? "")) {
-        const sheet = (sdk.getEquipment?.() ?? []).find(i => i?.id > 0 && lower(i.name) === "bedsheet");
+        const sheet = (sdk.client.read.getEquipment?.() ?? []).find(i => i?.id > 0 && lower(i.name) === "bedsheet");
         return sheet && (await actions.unequipItem(sheet))?.success ? sheet.name : null;
     }
     const name = lower(step?.item ?? ""), is = i => i?.id > 0 && (lower(i.name) === name || i.id === step.itemId);
-    if (step?.do !== "qh-use" || !name || (sdk.getInventory() ?? []).some(is)) return null;
-    const worn = (sdk.getEquipment?.() ?? []).find(is);
+    if (step?.do !== "qh-use" || !name || (bagItems(sdk) ?? []).some(is)) return null;
+    const worn = (sdk.client.read.getEquipment?.() ?? []).find(is);
     return worn && (await actions.unequipItem(worn))?.success ? worn.name : null;
 }
 /** The item to use where the words make it ready first (Words.readyFirst): what came of using the one on the other, or already lies there. */
 async function makeReady({ sdk, actions, text }) {
-    const first = Words.readyFirst(text), bag = () => sdk.getInventory() ?? [];
+    const first = Words.readyFirst(text), bag = () => bagItems(sdk) ?? [];
     if (!first) return null;
     const raw = bag().find(i => lower(i.name) === first.on.toLowerCase()), tool = bag().find(i => lower(i.name) === first.item.toLowerCase());
     if (!raw) return bag().find(i => Words.mention(i.name, first.on) >= 0) ?? null;
     if (!tool) return null;
     const had = new Set(bag().map(i => i.id));
     await actions.useItemOnItem(tool, raw, { timeoutTicks: 6 });
-    for (let t = 0; t < 4 && !bag().some(i => !had.has(i.id)); t++) await sdk.waitForTicks(1);
+    for (let t = 0; t < 4 && !bag().some(i => !had.has(i.id)); t++) await sdk.client.actions.waitForTicks(1);
     return bag().find(i => !had.has(i.id)) ?? null;
 }
 /** After an item did nothing on a thing: the thing's own Search, clicked before it is used again (Shilo Village's mound), or its Open (a door
@@ -300,29 +301,29 @@ const searchFirst = (options, tries) => (tries % 3 === 1 ? (options ?? []).find(
 /** "..., then use the magnet on the mouse which emerges" (Words.thenUse), once its target is in view, up to `most` ticks: what it did, or null. */
 async function secondUse({ sdk, actions, text, talkOn = async () => {}, most = 16 }) {
     const then = Words.thenUse(text);
-    const item = then && (sdk.getInventory() ?? []).find(i => Words.mention(then.item, i.name) >= 0);
+    const item = then && (bagItems(sdk) ?? []).find(i => Words.mention(then.item, i.name) >= 0);
     if (!item) return null;
     const named = list => (list ?? []).find(e => String(e.name ?? "").toLowerCase() === then.on);
     for (let t = 0; t <= most; t += 2) {
-        const npc = named(sdk.getNearbyNpcs?.({ radius: 15 })), loc = npc ? null : named(sdk.getNearbyLocs?.({ radius: 15 }));
+        const npc = named(sdk.client.read.getNearbyNpcs?.({ radius: 15 })), loc = npc ? null : named(sdk.client.read.getNearbyLocs?.({ radius: 15 }));
         if (npc) await actions.useItemOnNpc(item, npc); else if (loc) await actions.useItemOnLoc(item, loc, { timeoutTicks: 25 });
         if (npc || loc) { await talkOn(); return then.item + " on " + (npc ?? loc).name; }
-        await sdk.waitForTicks(2);
+        await sdk.client.actions.waitForTicks(2);
     }
     return null;
 }
 /** Goes round everything alike in view with each item (Words.onEach), then uses the last item on the last thing. */
 async function useOnEach({ sdk, actions, plan, talkOn = async () => {} }) {
-    const named = word => (sdk.getNearbyLocs?.({ radius: 20 }) ?? []).filter(l => String(l.name ?? "").toLowerCase() === word).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0));
+    const named = word => (sdk.client.read.getNearbyLocs?.({ radius: 20 }) ?? []).filter(l => String(l.name ?? "").toLowerCase() === word).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0));
     const all = named(plan.on);
     if (!all.length) return { success: false, message: "no " + plan.on + " in view" };
     const put = async (item, loc) => { const r = await actions.useItemOnLoc(item, loc, { timeoutTicks: 25 }); await talkOn(); return r; };
-    for (const loc of all) for (const item of plan.items) if (sdk.getInventory().some(i => i.id === item.id)) await put(item, loc);
+    for (const loc of all) for (const item of plan.items) if (bagItems(sdk).some(i => i.id === item.id)) await put(item, loc);
     const last = plan.then ? named(plan.then.on)[0] : null;
     if (plan.then && !last) return { success: false, message: "no " + plan.then.on + " in view" };
     // Worn to get in here (Glarial's amulet): off first, as only what is in the bag can be used on something.
     if (last && plan.then.worn) await actions.unequipItem(plan.then.item);
-    const item = !last ? null : plan.then.worn ? sdk.getInventory().find(i => i.id === plan.then.item.id) : plan.then.item;
+    const item = !last ? null : plan.then.worn ? bagItems(sdk).find(i => i.id === plan.then.item.id) : plan.then.item;
     if (last && !item) return { success: false, message: plan.then.item.name + " did not come off" };
     return last ? put(item, last) : { success: true, message: "used on " + all.length };
 }
@@ -343,31 +344,31 @@ function stationSite({ station, sites, done = () => true, tries = 0, here = null
 /** Uses the step's item on that place in view, answers a make menu with what the words name, and waits for the bag to change. */
 async function useStation({ sdk, actions, step, through, talkOn = async () => {}, named = () => false, rows = () => [] }) {
     const { place, items } = step.station;
-    const item = sdk.getInventory().find(i => items.some(g => g.ids?.includes(i.id) || g.name === i.name));
+    const item = bagItems(sdk).find(i => items.some(g => g.ids?.includes(i.id) || g.name === i.name));
     if (!item) return { success: false, message: items.map(g => g.name).join(" or ") + " not in the bag" };
-    const loc = (sdk.getNearbyLocs?.({ radius: 20 }) ?? []).filter(l => STATIONS[place].test(l.name ?? "")).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))[0];
+    const loc = (sdk.client.read.getNearbyLocs?.({ radius: 20 }) ?? []).filter(l => STATIONS[place].test(l.name ?? "")).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))[0];
     if (!loc) return { success: false, message: "no " + place + " in view" };
     // Gold and silver open a menu of their own, a button a product: the one whose mould it carries (Shadow of the Storm's sigil, seen live).
-    const holds = n => sdk.getInventory().some(i => lower(i.name) === lower(n));
+    const holds = n => bagItems(sdk).some(i => lower(i.name) === lower(n));
     // Of several it could make, the one the words name. Family Crest's 'perfect' gold bar is a gold bar there.
     const metal = lower(item.name).replace(/^'perfect' /, "");
     const pieces = /^(?:gold|silver) bar$/.test(metal) && typeof actions.craftJewelry === "function"
         ? (rows() ?? []).filter(r => r.at?.jewellery && r.at.component != null && lower(r.at.use) === metal && r.tools?.length && r.tools.every(any => any.some(holds))) : [];
     const words = " " + lower(step.why).replace(/[^a-z]+/g, " ") + " ", piece = pieces.find(r => words.includes(" " + lower(r.name) + " ")) ?? pieces[0];
     if (piece) return actions.craftJewelry(piece.name, new RegExp("^" + item.name + "$", "i"), { component: piece.at.component });
-    const bag = () => sdk.getInventory().map(i => i.id + "x" + (i.count ?? 1)).sort().join(), start = bag();
+    const bag = () => bagItems(sdk).map(i => i.id + "x" + (i.count ?? 1)).sort().join(), start = bag();
     const act = () => actions.useItemOnLoc(item, loc, { timeoutTicks: 25 });
     const click = await through(await act(), act, loc);
     if (click?.success === false) return click;
     for (let t = 0; t < 10 && bag() === start; t++) {
-        const menu = sdk.getCreationMenu?.();
+        const menu = sdk.client.read.getCreationMenu?.();
         if (menu?.items?.length) {
             // "Smelt the lunar ore into bars" fits every bar by its last word: the one whose first word is said too goes first, then the metal's.
             const first = i => lower(i.name).split(" ")[0], said = menu.items.filter(i => named(i.name));
             return actions.makeFromMenu((said.find(i => words.includes(" " + first(i) + " ")) ?? menu.items.find(i => first(i) === metal.split(" ")[0]) ?? said[0] ?? menu.items[0]).name, 28);
         }
         await talkOn();
-        await sdk.waitForTicks(1);
+        await sdk.client.actions.waitForTicks(1);
     }
     return click;
 }
@@ -384,30 +385,30 @@ async function takeDrop({ sdk, actions, ids, spoils = "", most = 8 }) {
  * The name of what went, or null. */
 const CHEAP = 500; // coins a stack is worth at most, to be left behind for something the quest needs
 async function biteForRoom({ sdk, item, edible, keep = [], loose = () => false, cheap = false }) {
-    const inv = sdk.getInventory() ?? [], kept = new Set([...keep].map(lower));
+    const inv = bagItems(sdk) ?? [], kept = new Set([...keep].map(lower));
     if (!item || inv.length < 28) return null;
     const food = inv.find(i => edible(i) && !kept.has(lower(i.name)));
     const worth = i => (sdk.data?.db?.itemValue?.(i.id)?.guide ?? Infinity) * (i.amount ?? i.count ?? 1);
     const spare = food ?? inv.find(i => i.id !== item.id && loose(i.name) && !kept.has(lower(i.name)))
         ?? (cheap ? inv.filter(i => i.id !== item.id && !/^coins$/i.test(i.name) && !kept.has(lower(i.name)) && worth(i) <= CHEAP).sort((a, b) => worth(a) - worth(b))[0] : null);
     if (!spare) return null;
-    sdk.useItem(spare.slot, food ? "Eat" : "Drop"); await sdk.waitForTicks(food ? 3 : 2);
-    return sdk.getInventory().length < 28 ? spare.name : null;
+    sdk.client.write.useItem(spare.slot, food ? "Eat" : "Drop"); await sdk.client.actions.waitForTicks(food ? 3 : 2);
+    return bagItems(sdk).length < 28 ? spare.name : null;
 }
 /** A talk or a search may hand something over, and to a full bag it is lost (Dragon Slayer I's shield): one of its food is eaten first while SPARE_BITES are left,
  * else one of what it gathered by the way goes (`loose(name)`: Legends' Quest's jungle logs, and no slot for the sketch), never what the quest wants (`needed`: names). */
 const SPARE_BITES = 3;
 async function biteBefore({ sdk, step, edible, loose = () => false, needed = [] }) {
     if (!["qh-npc", "qh-loc"].includes(step?.do) || step.option === "Attack") return null;
-    const spare = (sdk.getInventory() ?? []).filter(edible).length >= SPARE_BITES;
+    const spare = (bagItems(sdk) ?? []).filter(edible).length >= SPARE_BITES;
     return biteForRoom({ sdk, item: { id: -1 }, edible: spare ? edible : () => false, loose, keep: [...(step.keep ?? []), ...needed] });
 }
 /** An item to pick up, waited for up to `most` ticks when it is not there: another player took it, and it comes back where it lay. */
 async function groundItem({ sdk, find, most = 60 }) {
     for (let t = 0; ; t += 2) {
-        const item = find(sdk.getGroundItems?.({ radius: 15 }) ?? []);
+        const item = find(sdk.client.read.getGroundItems?.({ radius: 15 }) ?? []);
         if (item || t >= most) return item ?? null;
-        await sdk.waitForTicks(2);
+        await sdk.client.actions.waitForTicks(2);
     }
 }
 // What a quest's own steps need kept in the bag: its items, marks and materials, and the starter quests' tools and ingredients.
@@ -501,20 +502,20 @@ function helperNeeds(cache = {}, nameOf = () => null, held = () => 0) {
 const playable = steps => steps.find(s => /^qh-(?!get)/.test(s?.do ?? "")) ?? null;
 async function fitStyle({ sdk, actions, text, bonuses, worth: value = () => 0 }) {
     const want = lower(/\bonly damage\b[^.]*\bwith the (stab|slash|crush) attack style\b/i.exec(String(text ?? ""))?.[1]), exactly = n => new RegExp("^" + String(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "i");
-    const wields = () => (sdk.getEquipment?.() ?? []).find(i => i?.id > 0 && i.slot === 3)?.name ?? null;
+    const wields = () => (sdk.client.read.getEquipment?.() ?? []).find(i => i?.id > 0 && i.slot === 3)?.name ?? null;
     if (!want) {
-        const own = wields(), best = TOOL.test(own ?? "") ? (sdk.getInventory() ?? []).filter(i => value(i) > value({ ...i, ...(sdk.getEquipment() ?? []).find(e => e?.slot === 3) })).sort((a, b) => value(b) - value(a))[0] : null;
+        const own = wields(), best = TOOL.test(own ?? "") ? (bagItems(sdk) ?? []).filter(i => value(i) > value({ ...i, ...(sdk.client.read.getEquipment() ?? []).find(e => e?.slot === 3) })).sort((a, b) => value(b) - value(a))[0] : null;
         if (best) await actions.equipItem(exactly(best.name));
         return null;
     }
     const worth = n => Number(bonuses(n)?.[Object.keys(STYLE_NAMES).indexOf(want)] ?? 0);
-    const arms = [...(sdk.getEquipment?.() ?? []).filter(i => i?.id > 0 && i.slot === 3), ...(sdk.getInventory() ?? [])].filter(i => worth(i) > 0).sort((a, b) => worth(b) - worth(a));
+    const arms = [...(sdk.client.read.getEquipment?.() ?? []).filter(i => i?.id > 0 && i.slot === 3), ...(bagItems(sdk) ?? [])].filter(i => worth(i) > 0).sort((a, b) => worth(b) - worth(a));
     for (const arm of arms) {
         if (wields() !== arm.name && !(await actions.equipItem(exactly(arm.name)))?.success) continue;
         for (let slot = 0; slot < 4; slot++) {
-            sdk.write.setCombatStyle(slot);
-            await sdk.waitForTicks(1);
-            if (STYLE_NAMES[want].test(sdk.getCombatStyle?.()?.name ?? "")) return arm.name;
+            sdk.client.write.setCombatStyle(slot);
+            await sdk.client.actions.waitForTicks(1);
+            if (STYLE_NAMES[want].test(sdk.client.queries.getCombatStyle?.()?.name ?? "")) return arm.name;
         }
     }
     return null;
@@ -522,13 +523,13 @@ async function fitStyle({ sdk, actions, text, bonuses, worth: value = () => 0 })
 async function useOnLying({ sdk, text, most = 10 }) {
     const said = /\buse (?:the |your |an? |some )?(.+?) (?:on|with) (.+)/i.exec(String(text ?? "").replace(/<[^>]*>/g, ""));
     const names = (words, name) => Boolean(name) && lower(words).includes(lower(name));
-    const held = said && typeof sdk.useItemOnGroundItem === "function" ? (sdk.getInventory() ?? []).find(i => names(said[1], i?.name)) : null;
-    const lying = held ? (sdk.getGroundItems?.({ radius: 15 }) ?? []).filter(i => names(said[2], i.name)).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))[0] : null;
+    const held = said && typeof sdk.client.write.useItemOnGroundItem === "function" ? (bagItems(sdk) ?? []).find(i => names(said[1], i?.name)) : null;
+    const lying = held ? (sdk.client.read.getGroundItems?.({ radius: 15 }) ?? []).filter(i => names(said[2], i.name)).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))[0] : null;
     if (!lying) return null;
-    const bag = () => (sdk.getInventory() ?? []).map(i => i.id + "x" + i.amount).join(), had = bag();
-    sdk.useItemOnGroundItem(held.slot, lying.x, lying.y, lying.id);
-    const came = () => bag() !== had || Boolean(sdk.getDialog?.());
-    for (let t = 0; t < most && !came(); t++) await sdk.waitForTicks(1);
+    const bag = () => (bagItems(sdk) ?? []).map(i => i.id + "x" + i.amount).join(), had = bag();
+    sdk.client.write.useItemOnGroundItem(held.slot, lying.x, lying.y, lying.id);
+    const came = () => bag() !== had || Boolean(sdk.client.read.getDialog?.());
+    for (let t = 0; t < most && !came(); t++) await sdk.client.actions.waitForTicks(1);
     const what = held.name + " on " + lying.name;
     return came() ? { success: true, message: what } : { success: false, message: "nothing came of " + what };
 }
@@ -538,10 +539,10 @@ const LEFTOVERS = { legends_quest: "Logs" };
 async function dropWeeds({ sdk, actions, step }) {
     let dropped = 0;
     for (const name of ["Weeds", LEFTOVERS[step?.quest]].filter(Boolean)) {
-        const n = (sdk.getInventory?.() ?? []).filter(i => i?.name === name).length;
+        const n = (bagItems(sdk) ?? []).filter(i => i?.name === name).length;
         if (!n || new RegExp("\\b" + name.slice(0, -1) + "s?\\b", "i").test(step?.why ?? "") || (step?.keep ?? []).some(k => lower(k?.name ?? k) === lower(name))) continue;
         await actions.dropItem(name, "all");
-        await sdk.waitForTicks(1);
+        await sdk.client.actions.waitForTicks(1);
         dropped += n;
     }
     return dropped;
@@ -549,10 +550,10 @@ async function dropWeeds({ sdk, actions, step }) {
 /** "The portrait drawn is wrong. Drop it and try drawing him again.": that thing out of the bag, dropped; its name, or null. */
 async function dropWrong({ sdk, actions, text }) {
     const what = /^the (\w+)\b[^.]*\bis wrong\. drop it\b/i.exec(String(text ?? ""))?.[1];
-    const it = what ? (sdk.getInventory() ?? []).find(i => lower(i?.name).split(/\s+/).includes(lower(what))) : null;
+    const it = what ? (bagItems(sdk) ?? []).find(i => lower(i?.name).split(/\s+/).includes(lower(what))) : null;
     if (!it) return null;
     await actions.dropItem(it.name, 1);
-    await sdk.waitForTicks(1);
+    await sdk.client.actions.waitForTicks(1);
     return it.name;
 }
 /** How often this very step has failed in a row: what other steps of the quest came to is no reason to give this one up. */
@@ -715,8 +716,8 @@ async function armGrapple({ sdk, actions, loc }) {
     if (!(loc?.options ?? []).some(o => /^grapple$/i.test(o ?? ""))) return null;
     const wore = [], bring = [];
     for (const [kind, name] of HOOKED) {
-        if ((sdk.getEquipment?.() ?? []).some(i => i?.id > 0 && kind.test(i.name ?? ""))) continue;
-        const it = (sdk.getInventory() ?? []).find(i => kind.test(i.name ?? "") && wearable(i) && (World.idFor(name) ?? i.id) === i.id);
+        if ((sdk.client.read.getEquipment?.() ?? []).some(i => i?.id > 0 && kind.test(i.name ?? ""))) continue;
+        const it = (bagItems(sdk) ?? []).find(i => kind.test(i.name ?? "") && wearable(i) && (World.idFor(name) ?? i.id) === i.id);
         if (!it) bring.push({ name, amount: 1 });
         else if ((await actions.equipItem(it))?.success) wore.push(it.name);
     }
@@ -736,17 +737,17 @@ async function dropSpares({ sdk, step, made = [], messages = [], stranded = fals
     // What it dug up by the way, which the words do not ask for (the ore of "Mine low level rocks for a page").
     const dug = messages.map(m => NO_ROOM_FOR.exec(String(m?.text ?? ""))?.[1].trim().toLowerCase()).find(Boolean);
     if (dug && !String(step?.why ?? "").toLowerCase().includes(dug) && !(step?.keep ?? []).some(k => k.toLowerCase() === dug))
-        for (const i of sdk.getInventory().filter(i => i.name?.toLowerCase() === dug)) { sdk.useItem(i.slot, "Drop"); dropped += 1; await sdk.waitForTicks(1); }
+        for (const i of bagItems(sdk).filter(i => i.name?.toLowerCase() === dug)) { sdk.client.write.useItem(i.slot, "Drop"); dropped += 1; await sdk.client.actions.waitForTicks(1); }
     for (const name of new Set(made)) {
         if ((step?.keep ?? []).includes(name)) continue;
-        for (const i of sdk.getInventory().filter(i => i.name === name).slice(SPARES)) { sdk.useItem(i.slot, "Drop"); dropped += 1; await sdk.waitForTicks(1); }
+        for (const i of bagItems(sdk).filter(i => i.name === name).slice(SPARES)) { sdk.client.write.useItem(i.slot, "Drop"); dropped += 1; await sdk.client.actions.waitForTicks(1); }
     }
-    const inv = sdk.getInventory();
+    const inv = bagItems(sdk);
     if (!dropped && stranded && inv.length >= 28) {
         const kinds = new Map();
         for (const i of inv) if (!(step?.keep ?? []).includes(i.name) && !made.includes(i.name)) kinds.set(i.name, [...(kinds.get(i.name) ?? []), i]);
         const [most] = [...kinds.values()].filter(k => k.length > 1).sort((a, b) => b.length - a.length);
-        if (most) { sdk.useItem(most[0].slot, "Drop"); dropped = 1; await sdk.waitForTicks(1); }
+        if (most) { sdk.client.write.useItem(most[0].slot, "Drop"); dropped = 1; await sdk.client.actions.waitForTicks(1); }
     }
     return dropped;
 }
@@ -800,7 +801,7 @@ function foodAside(step, { bag = [], stacks = () => false, needed = null, made =
 async function offToCombine({ sdk, actions, items, inv }) {
     const is = (g, i) => g.ids?.includes(i.id) || i.name === g.name, done = [];
     for (const g of (items ?? []).filter(g => !inv.some(i => is(g, i)))) {
-        const on = (sdk.getEquipment?.() ?? []).find(i => i?.id > 0 && is(g, i));
+        const on = (sdk.client.read.getEquipment?.() ?? []).find(i => i?.id > 0 && is(g, i));
         if (on && (await actions.unequipItem(on))?.success) done.push(on.name);
     }
     return done.length ? done : null;
@@ -836,23 +837,23 @@ const STILL = { group: 286, gauges: 331, done: 330, full: 26, coal: 119, valveDo
 /** Works the still until the tar is distilled: the tar full on, the pressure held once in the green, coal as the heat falls. Null when the step is not that. */
 async function workStill({ sdk, actions, step }) {
     if (!/^operate the still\b/i.test(String(step?.why ?? ""))) return null;
-    const open = () => Boolean(sdk.isInterfaceOpen?.(STILL.group)), failed = message => ({ success: false, message });
-    const click = child => sdk.write.clickComponent((STILL.group << 16) | child, 1);
+    const open = () => Boolean(sdk.client.read.isInterfaceOpen?.(STILL.group)), failed = message => ({ success: false, message });
+    const click = child => sdk.client.write.clickComponent((STILL.group << 16) | child, 1);
     if (!open()) {
-        const still = (sdk.getNearbyLocs?.({ radius: 15 }) ?? []).find(l => /^fractionali[sz]ing still$/i.test(l.name ?? ""));
+        const still = (sdk.client.read.getNearbyLocs?.({ radius: 15 }) ?? []).find(l => /^fractionali[sz]ing still$/i.test(l.name ?? ""));
         if (!still) return failed("no still in view");
         await actions.interactLoc(still, "Operate", { timeoutTicks: 30 });
-        for (let t = 0; t < 8 && !open(); t++) await sdk.waitForTicks(1);
+        for (let t = 0; t < 8 && !open(); t++) await sdk.client.actions.waitForTicks(1);
         if (!open()) return failed("the still did not open");
     }
-    const lit = (from, size) => { const bits = ((sdk.getVarp(STILL.gauges) ?? 0) >>> from) & ((1 << size) - 1); return bits ? 31 - Math.clz32(bits) : 0; };
-    const coal = () => (sdk.getInventory() ?? []).some(i => i.name === "Coal");
+    const lit = (from, size) => { const bits = ((sdk.client.read.getVarp(STILL.gauges) ?? 0) >>> from) & ((1 << size) - 1); return bits ? 31 - Math.clz32(bits) : 0; };
+    const coal = () => (bagItems(sdk) ?? []).some(i => i.name === "Coal");
     // Each coal heats it at once and by `perCoal` more in its own time: what is still to come is reckoned with, or it overheats.
     let heat = lit(13, 13), fuel = 0, added = 0, full = false;
     for (let t = 0; t < 600 && open(); t++) {
         const now = lit(13, 13);
         if (now !== heat) { fuel = now < heat ? 0 : Math.max(0, fuel - Math.max(0, now - heat - added)); heat = now; added = 0; }
-        if ((sdk.getVarp(STILL.done) ?? 0) >= STILL.full) { full = true; break; }
+        if ((sdk.client.read.getVarp(STILL.done) ?? 0) >= STILL.full) { full = true; break; }
         const valve = lit(26, 3), pressure = lit(0, 13);
         if (lit(29, 3) < 2) click(STILL.tarUp);
         else if (valve === 0 && pressure >= STILL.green) click(STILL.valveUp);
@@ -861,9 +862,9 @@ async function workStill({ sdk, actions, step }) {
             if (coal()) { click(STILL.coal); added = 1; fuel += STILL.perCoal; }
             else if (!fuel && heat < 6) break;
         }
-        await sdk.waitForTicks(1);
+        await sdk.client.actions.waitForTicks(1);
     }
-    if (open()) { click(STILL.close); await sdk.waitForTicks(2); }
+    if (open()) { click(STILL.close); await sdk.client.actions.waitForTicks(2); }
     return full ? { success: true, message: "distilled the tar" } : failed(coal() ? "the still was not done" : "no coal left for the still");
 }
 /**
@@ -875,26 +876,26 @@ const LAY_MAP = { group: 305, grid: (305 << 16) | 2, most: 3,
     turn: [6166, 6172, 6177, 6181, 0, 6197, 6201, 6202, 6160, 6161, 6163, 6164, 6165, 6205, 6206, 6207, 6185, 0, 0, 6186, 0, 6187, 6188, 6189, 6210, 6212, 6213, 6214, 6215, 6192, 0, 6193, 6194, 6195, 6196, 6218] };
 async function layMap({ sdk, actions, step }) {
     if (!/^complete the map\b/i.test(String(step?.why ?? ""))) return null;
-    const open = () => Boolean(sdk.isInterfaceOpen?.(LAY_MAP.group)), failed = message => ({ success: false, message });
+    const open = () => Boolean(sdk.client.read.isInterfaceOpen?.(LAY_MAP.group)), failed = message => ({ success: false, message });
     if (!open()) {
-        const map = (sdk.getNearbyLocs?.({ radius: 15 }) ?? []).find(l => (l.options ?? []).includes("Complete"));
+        const map = (sdk.client.read.getNearbyLocs?.({ radius: 15 }) ?? []).find(l => (l.options ?? []).includes("Complete"));
         if (!map) return failed("no map to complete in view");
         await actions.interactLoc(map, "Complete", { timeoutTicks: 30 });
-        for (let t = 0; t < 8 && !open(); t++) await sdk.waitForTicks(1);
+        for (let t = 0; t < 8 && !open(); t++) await sdk.client.actions.waitForTicks(1);
         if (!open()) return failed("the map did not open");
     }
-    const free = LAY_MAP.piece.flatMap((id, i) => (id ? [i] : [])), piece = i => sdk.getVarbit(LAY_MAP.piece[i]) ?? 0, turn = i => sdk.getVarbit(LAY_MAP.turn[i]) ?? 0;
+    const free = LAY_MAP.piece.flatMap((id, i) => (id ? [i] : [])), piece = i => sdk.client.read.getVarbit(LAY_MAP.piece[i]) ?? 0, turn = i => sdk.client.read.getVarbit(LAY_MAP.turn[i]) ?? 0;
     // A move that did not take is made again, a few times.
-    const until = async (done, move) => { for (let n = 0; n < LAY_MAP.most && open() && !done(); n++) { move(); await sdk.waitForTicks(1); if (!done()) await sdk.waitForTicks(1); } return done(); };
+    const until = async (done, move) => { for (let n = 0; n < LAY_MAP.most && open() && !done(); n++) { move(); await sdk.client.actions.waitForTicks(1); if (!done()) await sdk.client.actions.waitForTicks(1); } return done(); };
     for (const [n, slot] of free.entries()) {
         const right = () => !open() || piece(slot) === n + 1;
-        if (!await until(right, () => { const from = free.find(i => piece(i) === n + 1); if (from != null) sdk.write.widgetDrag(LAY_MAP.grid, from, -1, LAY_MAP.grid, slot, -1); })) return failed("piece " + (n + 1) + " did not go to its place");
+        if (!await until(right, () => { const from = free.find(i => piece(i) === n + 1); if (from != null) sdk.client.write.widgetDrag(LAY_MAP.grid, from, -1, LAY_MAP.grid, slot, -1); })) return failed("piece " + (n + 1) + " did not go to its place");
     }
     for (const slot of free) for (let n = 0; n < 4 && open() && turn(slot); n++) {
         const was = turn(slot);
-        if (!await until(() => !open() || turn(slot) !== was, () => sdk.write.clickComponentWithOption(LAY_MAP.grid, was === 3 ? 1 : 2, slot))) return failed("a piece did not turn");
+        if (!await until(() => !open() || turn(slot) !== was, () => sdk.client.write.clickComponentWithOption(LAY_MAP.grid, was === 3 ? 1 : 2, slot))) return failed("a piece did not turn");
     }
-    await sdk.waitForTicks(2);
+    await sdk.client.actions.waitForTicks(2);
     return open() ? failed("the map is still open") : { success: true, message: "laid the map" };
 }
 /** Told there is no room for what the step searches for: a few of what it holds most of (MANY and up) go, never what the words name nor food. What it dropped, or null. */
@@ -902,10 +903,10 @@ const MANY = 4, NO_SPACE = /(?:\bnot|n't) have (?:enough |any )?(?:free )?(?:inv
 async function dropSurplus({ sdk, text, messages = [] }) {
     if (!messages.some(m => NO_SPACE.test(m?.text ?? ""))) return null;
     const kinds = new Map();
-    for (const i of sdk.getInventory() ?? []) if ((i.options ?? []).includes("Drop") && !(i.options ?? []).some(o => /^(?:eat|drink)$/i.test(o ?? "")) && Words.mention(text, i.name) < 0) kinds.set(i.id, [...(kinds.get(i.id) ?? []), i]);
+    for (const i of bagItems(sdk) ?? []) if ((i.options ?? []).includes("Drop") && !(i.options ?? []).some(o => /^(?:eat|drink)$/i.test(o ?? "")) && Words.mention(text, i.name) < 0) kinds.set(i.id, [...(kinds.get(i.id) ?? []), i]);
     const most = [...kinds.values()].sort((a, b) => b.length - a.length)[0];
     if (!most || most.length < MANY) return null;
-    for (const i of most.slice(0, MANY - 1)) { sdk.useItem(i.slot, "Drop"); await sdk.waitForTicks(1); }
+    for (const i of most.slice(0, MANY - 1)) { sdk.client.write.useItem(i.slot, "Drop"); await sdk.client.actions.waitForTicks(1); }
     return most[0].name;
 }
 const DOCKED = /\byour boat as it is currently docked at (?:the )?([^.]+)\./i;
@@ -914,12 +915,12 @@ const DOCKED = /\byour boat as it is currently docked at (?:the )?([^.]+)\./i;
 const WORN_WAYS = [{ way: /\bOpen Bamboo Gate\b/i, item: /\bgreegree$/i, at: [2803, 2706, 0] }];
 async function wornWay({ sdk, actions, walk, message }) {
     const row = / needs: /.test(String(message ?? "")) && WORN_WAYS.find(w => w.way.test(message)), find = list => (list ?? []).find(i => i && row.item.test(i.name ?? ""));
-    if (!row || find(sdk.getEquipment?.()) || !find(sdk.getInventory())) return false;
+    if (!row || find(sdk.client.read.getEquipment?.()) || !find(bagItems(sdk))) return false;
     const [x, y, z] = row.at;
     if (await walk({ x, y, z }, 2, 240000) !== "ok") return false;
-    const item = find(sdk.getInventory());
-    if (item && (await actions.equipItem(item))?.success !== true) { sdk.useItem(item.slot, "Hold"); await sdk.waitForTicks(3); }
-    return Boolean(find(sdk.getEquipment?.()));
+    const item = find(bagItems(sdk));
+    if (item && (await actions.equipItem(item))?.success !== true) { sdk.client.write.useItem(item.slot, "Hold"); await sdk.client.actions.waitForTicks(3); }
+    return Boolean(find(sdk.client.read.getEquipment?.()));
 }
 /** Sailed there and the guide did not move on (`fails`): it wants the player on land, not beside it. */
 const landNow = (step, fails) => (step?.do === "qh-sail" && !step.ashore && fails > 0 ? { ...step, ashore: true } : step);
@@ -943,7 +944,7 @@ function onPaper(result, inv = [], { nameOf = () => null } = {}) {
 /** The game says what the thing just clicked needs ("You'll need a rope to get down there."): that item, when the bag has it, is used on it. Its name, or null. */
 async function useNeeded({ sdk, actions, loc, messages = [] }) {
     const named = messages.map(m => /\byou(?:'ll| will)? need (?:to (?:tie|attach|fasten) )?(?:an? |some |the )?([a-z' -]+?)(?: to\b| before\b|[.!,]|$)/i.exec(String(m?.text ?? ""))?.[1]?.trim().toLowerCase()).filter(Boolean);
-    const item = sdk.getInventory().find(i => named.includes(i.name.toLowerCase()));
+    const item = bagItems(sdk).find(i => named.includes(i.name.toLowerCase()));
     return item && (await actions.useItemOnLoc(item, loc, { timeoutTicks: 25 }))?.success ? item.name : null;
 }
 async function catHunt({ sdk, actions, step, again }) {
@@ -951,8 +952,8 @@ async function catHunt({ sdk, actions, step, again }) {
     const own = () => ownCat(sdk);
     // A kitten rarely catches one: it goes into the bag when a grown cat can come out of it.
     const out = own();
-    if (out && KITTEN.test(out.name) && sdk.getInventory().length < 28 && bagCats(sdk).some(i => !KITTEN.test(i.name))) {
-        await actions.interactNpc(out, "Pick-up", { timeoutTicks: 20 }); for (let t = 0; t < 5 && own(); t++) await sdk.waitForTicks(1);
+    if (out && KITTEN.test(out.name) && bagItems(sdk).length < 28 && bagCats(sdk).some(i => !KITTEN.test(i.name))) {
+        await actions.interactNpc(out, "Pick-up", { timeoutTicks: 20 }); for (let t = 0; t < 5 && own(); t++) await sdk.client.actions.waitForTicks(1);
     }
     await letOut(sdk);
     let sent = 0;
@@ -960,7 +961,7 @@ async function catHunt({ sdk, actions, step, again }) {
         const cat = own();
         if (!cat) break;
         if ((await actions.interactNpc(cat, "Chase", { timeoutTicks: 20 }))?.success === false) break;
-        await sdk.waitForTicks(CHASE_WAIT);
+        await sdk.client.actions.waitForTicks(CHASE_WAIT);
         const now = await again();
         if (now?.helper?.text && now.helper.text !== step.helper?.text) { sent += 1; break; }
     }
@@ -972,12 +973,12 @@ async function catHunt({ sdk, actions, step, again }) {
  */
 const HOLD = { group: 943, items: 10, varp: 5204, others: 32768 };
 async function takeCargo({ sdk, step }) {
-    if (!/^pick up the cargo from\b.*\bcargo hold\b/i.test(String(step?.why ?? "")) || !sdk.isInterfaceOpen?.(HOLD.group)) return null;
-    const of = sdk.getVarp(HOLD.varp) ?? 0, it = [of + HOLD.others, of].flatMap(id => sdk.getWidgetItems?.(id) ?? []).find(i => i?.id > 0);
+    if (!/^pick up the cargo from\b.*\bcargo hold\b/i.test(String(step?.why ?? "")) || !sdk.client.read.isInterfaceOpen?.(HOLD.group)) return null;
+    const of = sdk.client.read.getVarp(HOLD.varp) ?? 0, it = [of + HOLD.others, of].flatMap(id => sdk.client.read.getWidgetItems?.(id) ?? []).find(i => i?.id > 0);
     if (!it) return { success: false, message: "nothing in the hold" };
-    sdk.clickComponentWithOption((HOLD.group << 16) | HOLD.items, 1, it.slot, it.id);
-    for (let t = 0; t < 5 && sdk.isInterfaceOpen(HOLD.group); t++) await sdk.waitForTicks(1);
-    const taken = !sdk.isInterfaceOpen(HOLD.group);
+    sdk.client.write.clickComponentWithOption((HOLD.group << 16) | HOLD.items, 1, it.slot, it.id);
+    for (let t = 0; t < 5 && sdk.client.read.isInterfaceOpen(HOLD.group); t++) await sdk.client.actions.waitForTicks(1);
+    const taken = !sdk.client.read.isInterfaceOpen(HOLD.group);
     return { success: taken, message: (taken ? "took " : "could not take ") + it.name + " out of the hold" };
 }
 /**
@@ -988,15 +989,15 @@ const EGG = { group: 922, pieces: 7, script: -1829057600, home: 4749, rounds: 3,
     [194, 121], [217, 27], [260, 22], [250, 41], [175, 58], [198, 60], [288, 71], [231, 71], [231, 99], [257, 113], [273, 115], [306, 119], [243, 149],
     [309, 160], [269, 177], [297, 217], [252, 213], [244, 255], [199, 248], [222, 199], [187, 210], [149, 179], [209, 160], [165, 141], [157, 103], [196, 105]] };
 async function mendEgg({ sdk }) {
-    const open = () => Boolean(sdk.isInterfaceOpen?.(EGG.group));
+    const open = () => Boolean(sdk.client.read.isInterfaceOpen?.(EGG.group));
     if (!open()) return null;
-    const home = piece => Boolean((sdk.getVarp(EGG.home) ?? 0) & (1 << piece));
+    const home = piece => Boolean((sdk.client.read.getVarp(EGG.home) ?? 0) & (1 << piece));
     for (let n = 0; n < EGG.rounds && open(); n++) for (let piece = 0; piece < EGG.spots.length && open(); piece++) {
         if (home(piece)) continue;
-        sdk.send({ type: "local_trigger", widgetId: (EGG.group << 16) | EGG.pieces, childIndex: piece, itemId: -1, opcodeParam: EGG.script, argsData: scriptArgs([piece, ...EGG.spots[piece], 0]) });
-        await sdk.waitForTicks(2);
+        sdk.client.write.send({ type: "local_trigger", widgetId: (EGG.group << 16) | EGG.pieces, childIndex: piece, itemId: -1, opcodeParam: EGG.script, argsData: scriptArgs([piece, ...EGG.spots[piece], 0]) });
+        await sdk.client.actions.waitForTicks(2);
     }
-    for (let t = 0; t < 5 && open(); t++) await sdk.waitForTicks(1);
+    for (let t = 0; t < 5 && open(); t++) await sdk.client.actions.waitForTicks(1);
     return open() ? { success: false, message: "the egg is still in pieces" } : { success: true, message: "put the egg together" };
 }
 /**
@@ -1016,20 +1017,20 @@ function runedrawMove(mine, robins) {
     return lead > 0 && held(bag, lead) >= drawn(bag, lead) ? "hold" : "draw";
 }
 async function playRunedraw({ sdk }) {
-    const open = () => (sdk.getInterfaces?.() ?? []).some(i => i.groupId === RUNEDRAW.group);
+    const open = () => (sdk.client.read.getInterfaces?.() ?? []).some(i => i.groupId === RUNEDRAW.group);
     if (!open()) return null;
-    const text = c => String(sdk.getWidgetText?.((RUNEDRAW.group << 16) | c) ?? ""), total = c => Number(text(c)) || 0;
+    const text = c => String(sdk.client.read.getWidgetText?.((RUNEDRAW.group << 16) | c) ?? ""), total = c => Number(text(c)) || 0;
     const mine = [], robins = [], sum = l => l.reduce((a, b) => a + b, 0), ended = () => /^You (win|lose)!/.exec(text(RUNEDRAW.status));
     for (let turn = 0; turn < RUNEDRAW.turns && open() && !ended(); turn++) {
         if (total(RUNEDRAW.mine) > sum(mine)) mine.push(total(RUNEDRAW.mine) - sum(mine));
         if (total(RUNEDRAW.robins) > sum(robins)) robins.push(total(RUNEDRAW.robins) - sum(robins));
         const move = runedrawMove(mine, robins), before = total(RUNEDRAW.robins);
-        sdk.clickComponent((RUNEDRAW.group << 16) | RUNEDRAW[move], 1);
-        for (let t = 0; t < (move === "hold" ? RUNEDRAW.ticks * 3 : RUNEDRAW.ticks) && open() && !ended() && (move === "hold" || total(RUNEDRAW.robins) === before); t++) await sdk.waitForTicks(1);
+        sdk.client.write.clickComponent((RUNEDRAW.group << 16) | RUNEDRAW[move], 1);
+        for (let t = 0; t < (move === "hold" ? RUNEDRAW.ticks * 3 : RUNEDRAW.ticks) && open() && !ended() && (move === "hold" || total(RUNEDRAW.robins) === before); t++) await sdk.client.actions.waitForTicks(1);
     }
     const won = ended()?.[1];
-    sdk.closeModal?.();
-    await sdk.waitForTicks(1);
+    sdk.client.write.closeModal?.();
+    await sdk.client.actions.waitForTicks(1);
     return won ? { success: true, message: (won === "win" ? "won" : "lost") + " a game of Runedraw" } : { success: false, message: "the game of Runedraw did not end" };
 }
 /**

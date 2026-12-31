@@ -73,7 +73,7 @@ test("a range it cannot reach (indoors, the walk stopped outside the wall) is us
     // Port Sarim's range at 3019,3237: from the street the sides come first, the nearest of them first.
     const range = { x: 3019, y: 3237, z: 0 };
     assert.deepStrictEqual(D.besideGrave(range, { x: 3010, y: 3245 }).slice(0, 2), [{ x: 3018, y: 3237, z: 0 }, { x: 3019, y: 3238, z: 0 }]);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /if \(!used\?\.success && !range\.fire && \/can't reach\/i\.test[\s\S]{0,900}Danger\.besideGrave\(range, [\s\S]{0,600}used = await useIt\(\);/);
 });
 

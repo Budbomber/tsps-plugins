@@ -2,6 +2,7 @@
 
 // Selling as players do: stock from bag and bank, built up over activities, sold in one trip that fills the slots, by its own style,
 // never under its floor.
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const S = require("../../../../living-player/src/Selling.LivingPlayer.js");
@@ -48,12 +49,12 @@ test("trip: between activities once the stock is worth its batch; at once for co
 });
 
 test("the plugin: a haul joins the stock unless the trip is due; a new activity starts with a due trip; coins it lacks come from its stock first; the bank is read at the exchange", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /step = sale \? \{ \.\.\.sale, haul: step\.haul \} : \{ do: "haul-done", outcome: "stock"/);
     assert.match(src, /\} else if \(auto && !kept && !lowHealth && !attacked[^\n]*\n\s*const sale = sellingTrip\(\{ between: true \}\);/);
     assert.match(src, /const stockSale = sellingTrip\(\{ needCoins: shortBy \}\);/);
     assert.match(src, /const all = await Exchange\.sellAll\(/);
-    assert.match(src, /const inBank = n => \(sdk\.getBankItems/);
+    assert.match(src, /const inBank = n => \(sdk\.client\.read\.getBankItems/);
 });
 
 test("a stack worth less than its minimum is not sold: 500, 1% of its coins when richer (at most 10k), 100 when it needs coins", () => {
@@ -69,7 +70,7 @@ test("a stack worth less than its minimum is not sold: 500, 1% of its coins when
 });
 
 test("a rich character does not sell to 'earn' an item it cannot reach, and a pending offer is not offered again at once", () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const broke = \(poss\.coins\.carried \?\? 0\) \+ \(poss\.coins\.banked \?\? 0\) < \(short\?\.price \?\? 100\);/);
     assert.match(src, /no way found to \(obtain\|get\)\/\.test\(step\.why \?\? ""\) && !lowHealth && broke\) \{/);
     assert.match(src, /for \(const r of all\.results\.filter\(r => r\.pending\)\) places = Places\.note\(places, Places\.key\("sell", 0, 0, r\.item\), false, now\);/);
@@ -88,13 +89,13 @@ test("cheap duplicates go to a shop, keeping one of each unless banked, once the
 
 test("a full Exchange gets one stale offer aborted (a sale first), and a buy bids from the guide when it is higher", async () => {
     const Exchange = require("../../../../living-player/src/Exchange.LivingPlayer");
-    const plugin = require("fs").readFileSync(require("path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const plugin = require("./fixtures/source.cjs").source();
     assert.match(plugin, /quote: Math\.max\(step\.price \?\? 0, buyGuide\(world\.itemId\(step\.item\)\) \?\? 0\) \|\| step\.price/);
     const now = 10 * 3600000, offer = (slot, type) => ({ slot, type, item: { id: 1500 + slot, name: "Item " + slot }, quantity: 10, price: 5, finished: false });
     let offers = [offer(0, "buy"), offer(1, "sell"), offer(2, "buy")];
     const cancelled = [], ages = Exchange.rememberOffers([], { offers, offersKnown: true }, now - 3600000);
-    const sdk = { getGEState: () => ({ offers, usableSlots: 3 }), waitForTicks: async () => {} };
-    const actions = { cancelGEOffer: async s => { cancelled.push(s); offers = offers.filter(o => o.slot !== s); return { success: true }; }, collectGE: async () => ({}) };
+    const sdk = fakeSdk({ getGEState: () => ({ offers, usableSlots: 3 }), waitForTicks: async () => {} });
+    const actions = fakeSdk({ cancelGEOffer: async s => { cancelled.push(s); offers = offers.filter(o => o.slot !== s); return { success: true }; }, collectGE: async () => ({}) });
     assert.equal((await Exchange.roomFor(sdk, actions, { ages, maxAgeMs: 2 * 3600000, now })).ok, false, "an hour old is not stale");
     assert.deepEqual(cancelled, []);
     assert.equal((await Exchange.roomFor(sdk, actions, { ages, maxAgeMs: 1800000, now })).ok, true);
@@ -135,6 +136,6 @@ test("what its bag's rules would refuse to sell is never picked as junk", () => 
     const carried = [{ name: "Spade", carried: 1, banked: 1 }], sale = keep => S.junk({ carried, keep, worth: () => 3, min: 500, bagUsed: 27 });
     assert.deepEqual(sale(() => false).items, ["Spade"], "what was offered");
     assert.equal(sale(n => I.unsellable(n, rules)), null);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const junk = Selling\.junk\([\s\S]{0,700}Inventory\.unsellable\(n, bagRules\(step\)\)/);
 });

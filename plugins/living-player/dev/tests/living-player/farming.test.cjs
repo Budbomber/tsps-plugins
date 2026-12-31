@@ -181,8 +181,8 @@ test("a full bag stops only what puts something in it: weeds are raked and a sap
     const F = require("../../../../living-player/src/Farming.LivingPlayer.js");
     for (const what of ["Rake", "plant", "wait", "lost", "Check-health", "Clear", "Dig-up"]) assert.equal(F.needsRoom(what), false, what);
     for (const what of ["Harvest", "Pick", "Pick-fruit", "Pick-from", "Chop down", "Chop-down"]) assert.equal(F.needsRoom(what), true, what);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
-    assert.match(src, /for \(let n = 0; n < 12 && !danger\.flee; n\+\+\) \{\s+const loc = patchLoc\(\), what = Farming\.atPatch\(loc, p\);\s+if \(sdk\.getInventory\(\)\.length >= 28 && Farming\.needsRoom\(what\.do\)\) \{ result\.farmed\.push\("no room in the bag"\); break; \}/);
+    const src = require("./fixtures/source.cjs").source();
+    assert.match(src, /for \(let n = 0; n < 12 && !danger\.flee; n\+\+\) \{\s+const loc = patchLoc\(\), what = Farming\.atPatch\(loc, p\);\s+if \(bagItems\(sdk\)\.length >= 28 && Farming\.needsRoom\(what\.do\)\) \{ result\.farmed\.push\("no room in the bag"\); break; \}/);
 });
 
 // Live 2026-12-24 and 2026-12-25 (method check): cactus, mushroom, nightshade, grapes, calquat, spirit tree, celastrus, redwood, crystal tree,
@@ -205,7 +205,7 @@ test("a vine patch is treated with saltpetre before its seed: the saltpetre is g
     const ask = more => F.next({ world: w, registry: R.build(w, { skills: ["farming"] }), level: 40, poss: holding({ ...kit, "Gardening trowel": 1, "Grape seed": 1, ...more }), here, farm: {}, now: 0, policy: rules, acquire: null });
     assert.deepEqual([ask({ Saltpetre: 1 }).action, ask({ Saltpetre: 1 }).treat], ["plant", "Saltpetre"]);
     assert.match(JSON.stringify(ask({})), /Saltpetre/); assert.notEqual(ask({}).do, "farm");
-    assert.match(require("node:fs").readFileSync(require.resolve("../../../../living-player/src/LivingPlayer.plugin.js"), "utf8"), /if \(step\.treat && [\s\S]{0,200}useItemOnLoc\([^\n]*step\.treat/);
+    assert.match(require("./fixtures/source.cjs").source(), /if \(step\.treat && [\s\S]{0,200}useItemOnLoc\([^\n]*step\.treat/);
 });
 
 // Live 2026-12-25: "Rake: I can't reach that!" at the redwood patch. Its nine parts fill 8x8 tiles and the row names the middle one.

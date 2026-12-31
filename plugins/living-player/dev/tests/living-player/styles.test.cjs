@@ -1,4 +1,5 @@
 "use strict";
+const { fakeSdk } = require("./fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const S = require("../../../../living-player/src/Styles.LivingPlayer.js");
@@ -43,7 +44,7 @@ test("rangedKit: the strongest bow it may wield with arrows that bow fires, owne
     assert.deepEqual([kit.weapon.name, kit.weapon.where, kit.ammo.name], ["Oak shortbow", "shop", "Steel arrow"]);
     // Too poor for the bow, or it may not wield it: no kit from it.
     assert.equal(S.rangedKit({ owned: [{ id: 886, name: "Steel arrow" }], sold: [{ id: 843, name: "Oak shortbow", price: 160 }], item, coins: 100 }), null);
-    assert.equal(S.rangedKit({ owned: [{ id: 843, name: "Oak shortbow" }, { id: 886, name: "Steel arrow" }], item, canWear: () => false }), null);
+    assert.equal(S.rangedKit(fakeSdk({ owned: [{ id: 843, name: "Oak shortbow" }, { id: 886, name: "Steel arrow" }], item, canWear: () => false })), null);
     // A bow with no arrows it fires is no kit; darts are their own ammunition.
     assert.equal(S.rangedKit({ owned: [{ id: 841, name: "Shortbow" }], item }), null);
     kit = S.rangedKit({ owned: [{ id: 806, name: "Bronze dart", where: "carried" }], item });
@@ -124,7 +125,7 @@ test("prepare: the ranged kit's weapon, then its arrows; a magic kit's runes fro
 });
 
 test("the plugin fights in the chosen style: Fighting.next is told it, its kit step comes before melee arming, a spell is cast by hand without a staff", () => {
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8").replace(/\r\n/g, "\n");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /Fighting\.next\(\{[^\n]*style: combat\?\.style \?\? "melee", \.\.\.fightOpts \}\)/);
     // Told its style, the fight picker wields no melee weapon over a bow.
     const Fighting = require("../../../../living-player/src/Fighting.LivingPlayer.js");
@@ -141,11 +142,11 @@ test("the plugin fights in the chosen style: Fighting.next is told it, its kit s
 });
 
 // combatStyle with a fake world and SDK: what the plugin hands Styles, and the kit and step that come back.
-const kitWorld = (shops = []) => ({ item: id => DEFS[id] ? { id, value: 3, ...DEFS[id] } : RUNES[id] ?? null, itemId: n => Number(Object.keys({ ...DEFS, ...RUNES }).find(id => ({ ...DEFS, ...RUNES })[id].name === n)) || null,
-    allShops: () => shops, canWear: () => true, methods: () => SPELLS });
+const kitWorld = (shops = []) => (fakeSdk({ item: id => DEFS[id] ? { id, value: 3, ...DEFS[id] } : RUNES[id] ?? null, itemId: n => Number(Object.keys({ ...DEFS, ...RUNES }).find(id => ({ ...DEFS, ...RUNES })[id].name === n)) || null,
+    allShops: () => shops, canWear: () => true, methods: () => SPELLS }));
 const RUNES = { 556: { id: 556, name: "Air rune", value: 4 }, 558: { id: 558, name: "Mind rune", value: 3 } };
 const SPELLS = [{ skill: "magic", kind: "cast", name: "Wind Strike", level: 1, inputs: [{ name: "Air rune", count: 1 }, { name: "Mind rune", count: 1 }], at: { spell: "Wind Strike" } }];
-const kitFor = (o = {}) => require("../../../../living-player/src/LivingPlayer.plugin.js").combatStyle({ sdk: { getEquipment: () => o.worn ?? [], canCast: () => o.canCast ?? false, self: () => ({}) }, world: kitWorld(o.shops),
+const kitFor = (o = {}) => require("./fixtures/source.cjs").player().combatStyle({ sdk: fakeSdk({ getEquipment: () => o.worn ?? [], canCast: () => o.canCast ?? false, self: () => ({}) }), world: kitWorld(o.shops),
     inv: o.inv ?? [], poss: { banked: new Map(o.banked ?? []), coins: { carried: o.coins ?? 0, banked: 0 } }, lv: o.lv ?? { ranged: 1, magic: 1, attack: 40, strength: 40 }, persona: { thrift: 0 }, policy: { routes: r => r.via !== "ge", bank: true, combat: true }, wielded: o.wielded ?? null, failed: o.failed });
 const arrowShop = [{ keepers: [{ name: "Lowe" }], stock: [{ id: 882, name: "Bronze arrow" }, { id: 841, name: "Shortbow" }] }];
 
@@ -191,7 +192,7 @@ test("what its kit uses stays in the bag: a spell's runes, a bow's arrows", () =
     assert.deepEqual(F.makeRoom({ carried: bag, rules: {} }).items, keep, "what went round");
     assert.equal(F.makeRoom({ carried: bag, rules: {}, keep }), null);
     assert.deepEqual(I.readyFor("fight", { carried: bag, lootRoom: 6, keep }).items, ["Raw shrimps"]);
-    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../../living-player/src/LivingPlayer.plugin.js"), "utf8");
+    const src = require("./fixtures/source.cjs").source();
     assert.match(src, /const loot = [^\n]*!kitUses\.has\(/, "nor is it loot to bank");
     assert.match(src, /Fighting\.makeRoom\(\{[^\n]*keep: \[\.\.\.kitNames, \.\.\.Activity\.justTaken\(session\?\.transfers\)\] \}\) : null;/);
     assert.match(src, /Inventory\.readyFor\("fight", \{[^\n]*keep: kitNames \}\)/);

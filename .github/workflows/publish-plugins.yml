@@ -32,6 +32,41 @@ jobs:
       - name: Compare bundled plugins with their source
         run: node scripts/check-bundles.mjs
 
+  # Living Player's own tests, against the TSPS commit it is pinned to: its SDK's API.md, plan engine and script runtime.
+  living-player:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: pin
+        run: echo "commit=$(node -p "require('./plugins/living-player/dev/tsps-baseline.json').commit")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: RSPSApp/tsps
+          ref: ${{ steps.pin.outputs.commit }}
+          path: tsps
+          persist-credentials: false
+      # One test compares the methods with the ones TSPS had there.
+      - run: git -C tsps fetch --depth=1 origin 22c43ce98e84058921dd0852105297b3a9150d6b
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Build the pinned TSPS server
+        working-directory: tsps/server
+        env:
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
+        run: |
+          corepack enable
+          yarn install --immutable
+          yarn build
+      - name: Test Living Player
+        env:
+          TSPS_CHECKOUT: ${{ github.workspace }}/tsps
+        run: node --test --test-concurrency=2 plugins/living-player/dev/tests/living-player/*.test.cjs
+
   package:
     needs: bundles # Nothing is packaged or published while the check fails.
     runs-on: ubuntu-latest

@@ -5,6 +5,7 @@
  * there. No list of where they come up: only what the symbol has said.
  */
 // Below so many tiles: the words, hottest first.
+const { bagItems } = require("./Bag.LivingPlayer");
 const BANDS = [[15, "visibly shaking"], [30, "incredibly hot"], [70, "very hot"], [100, "hot"], [150, "warm"], [200, "cold"], [500, "very cold"], [Infinity, "ice cold"]];
 const WILD = { x: [2944, 3391], y: [3525, 3966] };
 const TEXT = /\blocate the (Saradomin|Guthix|Zamorak) boss\b/i, SAYS = /^The enchanted symbol is ([a-z ]+?)(?: and burns to the touch)?(?:, (?:and|but) (warmer|colder|the same)\b.*)?\.?$/i;
@@ -45,22 +46,22 @@ function middle(left, barred = []) {
 }
 /** Activates the symbol for `god` and hears it out: `{ read }`, `{ moved: true }` once they have moved, or `{ why }`. */
 async function ask({ sdk, god }) {
-    const item = (sdk.getInventory() ?? []).find(i => /^enchanted symbol$/i.test(i.name ?? ""));
+    const item = (bagItems(sdk) ?? []).find(i => /^enchanted symbol$/i.test(i.name ?? ""));
     if (!item) return { why: "no Enchanted symbol in the bag" };
-    const since = Math.max(0, ...(sdk.getChat?.({ limit: 5 }) ?? []).map(m => m.serial ?? 0));
+    const since = Math.max(0, ...(sdk.client.read.getChat?.({ limit: 5 }) ?? []).map(m => m.serial ?? 0));
     let moved = false;
-    sdk.useItem(item.slot, "Activate");
+    sdk.client.write.useItem(item.slot, "Activate");
     for (let t = 0; t < 15; t++) {
-        await sdk.waitForTicks(1);
-        const lines = (sdk.getChat?.({ limit: 10 }) ?? []).filter(m => (m.serial ?? 0) > since).map(m => String(m.text ?? ""));
+        await sdk.client.actions.waitForTicks(1);
+        const lines = (sdk.client.read.getChat?.({ limit: 10 }) ?? []).filter(m => (m.serial ?? 0) > since).map(m => String(m.text ?? ""));
         if (lines.some(l => /creatures have moved locations/i.test(l))) moved = true;
         const read = lines.map(reading).find(Boolean);
         if (read) return { read, moved };
         if (lines.some(l => /doesn't seem to work here/i.test(l))) return { why: "it only works in the Wilderness" };
-        const d = sdk.getDialog?.();
+        const d = sdk.client.read.getDialog?.();
         if (!d) continue;
         const i = (d.options ?? []).findIndex(o => String(o?.text ?? o).trim().toLowerCase() === god);
-        if (i >= 0) sdk.clickDialog(i); else if (!d.options?.length) sdk.continueDialog?.();
+        if (i >= 0) sdk.client.write.clickDialog(i); else if (!d.options?.length) sdk.client.write.continueDialog?.();
     }
     return { why: "the symbol said nothing" };
 }
@@ -71,11 +72,11 @@ async function ask({ sdk, god }) {
 async function hunt({ sdk, actions, text, state, walk, fight, level = 1 }) {
     const god = TEXT.exec(String(text ?? ""))?.[1]?.toLowerCase();
     if (!god) return null;
-    const { name, staff, spell, runes } = GODS[god], here = () => sdk.location(sdk.self());
-    const lying = () => (sdk.getGroundItems?.({ radius: 15 }) ?? []).find(i => REMAINS.test(i.name ?? ""));
+    const { name, staff, spell, runes } = GODS[god], here = () => sdk.client.read.location(sdk.client.read.self());
+    const lying = () => (sdk.client.read.getGroundItems?.({ radius: 15 }) ?? []).find(i => REMAINS.test(i.name ?? ""));
     const take = async () => { const it = lying(); return Boolean(it && (await actions.pickupItem(it, { timeoutTicks: 20 }))?.success); };
     if (await take()) return { success: true, message: "picks up what " + name + " left", learnt: "has what " + name + " left" };
-    const there = () => (sdk.getNearbyNpcs?.({ radius: 20 }) ?? []).some(n => n.name === name);
+    const there = () => (sdk.client.read.getNearbyNpcs?.({ radius: 20 }) ?? []).some(n => n.name === name);
     if (state.god !== god) Object.assign(state, { god, left: null, last: null, barred: [] });
     if (!there()) {
         if (!inWild(here()) || state.left) {
@@ -96,24 +97,24 @@ async function hunt({ sdk, actions, text, state, walk, fight, level = 1 }) {
         state.last = { x: at.x, y: at.y };
         if (!state.left.length) Object.assign(state, { left: null, barred: [] });
         if (said.read.min > 0) return { success: true, message: "the symbol leaves " + (state.left?.length ?? "all") + " tiles", learnt: "the symbol at " + at.x + "," + at.y + " leaves " + (state.left?.length ?? "all") + " tiles" };
-        for (let t = 0; t < 12 && !there(); t++) await sdk.waitForTicks(1);
+        for (let t = 0; t < 12 && !there(); t++) await sdk.client.actions.waitForTicks(1);
         if (!there()) return { success: false, message: name + " did not come" };
     }
-    if (!(sdk.getEquipment?.() ?? []).some(i => i?.name === staff)) await actions.equipItem?.((sdk.getInventory() ?? []).find(i => i.name === staff) ?? staff);
+    if (!(sdk.client.read.getEquipment?.() ?? []).some(i => i?.name === staff)) await actions.equipItem?.((bagItems(sdk) ?? []).find(i => i.name === staff) ?? staff);
     const pray = async () => {
-        const points = sdk.getPlayer?.()?.prayerPoints ?? 0, sip = points < 15 && (sdk.getInventory() ?? []).find(i => /^(?:prayer potion|super restore)\(\d\)$/i.test(i.name ?? ""));
-        if (sip) { sdk.useItem(sip.slot, "Drink"); await sdk.waitForTicks(1); }
-        if ((points > 0 || sip) && !sdk.isPrayerActive?.("Protect from Magic")) await actions.activatePrayer?.("Protect from Magic");
+        const points = sdk.client.read.getPlayer?.()?.prayerPoints ?? 0, sip = points < 15 && (bagItems(sdk) ?? []).find(i => /^(?:prayer potion|super restore)\(\d\)$/i.test(i.name ?? ""));
+        if (sip) { sdk.client.write.useItem(sip.slot, "Drink"); await sdk.client.actions.waitForTicks(1); }
+        if ((points > 0 || sip) && !sdk.client.read.isPrayerActive?.("Protect from Magic")) await actions.activatePrayer?.("Protect from Magic");
     };
-    const has = need => Object.entries(need).every(([rune, n]) => (sdk.getInventory() ?? []).some(i => i.name === rune && (i.amount ?? i.count ?? 1) >= n));
+    const has = need => Object.entries(need).every(([rune, n]) => (bagItems(sdk) ?? []).some(i => i.name === rune && (i.amount ?? i.count ?? 1) >= n));
     let charged = -CHARGE.lasts;
     const before = async () => {
         await pray();
-        if (level >= CHARGE.level && sdk.tick() - charged >= CHARGE.lasts && has(CHARGE.runes)) { charged = sdk.tick(); sdk.write?.spellOnTarget?.(CHARGE.spell); await sdk.waitForTicks(2); }
+        if (level >= CHARGE.level && sdk.client.read.tick() - charged >= CHARGE.lasts && has(CHARGE.runes)) { charged = sdk.client.read.tick(); sdk.client.write?.spellOnTarget?.(CHARGE.spell); await sdk.client.actions.waitForTicks(2); }
     };
     const end = await fight({ name, spell, costs: runes, first: HEALER, before });
     if (end === "gone") {
-        for (let t = 0; t < 6 && !lying(); t++) await sdk.waitForTicks(1);
+        for (let t = 0; t < 6 && !lying(); t++) await sdk.client.actions.waitForTicks(1);
         const got = await take();
         return { success: got, message: got ? "beat " + name : name + " is gone, and left nothing", ...(got ? { learnt: "beat " + name } : {}) };
     }
