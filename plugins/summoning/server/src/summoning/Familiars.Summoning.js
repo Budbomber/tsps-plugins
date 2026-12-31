@@ -90,7 +90,7 @@ function place(player, row, hitpoints, at = null, face = null, pay = null) {
       if (!paid) return null;
     } finally {
       if (!paid) {
-        if (registeredTo(npc, player)) removeNow(npc);
+        if (npc.isRegistered() && npcs.get(npc.getIndex()) === npc) removeNow(npc);
         area?.remove(npc);
       }
     }

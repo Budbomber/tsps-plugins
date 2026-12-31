@@ -305,4 +305,20 @@ test("a paid summon requires an NPC slot and an owned follower waits without los
   assert.equal(owned.ticks, 90);
   assert.equal(owned.points, 8);
   assert.equal(owned.items[1511], 2);
+
+  // An add callback can change the candidate's owner or leave another NPC in its slot.
+  const owner = Object.assign(playerOf(server), { getLocation: player.getLocation, getArea: player.getArea });
+  for (const replacement of [null, { getIndex: () => 1 }]) {
+    let occupant;
+    const list = {
+      add(candidate) { candidate.setOwner(player); occupant = replacement ?? candidate; return true; },
+      get: index => index === 1 ? occupant : null,
+      remove() { occupant = null; },
+    };
+    server.core.World.getNpcs = () => list;
+    Object.assign(npc, { isRegistered: () => true, getIndex: () => 1, setOwner(value) { this.owner = value; }, getOwner() { return this.owner; } });
+    Familiars.summon(owner, row, undefined, () => assert.fail("unexpected payment"));
+    assert.ok(occupant === replacement);
+    assert.ok(!Familiars.of(owner));
+  }
 });
