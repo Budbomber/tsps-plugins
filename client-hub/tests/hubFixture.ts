@@ -5,7 +5,7 @@ import catalogue from "../game/plugins/hub-catalogue.json";
 const revision = "a".repeat(40);
 registerHubRelease({
     api: 1, revision, build: revision, preview: false,
-    base: "https://raw.githubusercontent.com/RSPSApp/tsps-client-plugins/" + revision,
+    base: "https://raw.githubusercontent.com/RSPSApp/tsps-plugins/" + revision,
     plugins: catalogue.plugins.map(item => ({ ...item, sha256: "0".repeat(64), deps: [] })),
     load: async item => require(`../game/plugins/${item.directory}/${item.entry}`)[item.entry],
 });
