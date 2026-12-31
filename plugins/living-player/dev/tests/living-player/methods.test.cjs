@@ -7,9 +7,9 @@ const path = require("node:path");
 const repo = path.resolve(__dirname, "../..");
 const checkout = require("../../scripts/tsps-baseline.cjs").checkout();
 const gen = require(path.join(repo, "scripts/living-methods.cjs"));
-const methods = require(path.join(repo, "../../living-data/src/knowledge/Methods.LivingPlayer.js"));
-const index = require(path.join(repo, "../../living-data/src/knowledge/WorldIndex.LivingPlayer.js"));
-const { methodsFor, obtain, consumers, routeCoverage } = require(path.join(repo, "../../living-data/src/knowledge/Route.LivingPlayer.js"));
+const methods = require(path.join(repo, "../../living-player/src/data/knowledge/Methods.LivingPlayer.js"));
+const index = require(path.join(repo, "../../living-player/src/data/knowledge/WorldIndex.LivingPlayer.js"));
+const { methodsFor, obtain, consumers, routeCoverage } = require(path.join(repo, "../../living-player/src/data/knowledge/Route.LivingPlayer.js"));
 const make = JSON.parse(gen.readData(checkout, "make/data/make-methods.json")).methods;
 const routines = JSON.parse(gen.readData(checkout, "skilling/data/skilling-routines.json")).routines;
 
@@ -23,7 +23,7 @@ test("every make method and skilling routine is catalogued once, none verified",
 test("generation is deterministic, current and small", () => {
     assert.equal(gen.render(gen.build({ checkout })), gen.render(gen.build({ checkout })));
     const normalize = t => t.replaceAll("\r\n", "\n");
-    const file = path.join(repo, "../../living-data/src/knowledge/Methods.LivingPlayer.js");
+    const file = path.join(repo, "../../living-player/src/data/knowledge/Methods.LivingPlayer.js");
     assert.equal(normalize(fs.readFileSync(file, "utf8")), normalize(gen.render(gen.build({ checkout }))));
     assert.ok(Buffer.byteLength(gen.render(gen.build({ checkout }))) < 200 * 1024);
 });

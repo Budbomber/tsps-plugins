@@ -7,7 +7,7 @@ const repo = path.resolve(__dirname, "../..");
 const wq = require(path.join(repo, "scripts/living-wiki-quests.cjs"));
 const quests = require(path.join(repo, "data/wiki-quests.json"));
 const cache = require(path.join(repo, "data/quest-cache.json"));
-const index = require(path.join(repo, "../../living-data/src/knowledge/WorldIndex.LivingPlayer.js"));
+const index = require(path.join(repo, "../../living-player/src/data/knowledge/WorldIndex.LivingPlayer.js"));
 const manifest = require(path.join(repo, "data/wiki-revisions.json"));
 
 const sample = `{{Infobox Quest
@@ -113,7 +113,7 @@ test("requirement and reward names are resolved to index keys where the index ha
     assert.ok(bcs.requiredForKeys.includes("quests/into-the-tombs"));
 });
 
-const { grants, unlockedBy, aspire, lookup } = require(path.join(repo, "../../living-data/src/knowledge/World.LivingPlayer.js"));
+const { grants, unlockedBy, aspire, lookup } = require(path.join(repo, "../../living-player/src/data/knowledge/World.LivingPlayer.js"));
 
 test("the index carries each quest's scanned rewards, access unlocks and what it is required for", () => {
     const e = index.entries.find(x => x.key === "quests/beneath-cursed-sands");

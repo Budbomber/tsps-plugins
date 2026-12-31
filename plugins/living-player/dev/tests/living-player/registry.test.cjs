@@ -8,7 +8,7 @@ const World = require("../../../../living-player/src/World.LivingPlayer.js");
 const G = require("../../../../living-player/src/Gathering.LivingPlayer.js");
 const R = require("../../../../living-player/src/Registry.LivingPlayer.js");
 const Account = require("../../../../living-player/src/Account.LivingPlayer.js");
-const Acquire = require("../../../../living-data/src/economy/Acquire.LivingPlayer.js");
+const Acquire = require("../../../../living-player/src/data/economy/Acquire.LivingPlayer.js");
 const { possessions } = require("../../../../living-player/src/Possessions.LivingPlayer.js");
 const { verdict, snapshot, STATUS } = require("../../../../living-player/src/Activity.LivingPlayer.js");
 

@@ -8,7 +8,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const repo = path.resolve(__dirname, "..");
-const OUT = path.join(repo, "../../living-data/src/knowledge/WorldIndex.LivingPlayer.js");
+const OUT = path.join(repo, "../../living-player/src/data/knowledge/WorldIndex.LivingPlayer.js");
 // Engine and client plumbing: not something a character can do or ask about.
 const INFRASTRUCTURE = ["Core engine", "Client & interfaces"];
 

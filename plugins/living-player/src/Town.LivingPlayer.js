@@ -1,8 +1,8 @@
 "use strict";
 
-// The server's own characters, for its owners and administrators: ::living, starting with the server, and the experience rate. The
-// characters are an ordinary saved plan of the bots plugin (its id is ID), changed only through that plugin's own `bots:control`, so
-// ::bots and the server panel show the same plan. Nothing here starts by itself: the owner's startWithServer is off unless switched on.
+// ::living, for a server's owners and administrators: a few words over the bots plugin's own plan controls (`bots:control`). The
+// characters are an ordinary saved plan (its id is ID), so ::bots and the server panel show and change the same one, and the bots
+// plugin alone logs anybody in or out. It also starts them with the server, when the owner lists the plan in BOT_PLANS_RUN (see the guide).
 const Settings = require("./Settings.LivingPlayer");
 
 // The basic starter set, besides its coins: the same as in plans/living-town.json (a test compares them).
@@ -56,66 +56,80 @@ function noteGuide(answer) {
     return answer;
 }
 
-function register(api, { lacks = () => [] } = {}) {
+const DESCRIPTION = "This server's Living Players. Made and changed by ::living.";
+const REFUSED = `The saved bot plan "${ID}" is not one ::living can change: it runs something else, or has rows ::living does not make. Nothing was changed. Rename or delete it in ::bots, or change it there.`;
+/** Is it a plan of saved characters of this script and nothing else, each row with a plain number of them? */
+const ours = p => p.source === "saved" && p.rows.length > 0 && p.rows.every(row => row.script === "living_player" && row.persistent === true && Number.isInteger(row.count) && !row.players && !row.rows && !row.near);
+
+function register(api) {
+    // The Bots plugin answers at once. No result and no error: nobody listened.
     const ask = (action, args = {}) => {
         const event = { action, ...args };
         api.emitCustomEvent("bots:control", event);
         if (event.error) throw new Error(event.error);
+        if (event.result === undefined) throw new Error("The Bots plugin does not answer, so nothing was changed. Is it switched on?");
         return event.result;
     };
-    const plan = () => (ask("plans") ?? []).find(p => p.id === ID) ?? null;
-    // A plan has at least one row, so "nobody" is a plan marked empty.
-    const rowsOf = p => (!p || p.description === EMPTY ? [] : p.rows.map(({ script, count, persistent, location, setup: own, prefix, params }) => ({ script, count, persistent, location, setup: own, prefix, ...(params ? { params } : {}) })));
-    const EMPTY = "Nobody: add some with ::living add", FULL = "This server's Living Players. Made and changed by ::living.";
-    const running = p => Boolean(p?.deployed || p?.instances?.length);
-    const save = rows => ask("plan-save", { plan: { id: ID, name: "Living Players", category: "world", description: rows.length ? FULL : EMPTY, rows: rows.length ? rows : [newRow(1)] } });
+    /** The saved plan, or null when there is none. Throws when a plan of that name is not ours, so nothing is done to it. */
+    const plan = () => {
+        const p = ask("plans").find(({ id }) => id === ID) ?? null;
+        if (p && !ours(p)) throw new Error(REFUSED);
+        return p;
+    };
+    const rowsOf = p => p?.rows ?? [], running = p => Boolean(p?.deployed || p?.instances?.length);
+    const problems = list => (list.length ? " Not all could: " + [...new Set(list)].slice(0, 3).join("; ") + "." : "");
     const start = () => ask("plan-deploy", { id: ID, trigger: "now", source: "living-player" });
+    const grow = (p, rows) => {
+        if (!p) ask("plan-save", { plan: { id: ID, name: "Living Players", category: "world", description: DESCRIPTION, rows } });
+        // The plan's other fields, and every row's own, stay as they are.
+        else {
+            const { runs = [] } = ask("plan-update", { id: ID, changes: { rows }, applyToRuns: running(p) });
+            if (running(p)) return { bots: runs.flatMap(run => run.added ?? []), problems: runs.flatMap(run => run.problems ?? []) };
+        }
+        return start();
+    };
 
     const number = word => { const n = Number(word); if (!/^\d+$/.test(word ?? "") || n < 1) throw new Error(USAGE); return n; };
-    const absent = () => [...lacks(), ...(guideOff ? ["Quest Helper, for quests (see the plugin's guide)"] : [])];
+    const absent = () => (guideOff ? ["Quest Helper, for quests (see the plugin's guide)"] : []);
     const missing = () => { const list = absent(); return list.length ? " Missing: " + list.join(", ") + "." : ""; };
     const words = {
         add(word) {
-            const p = plan(), rows = rowsOf(p), most = Math.min(Settings.get("maxCharacters"), ROW * ROWS);
-            const after = grown(rows, Math.min(number(word), Math.max(0, most - total(rows)))), added = total(after) - total(rows);
+            const wanted = number(word), p = plan(), rows = rowsOf(p), most = Math.min(Settings.get("maxCharacters"), ROW * ROWS);
+            const after = grown(rows, Math.min(wanted, Math.max(0, most - total(rows)))), added = total(after) - total(rows);
             if (!added) return `There are ${total(rows)} already, the most this server allows (Most characters at once, in the server panel).`;
-            if (running(p)) ask("plan-update", { id: ID, changes: { rows: after }, applyToRuns: true });
-            else { save(after); start(); }
-            return `${added} added: ${total(after)} characters.${missing()}`;
+            const done = grow(p, after);
+            return `${added} added: ${total(after)} characters. ${done.bots.length} logged in now.${problems(done.problems ?? [])}${missing()}`;
         },
         remove(word) {
-            const p = plan(), rows = rowsOf(p), after = shrunk(rows, number(word));
-            if (after.length && running(p)) ask("plan-update", { id: ID, changes: { rows: after }, applyToRuns: true });
-            else { if (running(p)) ask("plan-stop", { id: ID }); save(after); }
+            const less = number(word), p = plan(), rows = rowsOf(p), after = shrunk(rows, less);
+            if (!p) return "There are no characters yet. " + USAGE;
+            // A plan has at least one row: with nobody left it goes (which logs its characters out first), so nothing can start it.
+            if (!after.length) ask("plan-delete", { id: ID });
+            else ask("plan-update", { id: ID, changes: { rows: after }, applyToRuns: running(p) });
             return `${total(rows) - total(after)} taken away: ${total(after)} characters left.`;
         },
         start() {
             const p = plan(), rows = rowsOf(p);
-            if (!rows.length) return "There are no characters yet. " + USAGE;
+            if (!p) return "There are no characters yet. " + USAGE;
             if (running(p)) return `${total(rows)} characters are running already.`;
-            start();
-            return `${total(rows)} characters are logging in.${missing()}`;
+            const done = start();
+            return `${done.bots.length} of ${total(rows)} characters logged in.${problems(done.problems ?? [])}${missing()}`;
         },
-        stop() { return `${ask("plan-stop", { id: ID }).removed.length} characters logged out. They are kept: ::living start brings them back.`; },
+        stop() { return plan() ? `${ask("plan-stop", { id: ID }).removed.length} characters logged out. They are kept: ::living start brings them back.` : "There are no characters yet. " + USAGE; },
         status() {
             const p = plan(), rows = rowsOf(p);
-            return (rows.length ? `${total(rows)} characters, ${running(p) ? "running" : "stopped"}. ${Settings.online()} playing now.` : "There are no characters yet. " + USAGE) + missing();
+            return (p ? `${total(rows)} characters, ${running(p) ? "running" : "stopped"}. ${Settings.online()} playing now.` : "There are no characters yet. " + USAGE) + missing();
         },
     };
     const say = ([word = "status", count]) => { try { return Object.hasOwn(words, word) ? words[word](count) : USAGE; } catch (error) { return error.message; } };
     api.registerCommand?.("living", ({ player, parts = [] }) => { player.sendMessage(say(parts.slice(1)).slice(0, 240)); }, api.core?.PlayerRights?.ADMINISTRATOR, "Living Players: " + USAGE);
 
-    api.onServerStartup?.(() => {
-        if (!Settings.get("startWithServer")) return;
-        try { const p = plan(); if (rowsOf(p).length && !running(p)) start(); } catch (error) { console.warn("[LivingPlayer] The characters did not start with the server: " + error.message); }
-    });
-    // On top of the world's own rate, and only for a character that plays now.
-    api.onCanGainExperience?.(event => {
-        const rate = Settings.get("xpRate");
-        if (rate !== 1 && Settings.isPlaying(event.player?.getDisplayName?.() ?? event.player?.getUsername?.())) event.multiplier *= rate;
-    });
     // For the client's panel (Window): the same words, and the same state in figures.
-    const state = () => { let p = null; try { p = plan(); } catch { /* the bots plugin is off: nobody */ } return { total: total(rowsOf(p)), running: running(p), playing: Settings.online(), most: Settings.get("maxCharacters"), missing: absent() }; };
+    const state = () => {
+        let p = null, trouble = [];
+        try { p = plan(); } catch (error) { trouble = [error.message]; }
+        return { total: total(rowsOf(p)), running: running(p), playing: Settings.online(), most: Settings.get("maxCharacters"), missing: [...trouble, ...absent()] };
+    };
     return { say, state };
 }
 

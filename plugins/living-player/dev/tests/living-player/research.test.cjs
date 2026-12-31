@@ -6,7 +6,7 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "../..");
 const checkout = require("../../scripts/tsps-baseline.cjs").checkout();
 const guides = require("../../data/living-guides.json");
-const world = require("../../../../living-data/src/knowledge/WorldIndex.LivingPlayer.js");
+const world = require("../../../../living-player/src/data/knowledge/WorldIndex.LivingPlayer.js");
 const host = path.join(checkout, "server/plugins");
 
 test("every indexed skill has a sourced research candidate, separate from verified play", () => {

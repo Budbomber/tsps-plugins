@@ -116,14 +116,6 @@
             "category": "Community",
             "version": "0.1.0",
             "description": "Characters that play the game for themselves: skills, quests, fights, shops and the Grand Exchange, each with its own goals and memory."
-        },
-        {
-            "id": "living-data",
-            "name": "Living Data",
-            "author": "Budbomber",
-            "category": "Community",
-            "version": "0.1.0",
-            "description": "The facts Living Players use: places, quests, monsters, gear, prices and training methods. Needed by Living Player; does nothing on its own."
         }
     ]
 }

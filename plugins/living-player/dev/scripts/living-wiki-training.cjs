@@ -74,7 +74,7 @@ function parseSection(sec, quests) {
 }
 
 function build() {
-    const index = require(path.join(repo, "../../living-data/src/knowledge/WorldIndex.LivingPlayer.js"));
+    const index = require(path.join(repo, "../../living-player/src/data/knowledge/WorldIndex.LivingPlayer.js"));
     const quests = new Map(index.entries.filter(e => e.family === "quests").map(e => [norm(e.name).replace(/^the/, ""), e.key]));
     const manifest = require(path.join(repo, "data/wiki-revisions.json")).pages;
     const pages = {};

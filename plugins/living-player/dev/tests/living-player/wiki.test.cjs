@@ -7,7 +7,7 @@ const repo = path.resolve(__dirname, "../..");
 const wiki = require(path.join(repo, "scripts/living-wiki.cjs"));
 const facts = require(path.join(repo, "data/wiki-facts.json"));
 const manifest = require(path.join(repo, "data/wiki-revisions.json"));
-const index = require(path.join(repo, "../../living-data/src/knowledge/WorldIndex.LivingPlayer.js"));
+const index = require(path.join(repo, "../../living-player/src/data/knowledge/WorldIndex.LivingPlayer.js"));
 
 const table = `{| class="wikitable"
 !colspan=2 |Boss

@@ -62,7 +62,7 @@ function parseMonster(wikitext) {
 }
 
 function build() {
-    const e = require(path.join(repo, "../../living-data/src/knowledge/Entities.LivingPlayer.js"));
+    const e = require(path.join(repo, "../../living-player/src/data/knowledge/Entities.LivingPlayer.js"));
     const manifest = require(path.join(repo, "data/wiki-revisions.json")).pages;
     const monsters = {};
     const noInfobox = [], notPinned = [];

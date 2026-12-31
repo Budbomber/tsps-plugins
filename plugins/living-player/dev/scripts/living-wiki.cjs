@@ -114,7 +114,7 @@ function requirementsOf(cell, quests) {
 }
 
 function questMap() {
-    const index = require(path.join(repo, "../../living-data/src/knowledge/WorldIndex.LivingPlayer.js"));
+    const index = require(path.join(repo, "../../living-player/src/data/knowledge/WorldIndex.LivingPlayer.js"));
     return new Map(index.entries.filter(e => e.family === "quests").flatMap(e => [[norm(e.name).replace(/^the/, ""), e.key]]));
 }
 

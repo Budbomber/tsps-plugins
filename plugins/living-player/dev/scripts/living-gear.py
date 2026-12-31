@@ -1,4 +1,4 @@
-"""Build-time only: write ../../living-data/src/combat/Gear.LivingPlayer.js, a compact gear ladder per slot and combat style.
+"""Build-time only: write ../../living-player/src/data/combat/Gear.LivingPlayer.js, a compact gear ladder per slot and combat style.
 
 Reads dist/living-research.sqlite (scripts/living-research.py, osrsreboxed-db). For each slot and style it keeps only the
 items that beat every item easier to wield, so the bot can pick the best piece it is able to use. Skill requirements only:
@@ -8,7 +8,7 @@ import json, re, sqlite3, pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DB = ROOT / "dist/living-research.sqlite"
-OUT = ROOT / "../../living-data/src/combat/Gear.LivingPlayer.js"
+OUT = ROOT / "../../living-player/src/data/combat/Gear.LivingPlayer.js"
 
 # style -> how to score a piece in that slot
 def score(style, e, slot, speed=None):

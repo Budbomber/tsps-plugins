@@ -34,9 +34,8 @@ function one({ name }) {
 function register(api, { say, state }) {
     const status = () => ({ type: "status", ...state(), memory: Math.round(process.memoryUsage().rss / 1048576) });
     const settings = () => ({ type: "settings", rows: Settings.listed() });
-    const set = ({ key, value }) => { try { return Settings.change(key, value); } catch (error) { return error.message; } };
     const answers = {
-        settings: () => [settings()], set: data => [{ type: "said", text: short(set(data), 240) }, settings(), status()],
+        settings: () => [settings()],
         status: () => [status()], list: data => [list(data)], one: data => [one(data)],
         do: ({ words }) => (Array.isArray(words) && words.length > 0 && words.length <= 2 && words.every(w => typeof w === "string" && w.length < 20) ? [{ type: "said", text: short(say(words), 240) }, status()] : []),
     };

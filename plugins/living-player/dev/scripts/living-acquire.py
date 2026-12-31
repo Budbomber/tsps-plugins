@@ -1,4 +1,4 @@
-"""Build-time only: write ../../living-data/src/economy/AcquireData.LivingPlayer.js, where each ladder item can be obtained besides the Grand Exchange.
+"""Build-time only: write ../../living-player/src/data/economy/AcquireData.LivingPlayer.js, where each ladder item can be obtained besides the Grand Exchange.
 
 Reads dist/living-research.sqlite (osrsreboxed-db shops, drops and ground spawns). Only the items on the gear ladders are kept (runtime size);
 the full table stays in the research database. The source holds no drop rates and no shop prices: a drop is "a monster that can drop it",
@@ -8,11 +8,11 @@ import json, sqlite3, pathlib, subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DB = ROOT / "dist/living-research.sqlite"
-OUT = ROOT / "../../living-data/src/economy/AcquireData.LivingPlayer.js"
+OUT = ROOT / "../../living-player/src/data/economy/AcquireData.LivingPlayer.js"
 
 
 def ladder_ids():
-    code = 'const g=require("./../../living-data/src/combat/Gear.LivingPlayer.js");console.log(JSON.stringify([...new Set(Object.values(g.ladders).flatMap(s=>Object.values(s).flatMap(r=>r.map(x=>x.id))))]))'
+    code = 'const g=require("./../../living-player/src/data/combat/Gear.LivingPlayer.js");console.log(JSON.stringify([...new Set(Object.values(g.ladders).flatMap(s=>Object.values(s).flatMap(r=>r.map(x=>x.id))))]))'
     return json.loads(subprocess.check_output(["node", "-e", code], cwd=ROOT, text=True))
 
 

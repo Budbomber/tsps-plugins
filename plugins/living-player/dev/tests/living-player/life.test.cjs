@@ -4,8 +4,8 @@ const assert = require("node:assert");
 const { possessions } = require("../../../../living-player/src/Possessions.LivingPlayer.js");
 const { next, afterCatch, methods } = require("../../../../living-player/src/Life.LivingPlayer.js");
 const { reserve, shortfalls } = require("../../../../living-player/src/Supplies.LivingPlayer.js");
-const Train = require("../../../../living-data/src/skilling/Train.LivingPlayer.js");
-const Acquire = require("../../../../living-data/src/economy/Acquire.LivingPlayer.js");
+const Train = require("../../../../living-player/src/data/skilling/Train.LivingPlayer.js");
+const Acquire = require("../../../../living-player/src/data/economy/Acquire.LivingPlayer.js");
 
 // Bold (risk 80): eight portions to a fight and a batch of eight, the amounts the food tests count in.
 const persona = { aspiration: "wealth", thrift: 70, patience: 50, risk: 80 };

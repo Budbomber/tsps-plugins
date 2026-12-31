@@ -12,13 +12,10 @@ const plans = require(path.join(sdkRoot, "plan/Plans.PlayerSdk"));
 const root = path.join(repo, "../../living-player");
 const plugin = require(path.join(root, "src/LivingPlayer.plugin.js"));
 const { propose } = require(path.join(root, "src/Decide.LivingPlayer"));
-const Link = require(path.join(root, "src/Link.LivingPlayer"));
 const key = "script:living-player";
 
-// The packages as the server loads them: each knowledge provider registers, then the player (order is irrelevant: discovery waits for
-// plugins:loaded), on a bus with TSPS's custom-event semantics (synchronous, payload by reference, a throwing hook is skipped).
-// Pass `without` to leave packages out, as an uninstalled package would be.
-function register(without = []) {
+// The plugin as the server loads it, on a bus with TSPS's custom-event semantics (synchronous, payload by reference, a throwing hook is skipped).
+function register() {
     scripts.resetScripts();
     const hooks = new Map();
     const attributes = [];
@@ -27,10 +24,6 @@ function register(without = []) {
         onCustomEvent: (name, handler) => { (hooks.get(name) ?? hooks.set(name, []).get(name)).push(handler); },
         emitCustomEvent: (name, payload) => { for (const handler of hooks.get(name) ?? []) { try { handler(payload); } catch { /* the host logs and skips */ } } },
     };
-    const data = require(path.join(repo, "../../living-data/src/LivingData.plugin.js"));
-    assert.deepEqual(data.offers.map(o => o.name), ["knowledge", "combat", "economy", "skilling"]);
-    if (!without.length) data.register(api);
-    else for (const o of data.offers) if (!without.includes(o.name)) Link.offer(api, o);
     plugin.register(api);
     api.emitCustomEvent("plugins:loaded", { names: new Set() });
     assert.deepEqual(attributes, [key]);
@@ -123,50 +116,9 @@ test("different priorities produce different decisions for identical skills", ()
 });
 
 test("no source file reaches for the server's own objects, the network or a timer", () => {
-    for (const id of ["player", "data"]) {
-        const src = path.join(repo, "../../living-" + id, "src");
-        for (const file of fs.readdirSync(src, { recursive: true }).filter(f => f.endsWith(".js")))
-            assert.doesNotMatch(fs.readFileSync(path.join(src, file), "utf8"), /\bsdk\.(?:server|admin|plan|player)\b|\b(?:fetch|setInterval|setTimeout)\s*\(/, file);
-    }
-});
-
-test("the data package only attaches its offers: no persistence, hooks or SDK, and the player package's own Link", () => {
-    const link = fs.readFileSync(path.join(repo, "../../living-player/src/Link.LivingPlayer.js"), "utf8");
-    const dir = path.join(repo, "../../living-data/src");
-    assert.equal(fs.readFileSync(path.join(dir, "Link.LivingPlayer.js"), "utf8"), link, "another Link copy: run scripts/sync-link.sh");
-    for (const file of fs.readdirSync(dir, { recursive: true }).filter(f => f.endsWith(".js") && !/Link\./.test(f)))
-        assert.deepEqual([...fs.readFileSync(path.join(dir, file), "utf8").matchAll(/\bapi\.(\w+)/g)].map(m => m[1]), [], file + " may only pass api to offer()");
-    assert.match(fs.readFileSync(path.join(dir, "LivingData.plugin.js"), "utf8"), /for \(const o of OFFERS\) offer\(api, o\);/);
-});
-
-test("without a knowledge package its section says so, and everything else still works", async () => {
-    const sections = { knowledge: { wish: "raids/tombs-of-amascut" }, combat: { fight: "monsters/abyssal-demon" }, skilling: { train: "woodcutting" } };
-    for (const [missing, params] of Object.entries(sections)) {
-        const h = childHarness("Pip", undefined, { ...params, minutes: 30 }, async () => {}, [missing]);
-        h.sdk.questComplete = () => false;
-        const result = await h.run();
-        assert.deepEqual(result[Object.keys(params)[0]], { unavailable: missing });
-        assert.equal(result.mode, "preview");
-        assert.ok(result.choice, "the goal proposal does not depend on any knowledge package");
-    }
-    const h = childHarness("Pip", undefined, { fight: "monsters/abyssal-demon", train: "woodcutting", wish: "raids/tombs-of-amascut" }, async () => {}, ["knowledge", "combat", "economy", "skilling"]);
-    h.sdk.questComplete = () => false;
-    const result = await h.run();
-    assert.deepEqual([result.wish, result.fight, result.train], [{ unavailable: "knowledge" }, { unavailable: "combat" }, { unavailable: "skilling" }]);
-});
-
-test("without the economy package gear has no prices and nothing is bought; without knowledge the boss's quests are unknown, not satisfied", async () => {
-    const skills = () => ["Attack", "Strength", "Defence"].map(name => ({ name, baseLevel: 60, level: 60 }));
-    const noEconomy = childHarness("Pip", undefined, { fight: "monsters/abyssal-demon" }, async () => {}, ["economy"]);
-    noEconomy.sdk.getSkills = skills;
-    noEconomy.sdk.getInventory = () => [{ id: 995, name: "Coins", amount: 50000 }];
-    const fought = (await noEconomy.run()).fight;
-    assert.equal(fought.budget.spent, 0);
-    assert.ok(Object.values(fought.gear).every(slot => !slot.buy));
-    const noWorld = childHarness("Pip", undefined, { fight: "monsters/vorkath" }, async () => {}, ["knowledge"]);
-    noWorld.sdk.getSkills = skills;
-    const unknown = (await noWorld.run()).fight;
-    assert.deepEqual(unknown.world, { unavailable: "knowledge" });
+    const src = path.join(repo, "../../living-player", "src");
+    for (const file of fs.readdirSync(src, { recursive: true }).filter(f => f.endsWith(".js")))
+        assert.doesNotMatch(fs.readFileSync(path.join(src, file), "utf8"), /\bsdk\.(?:server|admin|plan|player)\b|\b(?:fetch|setInterval|setTimeout)\s*\(/, file);
 });
 
 function fixtureReads() {
@@ -181,7 +133,7 @@ function fixtureReads() {
     };
 }
 
-function childHarness(name, saved, params, child, without = []) {
+function childHarness(name, saved, params, child) {
     const self = {};
     const calls = [];
     const sdk = {
@@ -199,7 +151,7 @@ function childHarness(name, saved, params, child, without = []) {
     };
     const lookup = id => (id === "walk_to" ? { id, style: "run", params: { tile: { type: "tile" }, tolerance: { type: "number", default: 2 } }, run: async ctx => child(ctx, calls) } : null);
     const state = {};
-    return { sdk, lookup, calls, state, run: () => scripts.runScript(register(without), { sdk, params: { act: false, life: false, remember: false, ...params }, state, log() {}, lookup }) };
+    return { sdk, lookup, calls, state, run: () => scripts.runScript(register(), { sdk, params: { act: false, life: false, remember: false, ...params }, state, log() {}, lookup }) };
 }
 
 test("probeChild runs one bounded child on the current tile and reports it", async () => {
@@ -304,7 +256,7 @@ test("a train target lists the Wiki methods for the observed level and takes no 
 });
 
 test("a training look-up offers a free account free methods only, and says what it did not check", async () => {
-    const { methodsFor } = require("../../../../living-data/src/skilling/Train.LivingPlayer.js");
+    const { methodsFor } = require("../../../../living-player/src/data/skilling/Train.LivingPlayer.js");
     const ask = async (world, members, done = []) => {
         const h = childHarness("Pip", undefined, { train: "woodcutting", members }, async () => { throw new Error("no child"); });
         h.sdk.getSkills = () => [{ name: "Woodcutting", baseLevel: 50, level: 50 }];

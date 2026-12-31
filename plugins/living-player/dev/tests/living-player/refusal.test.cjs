@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const Ref = require("../../../../living-player/src/Refusal.LivingPlayer.js");
-const K = require("../../../../living-data/src/knowledge/World.LivingPlayer.js");
+const K = require("../../../../living-player/src/data/knowledge/World.LivingPlayer.js");
 
 const catalogue = K.catalogue();
 

@@ -1,7 +1,7 @@
 """Build-time only: public bestiary, prayers and Slayer tasks for Living Player.
 
 Reads the hash-pinned osrsreboxed-db exports that scripts/living-research.py already caches and writes
-../../living-data/src/knowledge/Entities.LivingPlayer.js. Keeps names, level ranges and requirements only: no
+../../living-player/src/data/knowledge/Entities.LivingPlayer.js. Keeps names, level ranges and requirements only: no
 defence tables, hit points or loot. Usage: py -3 scripts/living-entities.py [--stdout]
 """
 import importlib.util
@@ -15,7 +15,7 @@ spec = importlib.util.spec_from_file_location("living_research", ROOT / "scripts
 research = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(research)
 FULL = ROOT / "data/entities-full.json"
-OUT = ROOT / "../../living-data/src/knowledge/Entities.LivingPlayer.js"
+OUT = ROOT / "../../living-player/src/data/knowledge/Entities.LivingPlayer.js"
 slug = lambda t: re.sub(r"^-|-$", "", re.sub(r"[^a-z0-9]+", "-", t.lower().replace("'", "").replace("’", "")))
 
 

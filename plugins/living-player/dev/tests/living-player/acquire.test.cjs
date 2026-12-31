@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const pkg = id => path.resolve(__dirname, "../../../../living-data/src", id);
+const pkg = id => path.resolve(__dirname, "../../../../living-player/src/data", id);
 const src = pkg("economy");
 const { routes, plan, slug } = require(path.join(src, "Acquire.LivingPlayer.js"));
 const { obtain } = require(path.join(pkg("knowledge"), "Route.LivingPlayer.js"));

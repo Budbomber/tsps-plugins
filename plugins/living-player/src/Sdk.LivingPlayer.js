@@ -56,23 +56,21 @@ function noteDeadEnd(who, dest, area, result, now) {
 }
 // A search that took LONG_MS and found nothing (no way, or the planner's limit first) is the dearest answer there is: every other player's
 // search waits its turn beside it. The same place is not searched for again from the same 64x64 region for LONG_FOR, with that reach or a
-// nearer one, by the player it was for, nor by anyone once two found nothing (seen live: five searches of 150 s for one fishing spot
-// off the Tutorial Island shore, and the same for each new account). The answer stays what it was: a limit is still "unsure".
+// nearer one, by the player it was for; what one player could not find says nothing of another's way (its quests, items and levels are its
+// own). The answer stays what it was: a limit is still "unsure".
 const LONG_MS = 15000, LONG_FOR = 30 * 60 * 1000;
-const longMisses = new Map(); // region>tile -> { who: Map(player -> reach), result, until }
+const longMisses = new Map(); // player name -> Map(region>tile -> { reach, result, until })
 const reachOf = options => { const { reach, exact, ...rest } = options ?? {}; return Object.keys(rest).length ? null : exact ? 0 : reach ?? 1; };
 function longMiss(who, key, reach, now) {
-    const known = longMisses.get(key);
-    if (!known || reach === null || known.until <= now) return null;
-    return (known.who.get(who) ?? -1) >= reach || [...known.who.values()].filter(r => r >= reach).length >= 2 ? known.result : null;
+    const known = longMisses.get(who)?.get(key);
+    return known && reach !== null && known.until > now && known.reach >= reach ? known.result : null;
 }
 function noteLongMiss(who, key, reach, result, took, now) {
     if (reach === null || took < LONG_MS || result?.result !== "no-route") return;
-    const known = longMisses.get(key)?.until > now ? longMisses.get(key) : { who: new Map() };
-    known.who.set(who, Math.max(reach, known.who.get(who) ?? 0));
-    Object.assign(known, { result, until: now + LONG_FOR });
-    longMisses.set(key, known);
-    if (longMisses.size > 1000) longMisses.delete(longMisses.keys().next().value);
+    const mine = longMisses.get(who) ?? new Map(), known = mine.get(key);
+    mine.set(key, { reach: Math.max(reach, known?.until > now ? known.reach : 0), result, until: now + LONG_FOR });
+    if (mine.size > 100) mine.delete(mine.keys().next().value);
+    longMisses.set(who, mine);
 }
 // A gate on the way (a toll, a guild door, a quest's boat): "needs-requirements" from one region to one place holds from anywhere
 // near and with any reach, so it is kept by the 64x64 region searched from and the destination tile (not a block: a guild's

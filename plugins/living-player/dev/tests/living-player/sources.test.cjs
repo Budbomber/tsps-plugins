@@ -14,9 +14,9 @@ const generated = fs.readdirSync(path.join(repo, "../..")).filter(d => /^living-
     const dir = path.join(repo, "../..", d, "src");
     // Single-file plugins have no generated source directory.
     if (!fs.existsSync(dir)) return [];
-    // Gear in living-player is the handwritten planner. The data table belongs to living-data.
+    // src/Gear is the handwritten planner; the data table is data/combat/Gear.
     return fs.readdirSync(dir, { recursive: true }).map(f => f.replaceAll("\\", "/")).filter(f => /(?:^|\/)(WorldIndex|Methods|Entities|Relations|Mechanics|Training|Prices|AcquireData)\./.test(f)
-        || (d === "living-data" && /(?:^|\/)Gear\./.test(f))).map(f => "../../" + d + "/src/" + f);
+        || /\/combat\/Gear\./.test(f)).map(f => "../../" + d + "/src/" + f);
 });
 const dataFiles = fs.readdirSync(path.join(repo, "data")).filter(f => f.endsWith(".json") && f !== "sources.json").map(f => "data/" + f);
 

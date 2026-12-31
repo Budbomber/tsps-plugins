@@ -203,6 +203,19 @@ test("a remembered gate goes stale when what it asked for changes (a pass bought
     assert.strictEqual(failedRoutes.get("Limit")?.size ?? 0, 0);
 });
 
+test("what two characters could not reach is no answer for a third: each one's failed searches are its own", async () => {
+    const { rememberingRoutes } = require("../../../../living-player/src/Sdk.LivingPlayer.js");
+    let clock = 1000;
+    const searched = [];
+    const traveller = (name, result) => rememberingRoutes(async () => { searched.push(name); clock += 60000; return result; }, () => name, () => ({ x: 3100, y: 3100, z: 0 }), () => clock);
+    const [one, two, three] = [traveller("Slow one", { result: "no-route" }), traveller("Slow two", { result: "no-route" }), traveller("Third", { result: "planned", legs: [] })];
+    assert.equal((await one(2800, 2800, 0)).result, "no-route");
+    assert.equal((await two(2800, 2800, 0)).result, "no-route");
+    assert.equal((await three(2800, 2800, 0)).result, "planned");
+    await one(2800, 2800, 0);
+    assert.deepEqual(searched, ["Slow one", "Slow two", "Third"], "its own failure is remembered");
+});
+
 test("a gate remembered for want of a varbit or varp is asked again once that value changes, through the player's own SDK", async () => {
     const { adapt, failedRoutes, gatedRoutes, plannedRoutes } = require("../../../../living-player/src/Sdk.LivingPlayer.js");
     for (const [label, name] of [["varbit", "getVarbit"], ["varp", "getVarp"]]) {
@@ -280,11 +293,12 @@ test("a long search that found nothing is not run again for the same place, nor 
     assert.deepStrictEqual(asked, ["Long A>3101:3"]);
     await a(3101, 3091, 0, { reach: 4 });
     assert.strictEqual(asked.length, 2, "a wider reach may be reached");
-    // Two players found nothing from there: the others need not look. From another part of the world it is asked again.
+    // Another player looks for itself. From another part of the world it is asked again.
     const b = planner("Long B"), c = planner("Long C");
-    await b(3101, 3091, 0, { reach: 4 }); await c(3101, 3091, 0, { reach: 3 });
-    assert.deepStrictEqual(asked.slice(2), ["Long B>3101:4"]);
+    await b(3101, 3091, 0, { reach: 4 }); await c(3101, 3091, 0, { reach: 3 }); await c(3101, 3091, 0, { reach: 3 });
+    assert.deepStrictEqual(asked.slice(2), ["Long B>3101:4", "Long C>3101:3"]);
     at = { x: 3100, y: 3100, z: 0 }; await c(3101, 3091, 0, { reach: 3 });
+    assert.strictEqual(asked.length, 5);
     assert.strictEqual(asked.at(-1), "Long C>3101:3");
     // It is forgotten after a while, and a way round a named door is its own question.
     at = { x: 3270, y: 3166, z: 0 }; await a(3101, 3091, 0, { reach: 2, avoid: ["gate"] });

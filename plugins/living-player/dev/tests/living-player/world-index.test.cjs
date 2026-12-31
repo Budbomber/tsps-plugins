@@ -8,8 +8,8 @@ const repo = path.resolve(__dirname, "../..");
 const checkout = require("../../scripts/tsps-baseline.cjs").checkout();
 const { build, render, INFRASTRUCTURE } = require(path.join(repo, "scripts/living-world-index.cjs"));
 const inventory = require(path.join(checkout, "docs/progress/osrs-progress.json"));
-const index = require(path.join(repo, "../../living-data/src/knowledge/WorldIndex.LivingPlayer.js"));
-const { lookup, search, coverage } = require(path.join(repo, "../../living-data/src/knowledge/World.LivingPlayer.js"));
+const index = require(path.join(repo, "../../living-player/src/data/knowledge/WorldIndex.LivingPlayer.js"));
+const { lookup, search, coverage } = require(path.join(repo, "../../living-player/src/data/knowledge/World.LivingPlayer.js"));
 
 const players = inventory.categories.filter(c => !INFRASTRUCTURE.includes(c.name));
 
@@ -43,7 +43,7 @@ test("records carry public facts only", () => {
 
 test("generation is deterministic and the checked-in index is current", () => {
     assert.equal(render(build({ checkout })), render(build({ checkout })));
-    const file = path.join(repo, "../../living-data/src/knowledge/WorldIndex.LivingPlayer.js");
+    const file = path.join(repo, "../../living-player/src/data/knowledge/WorldIndex.LivingPlayer.js");
     const normalize = t => t.replaceAll("\r\n", "\n");
     assert.equal(normalize(fs.readFileSync(file, "utf8")), normalize(render(build({ checkout }))));
     assert.ok(Buffer.byteLength(render(build({ checkout }))) < 200 * 1024);
@@ -62,13 +62,13 @@ test("coverage reports indexed entries per family and playable gaps separately",
     const report = coverage({ playable: new Set(["quests/cooks-assistant"]) });
     assert.equal(report.families.quests.playable, 1);
     assert.equal(report.families.raids.playable, 0);
-    const extra = require(path.join(repo, "../../living-data/src/knowledge/Entities.LivingPlayer.js"));
+    const extra = require(path.join(repo, "../../living-player/src/data/knowledge/Entities.LivingPlayer.js"));
     assert.equal(report.total.indexed, index.entries.length + extra.monsters.length + extra.prayers.length + extra.tasks.length);
     assert.equal(report.families.quests.indexed, 185 + index.entries.filter(e => e.cacheOnly || e.guideOnly).length);
 });
 
-const relations = require(path.join(repo, "../../living-data/src/knowledge/Relations.LivingPlayer.js"));
-const { aspire } = require(path.join(repo, "../../living-data/src/knowledge/World.LivingPlayer.js"));
+const relations = require(path.join(repo, "../../living-player/src/data/knowledge/Relations.LivingPlayer.js"));
+const { aspire } = require(path.join(repo, "../../living-player/src/data/knowledge/World.LivingPlayer.js"));
 
 test("authored relations name indexed entries and carry a source and review date", () => {
     for (const [key, rel] of Object.entries(relations)) {
@@ -112,7 +112,7 @@ test("a raid with no recorded requirements is known with the gap stated", () => 
     assert.equal(aspire("nope/none", () => false).known, false);
 });
 
-const { chain, unlocks } = require(path.join(repo, "../../living-data/src/knowledge/World.LivingPlayer.js"));
+const { chain, unlocks } = require(path.join(repo, "../../living-player/src/data/knowledge/World.LivingPlayer.js"));
 const cache = require(path.join(repo, "data/quest-cache.json"));
 
 test("quests the cache lists but the inventory lacks are indexed and searchable", () => {
@@ -179,7 +179,7 @@ test("an unreadable quest in the chain is unread, never counted as done or missi
 });
 
 const guideData = require(path.join(repo, "data/optimal-quest-order.json"));
-const { guideOrder, nextInGuide } = require(path.join(repo, "../../living-data/src/knowledge/World.LivingPlayer.js"));
+const { guideOrder, nextInGuide } = require(path.join(repo, "../../living-player/src/data/knowledge/World.LivingPlayer.js"));
 
 test("the Wiki's optimal quest guide is indexed in order with its source trail", () => {
     assert.equal(index.guide.length, guideData.names.length);

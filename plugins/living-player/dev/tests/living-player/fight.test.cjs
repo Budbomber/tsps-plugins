@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const src = path.resolve(__dirname, "../../../../living-data/src/combat");
+const src = path.resolve(__dirname, "../../../../living-player/src/data/combat");
 const fight = require(path.join(src, "Fight.LivingPlayer.js"));
 const mech = require(path.join(src, "Mechanics.LivingPlayer.js"));
 const wiki = require(path.join(path.resolve(__dirname, "../.."), "data/wiki-monsters.json"));

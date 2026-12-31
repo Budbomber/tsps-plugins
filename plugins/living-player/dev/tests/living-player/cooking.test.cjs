@@ -5,8 +5,8 @@ const C = require("../../../../living-player/src/Cooking.LivingPlayer.js");
 const Account = require("../../../../living-player/src/Account.LivingPlayer.js");
 const { possessions } = require("../../../../living-player/src/Possessions.LivingPlayer.js");
 const { next } = require("../../../../living-player/src/Life.LivingPlayer.js");
-const Train = require("../../../../living-data/src/skilling/Train.LivingPlayer.js");
-const Acquire = require("../../../../living-data/src/economy/Acquire.LivingPlayer.js");
+const Train = require("../../../../living-player/src/data/skilling/Train.LivingPlayer.js");
+const Acquire = require("../../../../living-player/src/data/economy/Acquire.LivingPlayer.js");
 
 test("only fish this Cooking level allows, highest first", () => {
     assert.deepStrictEqual(C.cookable(["Raw shrimps", "Raw trout"], 1).map(f => f.cooked), ["Shrimps"]);

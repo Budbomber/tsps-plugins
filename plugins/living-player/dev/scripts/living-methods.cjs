@@ -7,7 +7,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const repo = path.resolve(__dirname, "..");
-const OUT = path.join(repo, "../../living-data/src/knowledge/Methods.LivingPlayer.js");
+const OUT = path.join(repo, "../../living-player/src/data/knowledge/Methods.LivingPlayer.js");
 const TEMPLATE_SKILL = { chop_trees: "woodcutting", mine_rocks: "mining", catch_fish: "fishing" };
 // The game's own skill names (the index and sdk.getSkills use "runecraft").
 const SKILL = { runecrafting: "runecraft" };

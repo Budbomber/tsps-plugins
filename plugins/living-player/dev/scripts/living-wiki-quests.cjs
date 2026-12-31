@@ -65,7 +65,7 @@ function parseQuest(title, text) {
 function flatten(tree) { return tree.flatMap(n => [n.name, ...flatten(n.children)]); }
 
 function build() {
-    const index = require(path.join(repo, "../../living-data/src/knowledge/WorldIndex.LivingPlayer.js"));
+    const index = require(path.join(repo, "../../living-player/src/data/knowledge/WorldIndex.LivingPlayer.js"));
     const cache = require(path.join(repo, "data/quest-cache.json"));
     const manifest = require(path.join(repo, "data/wiki-revisions.json"));
     const byName = new Map();

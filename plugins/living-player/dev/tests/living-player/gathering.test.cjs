@@ -24,7 +24,7 @@ test("a nearby spot needs the requested tool, option, floor and walking access",
 
 const Account = require("../../../../living-player/src/Account.LivingPlayer.js");
 const { possessions } = require("../../../../living-player/src/Possessions.LivingPlayer.js");
-const Acquire = require("../../../../living-data/src/economy/Acquire.LivingPlayer.js");
+const Acquire = require("../../../../living-player/src/data/economy/Acquire.LivingPlayer.js");
 const { verdict, snapshot, STATUS } = require("../../../../living-player/src/Activity.LivingPlayer.js");
 // What the player SDK answers on TSPS (scripts/living-world-fixture.cjs): the skill catalogue, the map's trees and rocks, item ids.
 const world = require("../../../../living-player/src/World.LivingPlayer.js").fake(require("./fixtures/world.json"));

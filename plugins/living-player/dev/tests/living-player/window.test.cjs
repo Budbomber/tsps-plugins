@@ -92,21 +92,16 @@ test("a character that left is no longer told about", () => {
     assert.deepEqual(Settings.everyone(), []);
 });
 
-test("the settings: what each is and stands at; a change answers with the new values, a wrong one with why", () => {
+test("the settings: what each is and stands at, to look at; they are changed in the server's own panel", () => {
     const { config } = require("../../../../living-player/src/LivingPlayer.plugin.js");
-    const core = { WorldConfigStore: { read: () => ({}), plan: () => ({ nextLocal: {}, errors: [] }), write() {} }, WorldConfigCatalog: { build() {} } };
-    Settings.load({ getPluginConfig: (_, other) => other, core }, config);
+    Settings.load({ getPluginConfig: (_, other) => other }, config);
     const h = server(), [all] = h.ask({ type: "settings" });
     assert.equal(all.type, "settings");
     assert.equal(all.rows.length, Object.keys(config).length);
-    assert.deepEqual(all.rows.find(r => r.key === "xpRate"), { key: "xpRate", group: "The server", label: "Experience rate", help: config["LivingPlayer:xpRate"].help, type: "number", min: 0.1, max: 1000, value: 1 });
+    assert.deepEqual(all.rows.find(r => r.key === "starterCoins"), { key: "starterCoins", group: "The server", label: "Starter coins", help: config["LivingPlayer:starterCoins"].help, type: "number", min: 0, max: 100000000, integer: true, value: 5000 });
     assert.ok(Buffer.byteLength(JSON.stringify(all)) < 14000);
-    const [said, after, status] = h.ask({ type: "set", key: "xpRate", value: 5 });
-    assert.deepEqual([said.type, after.rows.find(r => r.key === "xpRate").value, status.type], ["said", 5, "status"]);
-    const [why, same] = h.ask({ type: "set", key: "xpRate", value: -1 });
-    assert.match(why.text, /at least/);
-    assert.equal(same.rows.find(r => r.key === "xpRate").value, 5);
+    assert.deepEqual(h.ask({ type: "set", key: "starterCoins", value: 9 }), []);
+    assert.equal(Settings.get("starterCoins"), 5000);
     h.player.admin = false;
-    assert.deepEqual(h.ask({ type: "set", key: "xpRate", value: 9 }), [{ type: "refused" }]);
-    assert.equal(Settings.get("xpRate"), 5);
+    assert.deepEqual(h.ask({ type: "settings" }), [{ type: "refused" }]);
 });

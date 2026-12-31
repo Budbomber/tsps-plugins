@@ -3,8 +3,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const src = path.resolve(__dirname, "../../../../living-data/src/combat");
-const { priceOf } = require(path.resolve(__dirname, "../../../../living-data/src/economy/Acquire.LivingPlayer.js"));
+const src = path.resolve(__dirname, "../../../../living-player/src/data/combat");
+const { priceOf } = require(path.resolve(__dirname, "../../../../living-player/src/data/economy/Acquire.LivingPlayer.js"));
 const { bestFor, upgrades, canWield } = require(path.join(src, "Equip.LivingPlayer.js"));
 const { ladders } = require(path.join(src, "Gear.LivingPlayer.js"));
 

@@ -115,7 +115,7 @@ const lootOfFor = world => name => { const d = (world.drops?.({ npc: name }) ?? 
 const adapterCache = new WeakMap();
 const adaptersFor = world => { if (!adapterCache.has(world)) adapterCache.set(world, Choices.adapters({ gathering: Registry.activities(Registry.forWorld(world)), quests: Questing.QUESTS, monsters: fightNames(world) })); return adapterCache.get(world); };
 const { propose } = require("./Decide.LivingPlayer");
-const { connect } = require("./Link.LivingPlayer");
+const Facts = require("./data/Facts.LivingPlayer");
 const { adapt } = require("./Sdk.LivingPlayer");
 
 // The diary tab's rows (259:2, one per diary, in the order the tab lists them: queries.diaryStates' order) open that diary's journal
@@ -149,13 +149,6 @@ const World = require("./World.LivingPlayer");
 const worlds = new WeakMap();
 const worldOf = ctx => { const key = ctx.raw ?? ctx.sdk; if (!worlds.has(key)) worlds.set(key, World.of(ctx.sdk, ctx.raw?.data)); return worlds.get(key); };
 
-// The knowledge packages this player can use, as contracts (major.minor). Each is optional: a missing or incompatible package turns its
-// preview section into { unavailable: "<name>" } and nothing else changes (see Link.LivingPlayer.js and the packages test).
-const WANTS = { knowledge: "1.0", combat: "1.0", economy: "1.0", skilling: "1.0" };
-let link = null;
-const need = name => link?.get(name) ?? null;
-const unavailable = name => ({ unavailable: name });
-
 // Whether members content counts for it: the world is a members world (a client rule) and the plan's `members` was not turned off.
 const playsMembers = (sdk, params) => params.members !== false && (() => { try { return Boolean(sdk.queries?.membersWorld?.() ?? sdk.membersWorld?.()); } catch { return false; } })();
 
@@ -172,15 +165,14 @@ async function probeChild(ctx) {
 
 // One shared budget for the character's coins, then for each slot's buy and dream item the way it would get it, by thrift and patience.
 function shop(levels, style, observation, persona) {
-    const combat = need("combat"), economy = need("economy"), knowledge = need("knowledge");
-    const { slots: gear, budget } = combat.equip.shopping(levels, style, { owned: observation.owned, coins: observation.coins, priceOf: economy?.priceOf });
+    const { combat, economy, knowledge } = Facts;
+    const { slots: gear, budget } = combat.equip.shopping(levels, style, { owned: observation.owned, coins: observation.coins, priceOf: economy.priceOf });
     const coins = observation.coins;
     for (const entry of Object.values(gear)) {
         for (const key of ["buy", "dream"]) {
             const item = entry[key];
             if (!item) continue;
-            if (!economy) { item.how = "economy package unavailable"; continue; }
-            const { route, reason } = economy.acquire.plan(item.id, item.name, { coins: key === "buy" ? item.price : coins, levels, persona, obtain: knowledge?.route.obtain });
+            const { route, reason } = economy.acquire.plan(item.id, item.name, { coins: key === "buy" ? item.price : coins, levels, persona, obtain: knowledge.route.obtain });
             item.how = route ? route.via + " (" + reason + ")" : reason;
         }
     }
@@ -1118,7 +1110,7 @@ async function live(ctx, observation, persona, life, account, session = {}) {
     const t0 = Date.now();
     const chatFrom = lastSerial(sdk);
     const learned = life?.learned ?? {};
-    const skilling = need("skilling"), economy = need("economy"), knowledge = need("knowledge");
+    const { skilling, economy, knowledge } = Facts;
     const level = observation.skills.find(s => s.name === "fishing")?.baseLevel ?? 1;
     const lastBank = life?.bank ?? null;
     // Members content counts when the world is a members world (a client rule, sdk.queries.membersWorld) and the plan's `members`
@@ -4724,7 +4716,7 @@ function afterStep(sdk, life, step, v, account, persona, params, ms, seen = {}) 
         shared: step.sharedSnapshot ?? life?.shared ?? null, bank: step.bankSnapshot ?? remember(poss, sdk.worldCycle?.()) ?? life?.bank ?? null,
         progress: step.progress ?? life?.progress ?? null,
         // What the game has refused it and what that needs: kept, so the planner works the need out (quest first, level, membership).
-        learned: step.refusal && v?.status !== "SUCCESS" ? Refusal.remember(life?.learned, Refusal.learn(step.refusal, { step: step.step, catalogue: need("knowledge")?.catalogue?.() ?? [], now: Date.now() })) : life?.learned ?? {},
+        learned: step.refusal && v?.status !== "SUCCESS" ? Refusal.remember(life?.learned, Refusal.learn(step.refusal, { step: step.step, catalogue: Facts.knowledge?.catalogue?.() ?? [], now: Date.now() })) : life?.learned ?? {},
         coinsSeen: fresh.coins, mode: account.modeConfirmed === false ? life?.mode ?? null : account.mode,
         history: account.change ? [...(life?.history ?? []), { ...account.change, at: Date.now() }].slice(-10) : life?.history ?? [],
         last: step.step?.do ?? null, places: step.places ?? life?.places ?? {}, noSpawn: undefined,
@@ -4858,42 +4850,36 @@ async function play(context, heard = () => {}, tell = () => {}) {
     const preview = { mode: "preview", persona, status, choice };
     if (params.wish) {
         // Read only the quests in the wish's chain, as the quest tab shows them, and base levels already observed.
-        const world = need("knowledge");
-        if (!world) preview.wish = unavailable("knowledge");
-        else {
-            const done = key => sdk.questComplete(sdk.self(), world.lookup(key).name);
-            const levels = new Map(observation.skills.map(skill => [skill.name, skill.baseLevel]));
-            preview.wish = world.aspire(params.wish, done, skill => levels.get(skill) ?? null);
-        }
+        const world = Facts.knowledge, done = key => sdk.questComplete(sdk.self(), world.lookup(key).name);
+        const levels = new Map(observation.skills.map(skill => [skill.name, skill.baseLevel]));
+        preview.wish = world.aspire(params.wish, done, skill => levels.get(skill) ?? null);
     }
     if (params.fight) {
         // Combat advice for one monster at the levels observed: styles by weakness, protection, eligibility, and the gear the levels allow.
-        const combat = need("combat"), world = need("knowledge");
+        const { combat, knowledge: world } = Facts;
         if (!account.policy.combat) preview.fight = { refused: "a " + account.build + " build does not fight", account: account.mode + "/" + account.build };
-        else if (!combat) preview.fight = unavailable("combat");
         else {
             // A build's caps count as its levels: a pure never wears Defence gear, whatever its real Defence is.
             const levels = Account.capLevels(Object.fromEntries(observation.skills.map(skill => [String(skill.name).toLowerCase(), skill.baseLevel])), account.policy.caps);
             const plan = combat.fight.plan(params.fight, levels, true);
-            // Quests and skills the Wiki lists for the boss itself, when the monster is also a world boss entry (needs the knowledge package).
+            // Quests and skills the Wiki lists for the boss itself, when the monster is also a world boss entry.
             const bossKey = "bosses/" + String(params.fight).replace(/^monsters\//, "");
-            const required = world?.lookup(bossKey) ? world.aspire(bossKey, key => sdk.questComplete(sdk.self(), world.lookup(key).name), skill => levels[skill] ?? null) : null;
+            const required = world.lookup(bossKey) ? world.aspire(bossKey, key => sdk.questComplete(sdk.self(), world.lookup(key).name), skill => levels[skill] ?? null) : null;
             const style = plan.bestStyle ?? "melee";
-            preview.fight = plan.known ? { ...plan, eligible: plan.eligible && required?.eligible !== "no", world: required ? { eligible: required.eligible, firstStep: required.firstStep, missingQuests: required.missing?.length, skillGaps: required.skillGaps } : world ? null : unavailable("knowledge"), order: plan.order.slice(0, 3), ...shop(levels, style, observation, persona), upgrades: combat.equip.upgrades(levels, style).slice(0, 3).map(u => u.slot + ": " + u.item.name) } : plan;
+            preview.fight = plan.known ? { ...plan, eligible: plan.eligible && required?.eligible !== "no", world: required ? { eligible: required.eligible, firstStep: required.firstStep, missingQuests: required.missing?.length, skillGaps: required.skillGaps } : null, order: plan.order.slice(0, 3), ...shop(levels, style, observation, persona), upgrades: combat.equip.upgrades(levels, style).slice(0, 3).map(u => u.slot + ": " + u.item.name) } : plan;
         }
     }
     if (params.train) {
         // How to train one skill at its observed level, from the Wiki guides: the methods that fit now and the next ones that open. A guide
         // names quests and gear without saying which are needed, so they are listed as named, and `note` says what was not checked.
-        const skilling = need("skilling");
+        const { skilling, knowledge: world } = Facts;
         if (!account.policy.trains(String(params.train).toLowerCase(), observation.skills.find(s => s.name === String(params.train).toLowerCase())?.baseLevel ?? 1)) preview.train = { refused: "a " + account.build + " build keeps " + String(params.train).toLowerCase() + " at " + account.policy.caps[String(params.train).toLowerCase()] };
-        else if (!skilling) preview.train = unavailable("skilling");
         else {
             const skill = String(params.train).toLowerCase();
             const row = observation.skills.find(x => String(x.name).toLowerCase() === skill);
             const level = row?.baseLevel ?? 1;
-            const members = playsMembers(sdk, params), world = need("knowledge");
-            const finished = key => { const name = world?.lookup(key)?.name; return Boolean(name && sdk.questComplete?.(sdk.self(), name)); };
+            const members = playsMembers(sdk, params);
+            const finished = key => { const name = world.lookup(key)?.name; return Boolean(name && sdk.questComplete?.(sdk.self(), name)); };
             const brief = m => ({ name: m.n, min: m.min, max: m.max, xph: m.xph?.[1], unfinishedQuests: (m.q ?? []).filter(q => !finished(q)), gear: (m.g ?? []).slice(0, 5) });
             preview.train = { skill, level, members, note: "Matched by level and membership only. The unfinished quests and the gear are the ones the guide names; whether a method needs them was not checked.",
                 now: skilling.train.methodsFor(skill, level, { members }).slice(0, 3).map(brief), next: skilling.train.ahead(skill, level, { members }).slice(0, 2).map(brief) };
@@ -5020,11 +5006,9 @@ const ACTIVITIES = ["auto", "fishing", "woodcutting", "mining", "firemaking", "f
 // Read by the packager as it is written here: literal values only.
 const CONFIG = {
     "LivingPlayer:maxCharacters": { type: "number", default: 100, min: 1, max: 1200, integer: true, label: "Most characters at once", help: "Living Players that play at the same time. Others stand by until one leaves. More characters cost server time and memory." },
-    "LivingPlayer:startWithServer": { type: "boolean", default: false, label: "Start with the server", help: "The characters made with ::living add log in when the server starts. Off: they wait for ::living start." },
     "LivingPlayer:starterSet": { type: "enum", default: "basic", values: [{ value: "basic", label: "Coins, basic gear and tools" }, { value: "coins", label: "Coins only" }, { value: "none", label: "Nothing" }], label: "Starter set", help: "What a new character finds in its bank, once. Characters already made keep what they have." },
     "LivingPlayer:starterCoins": { type: "number", default: 5000, min: 0, max: 100000000, integer: true, label: "Starter coins", help: "The coins in the starter set." },
     "LivingPlayer:namePrefix": { type: "string", default: "Living", label: "Name prefix", help: "What the names of new characters start with, up to 8 letters." },
-    "LivingPlayer:xpRate": { type: "number", default: 1, min: 0.1, max: 1000, label: "Experience rate", help: "Living Players' experience is multiplied by this, on top of the world's own rate. Other players are not affected." },
     "LivingPlayer:members": { type: "boolean", default: true, label: "Members content", help: "Living Players use members content on a members world. Off: free-to-play content only." },
     "LivingPlayer:quests": { type: "boolean", default: true, label: "Quests", help: "Living Players do quests. This needs the Quest Helper bridge." },
     "LivingPlayer:combat": { type: "boolean", default: true, label: "Combat", help: "Living Players fight monsters. Off: they run from whatever attacks them." },
@@ -5085,19 +5069,14 @@ function registerScript(event) {
 module.exports = {
     name: "LivingPlayer",
     description: script.description,
+    dependsOn: ["Bots"],
     script,
     config: CONFIG,
     clickJitter, stepGap, openingDelay, reachOrWalk, tryBarrier, throughMaze, behindDoor, overRocks, pastObstacle, clearWay, otherSide, questCombatAfter, withQuestCombat, reachableNear, reachableSpot, shoreBeside, byRoute, unreachableToRemember, nearestKeepers, nearestBank,
     afterStep, saidInStep, sendWalk, fetchSpawn, shelfCheck, playWords, fightCandidates, reachableTarget, reachableFirst, withGates, readJournals, worthTheWalk, furtherKeepers, combatStyle,
     register(api) {
         Settings.load(api, CONFIG);
-        link = connect(api, WANTS);
-        const town = Town.register(api, { lacks: () => (link.status().problems.some(p => p.kind !== "duplicate") ? ["the Living Data plugin"] : []) });
-        Window.register(api, town);
-        api.onCustomEvent("plugins:loaded", () => {
-            const lacks = link.status().problems.filter(p => p.kind !== "duplicate").map(p => p.name);
-            if (lacks.length) console.warn("[LivingPlayer] Install the Living Data plugin too (missing or too old: " + lacks.join(", ") + "). Without it characters know no quests, monsters, gear or prices.");
-        });
+        Window.register(api, Town.register(api));
         api.persistAttribute(NOTE);
         api.onCustomEvent("sdk:collect-scripts", registerScript);
     },

@@ -79,7 +79,7 @@
     },
     "content-inventory": {
       "files": [
-        "../../living-data/src/knowledge/WorldIndex.LivingPlayer.js"
+        "../../living-player/src/data/knowledge/WorldIndex.LivingPlayer.js"
       ],
       "source": "TSPS docs/progress/osrs-progress.json plus the cache quest table and the optimal guide",
       "verbatim": "derived",
@@ -92,7 +92,7 @@
     },
     "osrsreboxed": {
       "files": [
-        "../../living-data/src/knowledge/Entities.LivingPlayer.js",
+        "../../living-player/src/data/knowledge/Entities.LivingPlayer.js",
         "data/entities-full.json"
       ],
       "source": "RSPSApp/osrsreboxed-db at a pinned revision",
@@ -107,7 +107,7 @@
     },
     "tsps-bot-data": {
       "files": [
-        "../../living-data/src/knowledge/Methods.LivingPlayer.js"
+        "../../living-player/src/data/knowledge/Methods.LivingPlayer.js"
       ],
       "source": "TSPS bot-script make methods and skilling routines",
       "verbatim": "derived",
@@ -120,7 +120,7 @@
     },
     "authored-relations": {
       "files": [
-        "../../living-data/src/knowledge/Relations.LivingPlayer.js"
+        "../../living-player/src/data/knowledge/Relations.LivingPlayer.js"
       ],
       "source": "hand-authored, each with a Wiki source and review date",
       "verbatim": "none",
@@ -162,7 +162,7 @@
     },
     "gear-ladders": {
       "files": [
-        "../../living-data/src/combat/Gear.LivingPlayer.js"
+        "../../living-player/src/data/combat/Gear.LivingPlayer.js"
       ],
       "source": "osrsreboxed-db equipment stats and skill requirements, via dist/living-research.sqlite (scripts/living-gear.py)",
       "verbatim": "derived",
@@ -177,7 +177,7 @@
     },
     "monster-mechanics": {
       "files": [
-        "../../living-data/src/combat/Mechanics.LivingPlayer.js"
+        "../../living-player/src/data/combat/Mechanics.LivingPlayer.js"
       ],
       "source": "compact form of data/wiki-monsters.json (scripts/living-mechanics.cjs)",
       "verbatim": "derived",
@@ -207,7 +207,7 @@
     },
     "training-methods": {
       "files": [
-        "../../living-data/src/skilling/Training.LivingPlayer.js"
+        "../../living-player/src/data/skilling/Training.LivingPlayer.js"
       ],
       "source": "compact form of data/wiki-training.json (scripts/living-training.cjs)",
       "verbatim": "derived",
@@ -222,7 +222,7 @@
     "item-prices": {
       "files": [
         "data/item-prices.json",
-        "../../living-data/src/economy/Prices.LivingPlayer.js"
+        "../../living-player/src/data/economy/Prices.LivingPlayer.js"
       ],
       "source": "TSPS server/data/definitions/item-prices.json: stored Grand Exchange quotes, read with TSPS's own rule (buy = higher of high/low, sell = lower) by scripts/living-prices.cjs",
       "verbatim": "derived",
@@ -237,7 +237,7 @@
     },
     "acquire-data": {
       "files": [
-        "../../living-data/src/economy/AcquireData.LivingPlayer.js"
+        "../../living-player/src/data/economy/AcquireData.LivingPlayer.js"
       ],
       "source": "osrsreboxed-db shop stock and owners, drop tables and ground spawns via dist/living-research.sqlite, ladder items plus skilling tools (scripts/living-acquire.py)",
       "verbatim": "derived",

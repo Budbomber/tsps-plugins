@@ -6,7 +6,7 @@ const assert = require("node:assert");
 const P = require("../../../../living-player/src/Progression.LivingPlayer.js");
 const C = require("../../../../living-player/src/Choices.LivingPlayer.js");
 const Account = require("../../../../living-player/src/Account.LivingPlayer.js");
-const W = require("../../../../living-data/src/knowledge/World.LivingPlayer.js");
+const W = require("../../../../living-player/src/data/knowledge/World.LivingPlayer.js");
 const Fighting = require("../../../../living-player/src/Fighting.LivingPlayer.js");
 const Questing = require("../../../../living-player/src/Questing.LivingPlayer.js");
 

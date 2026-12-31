@@ -8,7 +8,7 @@ const { parseMonster } = require(path.join(repo, "scripts/living-wiki-monsters.c
 const { templates } = require(path.join(repo, "scripts/wikitext.cjs"));
 const data = require(path.join(repo, "data/wiki-monsters.json"));
 const manifest = require(path.join(repo, "data/wiki-revisions.json")).pages;
-const entities = require(path.join(repo, "../../living-data/src/knowledge/Entities.LivingPlayer.js"));
+const entities = require(path.join(repo, "../../living-player/src/data/knowledge/Entities.LivingPlayer.js"));
 
 test("an infobox with versions gives one record per version, fields read as numbers, lists and booleans", () => {
     const v = parseMonster("{{Infobox Monster\n|version1 = A\n|version2 = B\n|members = Yes\n|combat = 124\n|slaylvl = 85\n|slayxp = 150\n|assignedby = vannaka, nieve\n|attack style = [[Stab]]\n|aggressive = No\n|id1 = 1,2\n|id2 = 3\n}}");

@@ -51,7 +51,7 @@ async function pin(titles) {
 }
 
 function titlesFor(families) {
-    const index = require(path.join(repo, "../../living-data/src/knowledge/WorldIndex.LivingPlayer.js"));
+    const index = require(path.join(repo, "../../living-player/src/data/knowledge/WorldIndex.LivingPlayer.js"));
     return index.entries.filter(e => families.includes(e.family)).map(e => (e.wiki ? decodeURIComponent(e.wiki.split("/w/")[1].split("#")[0]).replace(/_/g, " ") : e.name));
 }
 

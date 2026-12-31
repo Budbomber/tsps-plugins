@@ -67,7 +67,8 @@ Check that a gap is still there before you start; TSPS moves fast.
 7. **General before special.** A fix for one quest should first be tried as a rule for every quest step of that kind.
 8. **Never lose what the character owns or remembers.** Saved memory from the last release must still load.
 9. **Off means off.** Every setting in the README holds everywhere, also in fallbacks. No character starts by itself, and only administrators control them.
-10. **Generated files are not edited by hand:** the data modules in `living-data` that say they are generated. Change the generator in `dev/scripts/`. Every data file has its source in `dev/data/sources.json`.
+10. **The Bots plugin deploys, the script plays.** Who logs in, when and with what is the saved bot plan's, through `bots:control`. The script changes no experience, setup or schedule.
+11. **Generated files are not edited by hand:** the data modules in `src/data` that say they are generated. Change the generator in `dev/scripts/`. Every data file has its source in `dev/data/sources.json`.
 
 ## Where things are
 
@@ -85,7 +86,7 @@ Check that a gap is still there before you start; TSPS moves fast.
 | Owner commands, settings, client panel | `Town`, `Settings`, `Window` |
 | Calls to the SDK | `Sdk`, which hides differences between TSPS versions |
 
-Facts (quests, monsters, gear, prices, training) are in the other package, [living-data](../living-data). It is pure data and functions and never touches the game. `dev/` holds what is not part of the download: the tests, the tools that make the data, and the data they read.
+Facts (quests, monsters, gear, prices, training) are in `src/data`, which `Facts` there puts together. It is pure data and functions and never touches the game. `dev/` holds what is not part of the download: the tests, the tools that make the data, and the data they read.
 
 In TSPS, read these before you write a line: `AGENTS.md` ("Bots act as players do"), `server/plugins/player-sdk/API.md` (every call there is), `server/docs/agents/bot-scripts.md`, and `server/docs/agents/quest-helper-testing.md` for quests.
 
@@ -98,10 +99,9 @@ Use a test server of your own, with nobody's real accounts on it. You need Node 
    ```sh
    npm ci
    python3 scripts/package-plugin.py living-player
-   python3 scripts/package-plugin.py living-data
    ```
 
-   Install the two ZIPs from `dist/` as the README says.
+   Install the ZIP from `dist/` as the README says.
 2. **See it fail.** Run one character on one thing, from the TSPS folder:
 
    ```sh
@@ -130,7 +130,7 @@ Use a test server of your own, with nobody's real accounts on it. You need Node 
 ## The pull request
 
 - One cause. Several quests only if the same fix repairs them.
-- To release it, raise the version in both `plugin.json` files and in `catalogue.json`, always the same in all of them. Leave that to the maintainers unless they ask.
+- To release it, raise the version in `plugin.json` and in `catalogue.json`, the same in both. Leave that to the maintainers unless they ask.
 - Say what the character did before, why, and what it does now.
 - Keep three kinds of proof apart: tests that passed, a run with levels or items given, and a run with nothing given. Say which you did not do.
 - Say where facts came from. Leave out player names, chat logs, tokens, addresses and paths on your computer.
