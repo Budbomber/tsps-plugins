@@ -42,7 +42,7 @@ jobs:
         with:
           persist-credentials: false
       - id: pin
-        run: echo "commit=$(node -p "require('./plugins/living-player/dev/tsps-baseline.json').commit")" >> "$GITHUB_OUTPUT"
+        run: echo "commit=$(node -p "require('./plugins/living-player/server/dev/tsps-baseline.json').commit")" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: RSPSApp/tsps
@@ -66,7 +66,7 @@ jobs:
       - name: Test Living Player
         env:
           TSPS_CHECKOUT: ${{ github.workspace }}/tsps
-        run: node --test --test-concurrency=2 plugins/living-player/dev/tests/living-player/*.test.cjs
+        run: node --test --test-concurrency=2 plugins/living-player/server/dev/tests/living-player/*.test.cjs
 
   package:
     env:

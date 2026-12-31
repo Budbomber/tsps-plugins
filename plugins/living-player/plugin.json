@@ -1,8 +1,12 @@
 {
-    "format": 1,
-    "id": "living-player",
+  "id": "living-player",
+  "name": "Living Player",
+  "version": "0.1.0",
+  "author": "Budbomber",
+  "description": "Characters that play the game for themselves: skills, quests, fights, shops and the Grand Exchange, each with its own goals and memory.",
+  "category": "Community",
+  "server": {
     "name": "LivingPlayer",
-    "version": "0.1.0",
-    "source": "src/LivingPlayer.plugin.js",
-    "description": "Characters that play the game for themselves: skills, quests, fights, shops and the Grand Exchange, each with its own goals and memory."
+    "source": "src/LivingPlayer.plugin.js"
+  }
 }
