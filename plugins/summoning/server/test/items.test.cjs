@@ -256,3 +256,53 @@ test("Howl moves a monster sharing the wolf's tile and refuses a trapped target"
   assert.equal(cast(), false);
   assert.equal(moves.length, 1);
 });
+
+test("a familiar and a standard server pet share one follower place", () => {
+  const server = world(40_000), Pets = server.load("Pets"), Familiars = server.load("Familiars");
+  const player = playerOf(server), pet = { getOwner: () => player, getIndex: () => 5, isRegistered: () => registered };
+  let registered = true, canDrop;
+  const queue = [];
+  server.core.World = { getNpcs: () => ({ get: index => index === 5 ? pet : null }), getAddNPCQueue: () => queue };
+  server.api.onCustomEvent = (name, handler) => { if (name === "pets:can-drop") canDrop = handler; };
+  server.api.emitCustomEvent = (name, request) => { if (name === "pets:current" && registered) request.pet = pet; };
+  Pets.start(server.api, () => 99);
+  const drop = { player, itemId: 20851 }; // Olmlet
+  canDrop(drop);
+  assert.equal(drop.message, undefined);
+  Familiars.restoreForTest(player, server.load("Data").FAMILIARS[0]);
+  canDrop(drop);
+  assert.equal(drop.message, "You already have a follower.");
+  assert.equal(Pets.hasFollower(player), true);
+  registered = false;
+  player.setAttribute("pets:current", pet);
+  queue.push(pet);
+  assert.equal(Pets.hasFollower(player), true);
+  queue.pop();
+  assert.equal(Pets.hasFollower(player), false);
+});
+
+test("a paid summon requires an NPC slot and an owned follower waits without losing time", () => {
+  const server = world(40_000), Familiars = server.load("Familiars"), player = playerOf(server);
+  const row = { ...server.load("Data").FAMILIARS[0], combat: null, spawn: null };
+  const queue = [], npc = { isRegistered: () => false, getHitpoints: () => 7 };
+  player.getLocation = () => ({ clone: () => ({}) });
+  player.getArea = () => null;
+  server.core.NPC = { create: () => new Proxy(npc, { get: (obj, key) => obj[key] ?? any }) };
+  server.core.World = { getNpcs: () => ({ add: () => false }), getAddNPCQueue: () => queue };
+  server.core.Sound = class {};
+  server.core.Sounds = any;
+  let tick;
+  server.api.onPlayerProcess = handler => { tick = handler; };
+  Familiars.start(server.api);
+  Familiars.summon(player, row, undefined, () => assert.fail("payment before admission"));
+  assert.ok(!Familiars.of(player));
+  assert.equal(queue.length, 0);
+  Familiars.summon(player, row, { ticks: 90, points: 8, items: { 1511: 2 } });
+  const owned = Familiars.of(player);
+  assert.equal(queue.length, 1);
+  assert.ok(queue.pop() === owned.npc);
+  tick({ player });
+  assert.equal(owned.ticks, 90);
+  assert.equal(owned.points, 8);
+  assert.equal(owned.items[1511], 2);
+});

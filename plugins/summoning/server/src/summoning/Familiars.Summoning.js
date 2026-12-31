@@ -55,7 +55,9 @@ function syncFollower(player, npc) {
   api.emitCustomEvent("pets:sync-follower", { player, npc });
 }
 
-function place(player, row, hitpoints, at = null, face = null) {
+const registeredTo = (npc, player) => npc.isRegistered() && npc.getOwner() === player && core.World.getNpcs().get(npc.getIndex()) === npc;
+
+function place(player, row, hitpoints, at = null, face = null, pay = null) {
   const { World, NPC, Graphic } = core;
   const npc = NPC.create(number(row.npc), (at ?? player.getLocation()).clone());
   if (face) npc.setFace(core.Direction[face]);
@@ -76,8 +78,24 @@ function place(player, row, hitpoints, at = null, face = null) {
   }
   setForm(player, { npc, row });
   npc.setArea(player.getArea());
-  player.getPrivateArea?.()?.add(npc);
-  if (World.getNpcs().add(npc)) syncFollower(player, npc);
+  const area = player.getPrivateArea?.();
+  area?.add(npc);
+  const npcs = World.getNpcs();
+  if (pay) {
+    // Only an already owned familiar may wait in the world's add queue.
+    let paid = false;
+    try {
+      if (!npcs.add(npc) || !registeredTo(npc, player)) return null;
+      paid = pay();
+      if (!paid) return null;
+    } finally {
+      if (!paid) {
+        if (registeredTo(npc, player)) removeNow(npc);
+        area?.remove(npc);
+      }
+    }
+    syncFollower(player, npc);
+  } else if (npcs.add(npc)) syncFollower(player, npc);
   else {
     World.getAddNPCQueue().push(npc);
     pendingFollowers.add(npc);
@@ -93,6 +111,7 @@ function remove(npc) {
   const { World } = core;
   const waiting = World.getAddNPCQueue().indexOf(npc);
   if (waiting !== -1) World.getAddNPCQueue().splice(waiting, 1);
+  if (pendingFollowers.delete(npc) && !npc.isRegistered()) npc.getPrivateArea?.()?.remove(npc);
   if (npc.isRegistered() && !World.getRemoveNPCQueue().includes(npc)) World.getRemoveNPCQueue().push(npc);
 }
 
@@ -134,10 +153,13 @@ function save(player) {
 
 const familiarOf = (row, npc, saved = {}) => ({ row, npc, ticks: saved.ticks ?? row.ticks, points: saved.points ?? FULL_SPECIAL, items: { ...saved.items }, drained: saved.drained ?? 0, nextAttack: 0, busyUntil: 0 });
 
-function summon(player, row, saved) {
-  familiars.set(player, familiarOf(row, place(player, row, saved?.hitpoints), saved));
+function summon(player, row, saved, pay) {
+  const npc = place(player, row, saved?.hitpoints, null, null, pay);
+  if (!npc) return false;
+  familiars.set(player, familiarOf(row, npc, saved));
   core.Sounds.sendSound(player, new core.Sound(188, 1, 0, 0));
   save(player);
+  return true;
 }
 
 /** Whether there is a free place for it next to the player. */
@@ -147,10 +169,12 @@ function fits(player, row) {
 }
 
 /** The same pouch again: its time starts over. */
-function renew(player) {
+function renew(player, pay) {
   const familiar = familiars.get(player);
+  if (!registeredTo(familiar.npc, player) || !pay()) return false;
   familiar.ticks = familiar.row.ticks;
   save(player);
+  return true;
 }
 
 function dismiss(player, message = null) {
@@ -415,6 +439,7 @@ function shoot(npc, target, projectile, height = 43) {
 function tick({ player }) {
   const familiar = familiars.get(player);
   if (!familiar || familiar.dying) return;
+  if (!familiar.away && pendingFollowers.has(familiar.npc) && !registeredTo(familiar.npc, player)) return;
   if (!familiar.away) setForm(player, familiar);
   const { row } = familiar, manager = player.getSkillManager();
   familiar.ticks--;
