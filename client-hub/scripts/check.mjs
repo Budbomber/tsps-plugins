@@ -1,13 +1,10 @@
+import { allowedTags } from "./tags.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
 const catalogue = JSON.parse(readFileSync("catalogue.json", "utf8"));
 assert.equal(catalogue.format, 1);
 assert.ok(Array.isArray(catalogue.plugins) && catalogue.plugins.length);
-const allowedTags = new Set([
-    "Activities", "Camera", "Chat", "Combat", "Controls", "Graphics", "Indicators",
-    "Items", "Navigation", "Quality of Life (QoL)", "Quests", "Skills", "Utilities",
-]);
 const ids = new Set();
 const keys = new Set();
 const directories = new Set();

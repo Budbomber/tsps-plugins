@@ -1,14 +1,20 @@
+import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, rmSync, symlinkSync, watch } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { prepare, readPlugins } from "./catalogues.mjs";
 
 const [action, id] = process.argv.slice(2);
 assert(["build", "check", "dev", "test"].includes(action));
 assert(id || action === "check", "Specify a plugin ID");
-const client = resolve(process.env.TSPS_CLIENT ?? join(process.env.TSPS_ROOT ?? "../tsps", "client"));
+const sibling = basename(process.cwd()).replace(/^tsps-plugins(?=-|$)/, "tsps");
+const paired = resolve("..", sibling);
+const defaultRoot = paired !== process.cwd() && existsSync(join(paired, "client/package.json")) ? paired : "../tsps";
+const client = resolve(process.env.TSPS_CLIENT ?? join(process.env.TSPS_ROOT ?? defaultRoot, "client"));
 process.env.TSPS_ROOT = resolve(client, "..");
+const previewScript = join(process.env.TSPS_ROOT, "scripts/plugin-preview.cjs");
+const preview = action === "dev" && existsSync(previewScript) ? createRequire(import.meta.url)(previewScript) : undefined;
 const stage = resolve("dist/client-source");
 const run = (cmd, args, cwd = process.cwd()) => execFileSync(cmd, args, { cwd, stdio: "inherit" });
 const script = (name, ...args) => run(process.execPath, [resolve("client-hub/scripts/" + name + ".mjs"), ...args], stage);
@@ -32,17 +38,21 @@ function build() {
         }
     }
     const previewAssets = action === "dev" && website.plugins.find(p => p.id === id)?.assets;
-    if (id && !row && !previewAssets) return;
-    if (previewAssets && existsSync("dist/cache")) cpSync("dist/cache", join(client, ".plugin-preview/cache"), { recursive: true });
+    const manifest = manifests.get(id);
+    const zip = manifest && resolve("dist", id + "-" + manifest.version + ".zip");
+    if (id && !row && !previewAssets) return preview?.publish(zip);
+
     prepare("client");
     if (action === "check") return script("check");
     assert(existsSync(join(client, "node_modules")), "Set TSPS_CLIENT to a TSPS client with dependencies installed");
     // Preview and smoke tests need the full catalogue, including inter-plugin imports.
-    const out = action === "dev" ? join(client, ".plugin-preview") : resolve("dist/client");
-    if (action !== "dev") rmSync(out, { recursive: true, force: true });
+    const out = resolve("dist/client");
+    rmSync(out, { recursive: true, force: true });
     script("package", client, out);
     script("smoke", client, out);
-    if (action === "dev") console.log("Refresh the development client with ?plugin-preview");
+    if (previewAssets) cpSync("dist/cache", join(out, "cache"), { recursive: true });
+    if (preview) preview.publish(zip, out);
+    else if (action === "dev") cpSync(out, join(client, ".plugin-preview"), { recursive: true });
     if (action !== "test") return;
     const tests = join(stage, "plugins", row.directory, "tests");
     if (!existsSync(tests)) return;
@@ -60,7 +70,10 @@ function build() {
 }
 build();
 if (action === "dev") {
-    console.log("Watching plugins/" + id + ". Server changes rebuild the ZIP for reinstallation.");
+    console.log("Watching plugins/" + id + " in " + process.env.TSPS_ROOT + ". Run yarn start there. Ctrl+C stops the preview.");
+    if (preview) process.on("exit", preview.stop);
+    else console.log("Update TSPS for automatic previews. On this version, reinstall the server ZIP and refresh the client with ?plugin-preview.");
+    for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(0));
     let timer;
     watch(join("plugins", id), { recursive: true }, () => {
         clearTimeout(timer);
