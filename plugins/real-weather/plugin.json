@@ -1,0 +1,27 @@
+{
+  "id": "real-weather",
+  "name": "Real Weather",
+  "version": "1.1.0",
+  "author": "TSPS",
+  "description": "Regional weather, changing daylight, wet terrain, snow cover and interactive ground mist.",
+  "client": {
+    "order": 53,
+    "mode": "standalone",
+    "directory": "realweather",
+    "configKey": "realweatherplugin",
+    "entry": "RealWeatherPlugin",
+    "keywords": [
+      "weather",
+      "rain",
+      "snow",
+      "fog",
+      "day",
+      "night"
+    ],
+    "tags": [
+      "Graphics"
+    ],
+    "hasConfig": true,
+    "icon": false
+  }
+}
