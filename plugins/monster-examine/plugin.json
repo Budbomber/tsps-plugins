@@ -1,15 +1,15 @@
 {
   "id": "monster-examine",
   "name": "Monster Examine",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "♱ Ghost ♱",
   "description": "Right-click a monster and choose Examine to see its combat stats, your estimated hit chance and searchable drop tables.",
-  "category": "Ghostscape Plugin",
+  "category": "NPCs",
   "screenshot": "monster-examine.webp",
   "server": {
     "order": 6,
     "name": "MonsterExamine",
-    "category": "Ghostscape Plugin",
+    "category": "NPCs",
     "source": "server/plugins/interface/MonsterExamine.entry.js"
   },
   "client": {

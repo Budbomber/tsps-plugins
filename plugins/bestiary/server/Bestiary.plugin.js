@@ -1438,7 +1438,7 @@ function attach(pluginApi) {
 }
 module.exports = {
   name: "Bestiary",
-  category: "Ghostscape Plugin",
+  category: "NPCs",
   description: "Type ::bestiary to browse monsters in 3D, search by name or NPC ID, and find known spawn locations on the world map.",
   register(api2) {
     attach(api2);

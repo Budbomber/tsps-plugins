@@ -18,6 +18,7 @@ function showClass({ player }) {
 }
 
 module.exports = {
+  category: "Game modes",
   name: "CharacterClasses",
   description: "A permanent account class with combat or skilling perks.",
   enabled: false,
