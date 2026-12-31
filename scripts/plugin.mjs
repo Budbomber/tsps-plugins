@@ -31,8 +31,9 @@ function build() {
             }
         }
     }
-    if (action === "dev" && existsSync("dist/cache")) cpSync("dist/cache", join(client, ".plugin-preview/cache"), { recursive: true });
-    if (id && !row && action !== "dev") return;
+    const previewAssets = action === "dev" && existsSync(join("plugins", id, "client/cache"));
+    if (id && !row && !previewAssets) return;
+    if (previewAssets && existsSync("dist/cache")) cpSync("dist/cache", join(client, ".plugin-preview/cache"), { recursive: true });
     prepare("client");
     if (action === "check") return script("check");
     assert(existsSync(join(client, "node_modules")), "Set TSPS_CLIENT to a TSPS client with dependencies installed");
