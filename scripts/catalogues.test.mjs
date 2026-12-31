@@ -49,6 +49,17 @@ test("reject conflicting IDs, aliases, versions and unsafe directories", () => {
     ].map(client => [{ ...p, client }])]) assert.throws(() => catalogues(rows));
 });
 
+test("only supported categories reach the Hub and server ZIP", () => {
+    const p = { ...base, id: "demo", category: "NPCs", server };
+    assert.equal(catalogues([p]).manifests.get("demo").category, "NPCs");
+    for (const category of ["Ghost", "@ Ghost Plugins @", "", undefined, "NPCs "]) {
+        assert.throws(() => catalogues([{ ...p, category }]), /category/);
+    }
+    assert.throws(() => catalogues([{ ...p, server: { ...server, category: "Ghost" } }]), /category/);
+    assert.throws(() => catalogues([{ ...p, client: { category: "Ghost" } }]), /category/);
+    assert.throws(() => catalogues([{ ...base, id: "demo", client: {}, category: "Ghost" }]), /category/);
+});
+
 test("both published catalogues are generated from the current manifests", () => {
     assert.deepEqual(readPlugins().website, JSON.parse(readFileSync("hub.json")));
     assert.deepEqual(readPlugins().servers, JSON.parse(readFileSync("catalogue.json")));

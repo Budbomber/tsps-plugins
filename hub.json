@@ -65,9 +65,9 @@
             "id": "bestiary",
             "name": "Bestiary",
             "author": "♱ Ghost ♱",
-            "version": "1.0.1",
+            "version": "1.0.2",
             "description": "Type ::bestiary to browse monsters in 3D, search by name or NPC ID, and find known spawn locations on the world map.",
-            "category": "Ghostscape Plugin",
+            "category": "NPCs",
             "screenshot": "bestiary.webp",
             "server": true
         },
@@ -99,9 +99,9 @@
             "id": "character-classes",
             "name": "Character Classes",
             "author": "GhostScape",
-            "version": "1.0.0",
+            "version": "1.0.1",
             "description": "Offer new accounts a permanent combat or skilling specialization, or the standard Adventurer experience. Requires the TSPS account and gameplay hooks.",
-            "category": "@ Ghost Plugins @",
+            "category": "Game modes",
             "server": true
         },
         {
@@ -298,9 +298,9 @@
             "id": "ghost-mounts",
             "name": "Ghost Mounts",
             "author": "GhostScape",
-            "version": "2.0.2",
+            "version": "2.0.6",
             "description": "Ride and fly with whistle-summoned companions, travel between destinations, and edit mounts and flight zones in Mount Studio. Requires matching TSPS server APIs and the companion client patch.",
-            "category": "@ Ghost Plugins @",
+            "category": "Pets and mounts",
             "server": true
         },
         {
@@ -566,9 +566,9 @@
             "id": "monster-examine",
             "name": "Monster Examine",
             "author": "♱ Ghost ♱",
-            "version": "1.0.1",
+            "version": "1.0.2",
             "description": "Right-click a monster and choose Examine to see its combat stats, your estimated hit chance and searchable drop tables.",
-            "category": "Ghostscape Plugin",
+            "category": "NPCs",
             "screenshot": "monster-examine.webp",
             "server": true,
             "client": {
@@ -736,9 +736,9 @@
             "id": "randomizer",
             "name": "Randomizer Ironman",
             "author": "GhostScape",
-            "version": "1.0.0",
+            "version": "1.0.2",
             "description": "Account-bound recipe, gathering, and loot swaps with shareable seeds and optional Chaos rules. Requires TSPS account mode and reward hooks.",
-            "category": "@ Ghost Plugins @",
+            "category": "Game modes",
             "server": true
         },
         {

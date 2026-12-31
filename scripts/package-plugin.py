@@ -90,7 +90,7 @@ def package_plugin(plugin_id, expected_version=None):
         )
     manifest.pop("config", None)
     config = json.loads(subprocess.check_output(
-        ["node", ROOT / "scripts" / "plugin-config.cjs", "-"], input=entry
+        ["node", ROOT / "scripts" / "plugin-config.cjs", "-", manifest.get("category", "Community")], input=entry
     ))
     if config:
         manifest["config"] = config

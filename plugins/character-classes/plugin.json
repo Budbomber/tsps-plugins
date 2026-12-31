@@ -1,14 +1,14 @@
 {
   "id": "character-classes",
   "name": "Character Classes",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "GhostScape",
   "description": "Offer new accounts a permanent combat or skilling specialization, or the standard Adventurer experience. Requires the TSPS account and gameplay hooks.",
-  "category": "@ Ghost Plugins @",
+  "category": "Game modes",
   "server": {
     "order": 11,
     "name": "CharacterClasses",
-    "category": "@ Ghost Plugins @",
+    "category": "Game modes",
     "source": "src/CharacterClasses.entry.js"
   }
 }

@@ -3,6 +3,7 @@ import { cpSync, lstatSync, existsSync, mkdirSync, readFileSync, readdirSync, rm
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const categories = JSON.parse(readFileSync(new URL("./pluginCategories.json", import.meta.url)));
 const idPattern = /^[a-z][a-z0-9-]{0,63}$/;
 const versionPattern = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/;
 const write = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
@@ -23,6 +24,11 @@ export function catalogues(plugins) {
     for (const p of plugins) {
         const { id, name, version, author, description, client, server, category, screenshot } = p;
         assert.match(id, idPattern);
+        if (server || category !== undefined) {
+            assert(categories.includes(category), id + " category must be one of: " + categories.join(", "));
+        }
+        assert(server?.category === undefined || server.category === category, id + " server.category must match category");
+        assert(client?.category === undefined, id + " use root category and client tags");
         assert.match(version, versionPattern);
         assert(!ids.has(id), "Duplicate plugin " + id);
         ids.add(id);
@@ -55,10 +61,9 @@ export function catalogues(plugins) {
             const key = server.name.toLowerCase();
             assert(!runtimeNames.has(key), "Duplicate server name " + server.name);
             runtimeNames.add(key);
-            assert(typeof category === "string" && category.trim(), id + " needs a category");
             const { order, name: runtimeName, description: text, ...extra } = server;
             for (const key of ["id", "format", "version", "client", "server", "assetPack"]) assert(!Object.hasOwn(extra, key), id + " invalid server field " + key);
-            const manifest = { format: 1, id, name: runtimeName, version, description: text ?? description, ...extra };
+            const manifest = { format: 1, id, name: runtimeName, version, description: text ?? description, ...(category !== "Community" && { category }), ...extra };
             if (p.cache) manifest.cache = p.cache;
             const required = manifest.requiredClientPlugins ?? [];
             assert(Array.isArray(required) && required.every(key => typeof key === "string" && idPattern.test(key)), id);

@@ -132,6 +132,16 @@ module.exports = { name: "Demo", config, register() {} };
   assert.deepEqual(JSON.parse(read("plugin.json")).config, { "Demo:on": { type: "boolean", default: true } });
 });
 
+test("server code cannot override the manifest category with a custom label", t => {
+  const { root } = hub(t, {
+    "Demo.plugin.js": 'module.exports = { name: "Demo", category: "Ghost", register() {} };',
+  });
+  const python = process.platform === "win32" ? "python" : "python3";
+  const result = spawnSync(python, [join(root, "scripts/package-plugin.py"), "demo"], { encoding: "utf8" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Exported category must match/);
+});
+
 const LIST = "scripts/bundle-exceptions.json";
 const git = (root, ...args) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com",
   "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], { encoding: "utf8", stdio: "pipe" });

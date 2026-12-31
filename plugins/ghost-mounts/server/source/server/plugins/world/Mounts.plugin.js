@@ -1949,7 +1949,7 @@ const NATIVE_SERVICES = {mounts:MOUNTS,states,summon,mount,fly:takeOff,touchDown
   followMode:followerMode,landFollower};
 
 module.exports = {
-  name: "Mounts", category: "@ Ghost Plugins @",
+  name: "Mounts", category: "Pets and mounts",
   members: true,
   description: "Lootable mount whistles, native companions, ground riding, flight and cinematic travel.",
   register(api) {

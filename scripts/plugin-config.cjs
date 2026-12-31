@@ -19,6 +19,11 @@ for (const statement of program.body) {
   if (assignment?.type !== "AssignmentExpression" || assignment.operator !== "=" ||
       target?.type !== "MemberExpression" || target.computed || target.object.name !== "module" ||
       target.property.name !== "exports" || assignment.right.type !== "ObjectExpression") continue;
+  const category = assignment.right.properties.findLast(property =>
+    property.type === "Property" && (property.key.value ?? (!property.computed && property.key.name)) === "category");
+  if (category && process.argv[3] && json(category.value) !== process.argv[3]) {
+    throw new Error("Exported category must match the root plugin.json category");
+  }
   config = assignment.right.properties.findLast(property =>
     property.type === "Property" && !property.computed && (property.key.name ?? property.key.value) === "config")?.value;
 }

@@ -12,6 +12,7 @@ const Rewards = require("./Rewards.Randomizer");
 const Setup = require("./Setup.Randomizer");
 
 module.exports = {
+  category: "Game modes",
   name: "Randomizer",
   description: "Account-bound Ironman runs with customizable recipe, loot, and Chaos rules.",
   dependsOn: ["Ironman", "NpcDrops", "StaffCrowns"],

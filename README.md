@@ -55,6 +55,10 @@ together. Only expose hooks already supported by the target client.
 
 ## Manifest
 
+Choose a root `category` from [the submission categories](scripts/pluginCategories.json)
+for server plugins. Put credits in `author`. The package inherits the root category.
+Client-only plugins can omit it and keep using client tags.
+
 ```json
 {
   "id": "frost-king",
