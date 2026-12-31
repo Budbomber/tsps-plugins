@@ -110,6 +110,14 @@
             "description": "Loads what you make in TSPS Studio beside everything your server already has: weapons, armour, items, creatures, objects, animations, graphics, arenas, boss fights, cutscenes, spells and whole worlds with their caves, ships and map. Put the files the Studio makes in server/data/studio."
         },
         {
+            "id": "summoning",
+            "name": "Summoning",
+            "author": "JP-oss23",
+            "category": "Skills",
+            "version": "1.0.0",
+            "description": "Adds the summoning skill and familiars."
+        },
+        {
             "id": "living-player",
             "name": "Living Player",
             "author": "Budbomber",

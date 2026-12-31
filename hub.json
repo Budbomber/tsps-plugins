@@ -883,6 +883,16 @@
             }
         },
         {
+            "id": "summoning",
+            "name": "Summoning",
+            "author": "JP-oss23",
+            "version": "1.0.0",
+            "description": "Adds the summoning skill and familiars.",
+            "category": "Skills",
+            "server": true,
+            "assets": true
+        },
+        {
             "id": "tempoross",
             "name": "Tempoross",
             "author": "TSPS",

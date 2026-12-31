@@ -56,8 +56,16 @@ together. Only expose hooks already supported by the target client.
 ## Manifest
 
 Choose a root `category` from [the submission categories](scripts/pluginCategories.json)
-for server plugins. Put credits in `author`. The package inherits the root category.
+for server plugins. Put credits in `author`. The ZIP manifest inherits the root category.
+For the default `Community` category, the packager can omit that field.
 Client-only plugins can omit it and keep using client tags.
+
+The packager checks static category declarations on the exported server plugin.
+If the CommonJS export has a non-nullish `default`, the check uses that object,
+as the server loader does. Use literal metadata or top-level constant aliases
+so the packager can check the category and export offline settings.
+Put metadata in the export object or assign it through `module.exports` or
+`exports`. The check does not follow writes through a separate constant name.
 
 ```json
 {
