@@ -342,6 +342,7 @@ const lPath = [
     const now = 1000;
     const minimap = createMinimapGeometry({
         plane: 0,
+        zoom: 4,
         scale: 1,
         worldX: 3200,
         worldY: 3200,
