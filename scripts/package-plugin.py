@@ -1,5 +1,5 @@
 import argparse
-import hashlib
+import os
 import json
 import re
 import subprocess
@@ -103,23 +103,28 @@ def package_plugin(plugin_id, expected_version=None):
     total = sum(map(len, files.values()))
     if total > MAX_PLUGIN_BYTES:
         raise ValueError("Expanded plugin exceeds 64 MiB")
-    for name, path in cache_files(directory, manifest.get("cache", {})):
+    cache = manifest.get("cache", {})
+    definitions = {k: v for k, v in cache.items() if k in ("items", "npcs", "objects")}
+    for name, path in cache_files(directory, cache):
         size = path.stat().st_size
         if not size or total + size > MAX_PLUGIN_BYTES:
             raise ValueError(f"{name} is empty or expanded plugin exceeds 64 MiB")
-        files[name] = path.read_bytes()
         total += size
+    for group in definitions.values():
+        for file in group.values():
+            files["cache/" + file] = (directory / "cache" / file).read_bytes()
     output.parent.mkdir(exist_ok=True)
-    # The server validates its install copy and derives the same byte ranges in path order.
-    data = [files[key] for key in sorted(files) if key.startswith("cache/") and key.endswith((".dat", ".png"))]
-    if data:
-        digest = hashlib.sha256()
-        for chunk in data:
-            digest.update(chunk)
-        target = output.parent / "cache" / (digest.hexdigest() + ".bin")
-        target.parent.mkdir(exist_ok=True)
-        with target.open("wb") as pack:
-            pack.writelines(data)
+    if cache.keys() - definitions.keys():
+        server = Path(os.environ.get("TSPS_ROOT", ROOT.parent / "tsps")).resolve() / "server"
+        compiler = server / "scripts/build-plugin-pack.cjs"
+        if not compiler.is_file():
+            raise ValueError("Set TSPS_ROOT to a TSPS checkout with the plugin pack compiler")
+        subprocess.run(["node", compiler, directory, output.parent / "cache"], cwd=server, check=True)
+        manifest["assetPack"] = json.loads((directory / "asset-pack.json").read_text())
+        manifest["cache"] = definitions
+        files["plugin.json"] = json.dumps(manifest, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+        if sum(map(len, files.values())) > MAX_PLUGIN_BYTES:
+            raise ValueError("Expanded plugin exceeds 64 MiB")
     with ZipFile(output, "w") as archive:
         for name, data in files.items():
             archive.writestr(ZipInfo(name), data, ZIP_DEFLATED)

@@ -97,27 +97,30 @@ Each server component lives in `plugins/<id>/server/`. Its format-1 ZIP contains
 
 ### Optional cache assets
 
-Cache folders are optional. Put gameplay definitions in `server/cache/` and visuals
-in `client/cache/`. Each path is relative to its own cache folder. A client that
-only supplies cache files needs no TypeScript, entry point or manual installation.
+Put all assets in an optional `cache/` beside `server/` and `client/`. Declare paths
+relative to that folder in the root `plugin.json`. This example needs only its
+manifest and `cache/`. The Hub generates the server registration entry.
 
 ```json
 {
-  "server": {
-    "name": "FrostKing",
-    "cache": { "items": { "sword": "items/sword.json" } }
-  },
-  "client": {
-    "cache": {
-      "models": { "sword": "models/sword.dat" },
-      "animations": { "attack": "animations/attack" }
-    }
+  "id": "frost-king",
+  "name": "Frost King",
+  "version": "1.0.0",
+  "author": "Sasha",
+  "description": "Adds a frost sword.",
+  "cache": {
+    "items": { "sword": "items/sword.json" },
+    "models": { "sword": "models/sword.dat" },
+    "sprites": { "icon": "sprites/icon.png" }
   }
 }
 ```
 
-The build keeps a validation copy in the install ZIP and creates one SHA-256
-addressed pack in `dist/cache/`. Publishing adds it to the `cache-v1` mirror
+To build visuals locally, install the TSPS server dependencies in `../tsps`
+or point `TSPS_ROOT` at your checkout. For animations, run `yarn ensure-cache`
+and `yarn build` in its server directory. The Hub uses TSPS validators and
+writes only server code, definitions and pack metadata into the ZIP. Visual
+binaries go into a SHA-256 addressed pack in `dist/cache/`. Publishing adds it to the `cache-v1` mirror
 before releasing the ZIP. Keep old packs for worlds running earlier versions.
 The game fetches verified bytes from the Hub and gets runtime IDs and rewritten
 sequence and graphic definitions from the world. Use `yarn plugin:dev <id>`
@@ -128,9 +131,9 @@ Use JSON for items, NPCs and objects, DAT for models and PNG for sprites.
 Animation folders contain `seq.dat` and their frame data. Graphic folders contain
 `spotanim.dat` and optional `graphic.json`. Use relative paths with letters, digits,
 underscores, hyphens and file extensions. The packager rejects missing files, links
-and undeclared files in `cache/`. It preserves the paths and bytes in the release ZIP.
+and undeclared files in `cache/`.
 
-Register the bundle through the server's [cache hooks](https://github.com/RSPSApp/tsps/blob/main/docs/custom-content.md#bundling-a-plugins-cache-assets).
+If you provide server code, register the bundle through the server's [cache hooks](https://github.com/RSPSApp/tsps/blob/main/docs/custom-content.md#bundling-a-plugins-cache-assets).
 Keep item aliases like `frost-king:sword` stable once players own them.
 
 ### Bundled JavaScript

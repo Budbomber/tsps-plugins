@@ -290,43 +290,56 @@ test("an exception for a plugin that is gone fails", async t => {
   assert.match((await outcome(root)).gone, /no such plugin/);
 });
 
-test("the release ZIP includes only declared cache files and preserves binary data", t => {
-  const model = Buffer.from([255, 0, 128]);
+test("cache-only plugins get a registration entry and keep definitions", t => {
+  const { root, directory } = hub(t, {});
+  const file = join(directory, "../plugin.json");
+  const manifest = JSON.parse(readFileSync(file));
+  delete manifest.server;
+  rmSync(directory, { recursive: true });
+  manifest.cache = { items: { key: "items/key.json" } };
+  writeFileSync(file, JSON.stringify(manifest));
+  mkdirSync(join(directory, "../cache/items"), { recursive: true });
+  writeFileSync(join(directory, "../cache/items/key.json"), "{}");
+  const python = process.platform === "win32" ? "python" : "python3";
+  execFileSync(python, [join(root, "scripts/package-plugin.py"), "demo"]);
+  execFileSync(python, ["-c", [
+    "import sys, zipfile", "z = zipfile.ZipFile(sys.argv[1])",
+    "assert b'cache:collect' in z.read('demo.plugin.js')",
+    "assert z.read('cache/items/key.json') == b'{}'",
+  ].join("\n"), join(root, "dist/demo-1.0.0.zip")]);
+});
+
+test("visuals ship only in the verified Hub pack", { skip: !process.env.TSPS_ROOT }, t => {
+  const model = readFileSync(join(process.env.TSPS_ROOT, "server/data/models/zamorak-godsword-special/graphic/model.dat"));
   const { root, directory } = hub(t, {
     "Demo.plugin.js": 'module.exports = { name: "Demo", register() {} };',
     "cache/models/key.dat": model,
-    "cache/animations/walk/seq.dat": "seq",
-    "cache/animations/walk/frames/100-1.dat": "frame",
   });
   const file = join(directory, "../plugin.json");
-  const manifest = JSON.parse(readFileSync(file, "utf8"));
+  const manifest = JSON.parse(readFileSync(file));
   const python = process.platform === "win32" ? "python" : "python3";
   const run = () => spawnSync(python, [join(root, "scripts/package-plugin.py"), "demo"], { encoding: "utf8" });
-  assert.match(run().stderr, /Undeclared cache/);
-  mkdirSync(join(directory, "../client"));
-  const clientCache = join(directory, "../client/cache");
-  cpSync(join(directory, "cache"), clientCache, { recursive: true });
+  assert.match(run().stderr, /move cache/);
+  const cache = join(directory, "../cache");
+  cpSync(join(directory, "cache"), cache, { recursive: true });
   rmSync(join(directory, "cache"), { recursive: true });
-  manifest.client = {};
-  manifest.client.cache = { models: { key: "models/key.dat" }, animations: { walk: "animations/walk" } };
+  manifest.cache = { models: { key: "models/key.dat" } };
   writeFileSync(file, JSON.stringify(manifest));
   const built = run();
   assert.equal(built.status, 0, built.stderr);
-  const bytes = execFileSync(python, ["-c", [
-    "import sys, zipfile", "z = zipfile.ZipFile(sys.argv[1])",
-    "assert z.read('cache/animations/walk/frames/100-1.dat') == b'frame'",
-    "sys.stdout.buffer.write(z.read('cache/models/key.dat'))",
-  ].join("\n"), join(root, "dist/demo-1.0.0.zip")]);
-  assert.deepEqual(bytes, model);
-  const pack = Buffer.concat([Buffer.from("frame"), Buffer.from("seq"), model]);
-  assert.deepEqual(readFileSync(join(root, "dist/cache", hash(pack) + ".bin")), pack);
-  const extra = join(clientCache, "animations/walk/hidden.plugin.js");
+  execFileSync(python, ["-c", [
+    "import sys, zipfile, json", "z = zipfile.ZipFile(sys.argv[1])",
+    "assert set(z.namelist()) == {'plugin.json', 'Demo.plugin.js'}",
+    "assert json.loads(z.read('plugin.json'))['assetPack']['hash'] == sys.argv[2]",
+  ].join("\n"), join(root, "dist/demo-1.0.0.zip"), hash(model)]);
+  assert.deepEqual(readFileSync(join(root, "dist/cache", hash(model) + ".bin")), model);
+  const extra = join(cache, "hidden.plugin.js");
   writeFileSync(extra, "x");
   assert.match(run().stderr, /Undeclared cache/);
   rmSync(extra);
-  const key = join(clientCache, "models/key.dat");
+  const key = join(cache, "models/key.dat");
   rmSync(key);
-  assert.match(run().stderr, /missing client\/cache/);
+  assert.match(run().stderr, /Missing or invalid cache/);
   symlinkSync(file, key);
   assert.match(run().stderr, /Symlink in package/);
   rmSync(key);

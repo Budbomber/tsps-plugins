@@ -34,6 +34,8 @@ jobs:
         run: node scripts/check-bundles.mjs
 
   package:
+    env:
+      TSPS_ROOT: ${{ github.workspace }}/tsps
     needs: bundles # Nothing is packaged or published while the check fails.
     runs-on: ubuntu-latest
     steps:
@@ -44,6 +46,23 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - uses: actions/checkout@v4
+        with:
+          repository: RSPSApp/tsps
+          ref: ef1e1cd899af28111e9d843671950e9085af7ec2
+          path: tsps
+          persist-credentials: false
+      - name: Install the TSPS asset compiler
+        working-directory: tsps/server
+        run: corepack yarn install --immutable
+      - name: Test visual pack publication
+        run: node --test --test-name-pattern="visuals ship" scripts/check-bundles.test.mjs
+      - name: Prepare base definitions for animations
+        if: hashFiles('plugins/*/cache/**/seq.dat') != ''
+        working-directory: tsps/server
+        run: |
+          corepack yarn ensure-cache
+          corepack yarn build
       - name: Validate and package catalogue entries
         run: python3 scripts/package-plugin.py --catalogue
       - name: Verify Randomizer seed and mapping contracts
