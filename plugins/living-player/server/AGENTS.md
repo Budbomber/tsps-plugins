@@ -95,7 +95,7 @@ In TSPS, read these before you write a line: `AGENTS.md` ("Bots act as players d
 
 Use a test server of your own, with nobody's real accounts on it. You need Node 22, Java 21 and git.
 
-1. **Set up.** Clone this repository and TSPS side by side, with TSPS at the commit named in `dev/tsps-baseline.json` (the tests check it). In TSPS: `yarn install`, `yarn --cwd server build`, `yarn bridge:setup`, and `AGENT_MCP=1` in its `.env`, which lets an agent run and watch characters. Here:
+1. **Set up.** Clone this repository and TSPS side by side, with TSPS at the commit named in `dev/tsps-baseline.json` (`dev/tests/reproducibility` checks it). In TSPS: `yarn install`, `yarn --cwd server build`, `yarn bridge:setup`, and `AGENT_MCP=1` in its `.env`, which lets an agent run and watch characters. Here:
 
    ```sh
    npm ci
@@ -119,8 +119,9 @@ Use a test server of your own, with nobody's real accounts on it. You need Node 
    cd plugins/living-player/server/dev
    export TSPS_CHECKOUT=/path/to/tsps                  # only if it is not beside this repository
    node --test tests/living-player/<file>.test.cjs     # while you work
-   node --test "tests/living-player/*.test.cjs"        # before you send it
+   node --test "tests/reproducibility/*.test.cjs"      # when you changed what is generated from TSPS, or moved the pin
    cd ../../../..
+   TSPS_ROOT=/path/to/tsps yarn plugin:test living-player   # all of dev/tests/living-player, before you send it
    node scripts/check-bundles.mjs                      # the Hub's own check
    ```
 

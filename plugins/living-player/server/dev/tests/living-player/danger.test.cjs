@@ -327,7 +327,7 @@ test("a grave Loot cannot reach is tried again from right beside it, sides first
 
 test("selling skips a store where something attacked it lately (live 2026-12-18: Bot 5178, a Jail guard at 2948,3215)", () => {
     const src = require("./fixtures/source.cjs").source();
-    assert.match(src, /generalStoreKeepers", \["keeper"\], here\) \?\? \[\]\)\.filter\(a => \(policy\.wilderness \|\| !WILD\(a\)\) && !Danger\.dangerNear\(places, a, Places, now\)\)/);
+    assert.match(src, /generalStoreKeepers", \["keeper"\], here\) \?\? \[\]\)\.filter\(a => \(policy\.wilderness \|\| !WILD\(sdk, a\)\) && !Danger\.dangerNear\(places, a, Places, now\)\)/);
     assert.match(src, /const nearestKeepers = [\s\S]{0,600}!Danger\.dangerNear\(places, k\.at, Places, now\)/);
     // And the area noted on fleeing is the one dangerNear finds at the store's tile.
     const at = { x: 2948, y: 3215 }, now = 1000, places = Places.note({}, D.areaKey(at, Places), false, now);
@@ -471,21 +471,31 @@ test("a keeper search the limit stopped, or that threw, is unknown: the item is 
 
 test("the Wilderness is also under the ground (Lava Maze Dungeon 3030,10270), and TSPS's own rule decides when the SDK offers it", () => {
     const Banks = require("../../../src/Banks.LivingPlayer.js");
-    Banks.useWild(null);
-    assert.strictEqual(Banks.WILD({ x: 3030, y: 10270, z: 0 }), true, "Lava Maze Dungeon");
-    assert.strictEqual(Banks.WILD({ x: 3090, y: 3600, z: 0 }), true, "the surface");
-    assert.strictEqual(Banks.WILD({ x: 3096, y: 9867, z: 0 }), false, "Edgeville Dungeon south of the gate");
-    assert.strictEqual(Banks.WILD({ x: 3222, y: 3218, z: 0 }), false);
+    const WILD = at => Banks.WILD(null, at), ruled = rule => ({ client: { queries: { wildernessTile: rule } } });
+    assert.strictEqual(WILD({ x: 3030, y: 10270, z: 0 }), true, "Lava Maze Dungeon");
+    assert.strictEqual(WILD({ x: 3090, y: 3600, z: 0 }), true, "the surface");
+    assert.strictEqual(WILD({ x: 3096, y: 9867, z: 0 }), false, "Edgeville Dungeon south of the gate");
+    assert.strictEqual(WILD({ x: 3222, y: 3218, z: 0 }), false);
     const world = { sites: () => [{ name: "Bank chest", x: 3030, y: 10270, z: 0 }, { name: "Bank booth", x: 3094, y: 9860, z: 0 }], npcsOffering: () => [] };
     const pick = wilderness => Banks.banksToTry({ world, here: { x: 3090, y: 9870, z: 0 }, wilderness, radius: 2000 }).map(b => b.y);
     assert.deepStrictEqual(pick(false), [9860]);
     assert.deepStrictEqual(pick(true).sort(), [10270, 9860]);
     // The SDK's rule (sdk.queries.wildernessTile, static) replaces the rectangle; a rule that throws falls back to it.
-    Banks.useWild(t => t.x === 1 && t.y === 1);
-    assert.deepStrictEqual([Banks.WILD({ x: 1, y: 1 }), Banks.WILD({ x: 3090, y: 3600 })], [true, false]);
-    Banks.useWild(() => { throw new Error("no map"); });
-    assert.strictEqual(Banks.WILD({ x: 3090, y: 3600 }), true);
-    Banks.useWild(null);
+    const one = ruled(t => t.x === 1 && t.y === 1);
+    assert.deepStrictEqual([Banks.WILD(one, { x: 1, y: 1 }), Banks.WILD(one, { x: 3090, y: 3600 })], [true, false]);
+    assert.strictEqual(Banks.WILD(ruled(() => { throw new Error("no map"); }), { x: 3090, y: 3600 }), true);
+});
+
+test("each character asks its own SDK about the Wilderness, whoever else plays between its steps", () => {
+    const Banks = require("../../../src/Banks.LivingPlayer.js"), { worldOf } = require("../../../src/Options.LivingPlayer.js");
+    const asked = [], booth = { name: "Bank booth", x: 3094, y: 3492, z: 0 };
+    const character = (name, wild) => ({ sdk: fakeSdk({ objectSites: () => [booth], npcClusters: () => [], wildernessTile: () => { asked.push(name); return wild; } }) });
+    const a = character("A", true), b = character("B", false);
+    const banks = ctx => Banks.banksToTry({ world: worldOf(ctx), here: { x: 3090, y: 3490, z: 0 } }).length;
+    worldOf(a); worldOf(b);
+    assert.deepStrictEqual([banks(a), banks(b), banks(a)], [0, 1, 0]);
+    assert.deepStrictEqual([Banks.WILD(a.sdk, booth), Banks.WILD(b.sdk, booth)], [true, false]);
+    assert.deepStrictEqual(asked, ["A", "B", "A", "A", "B"]);
 });
 
 test("a monster that attacks during a fight with something else is dealt with: fought when it can be beaten, left when it cannot (live: a giant rat at the frogs)", () => {

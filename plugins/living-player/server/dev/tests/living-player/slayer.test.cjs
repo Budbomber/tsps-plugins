@@ -60,7 +60,7 @@ test("the plugin: Slayer offered as an activity, its fight goes through combat's
     assert.match(src, /if \(slayerStep\?\.do === "fight"\) \{ fighting = slayerStep;/);
     // Krystilia's task is fought in the Wilderness only, and only by an account whose rules allow it.
     assert.match(src, /if \(wildOnly && !policy\.wilderness\) return null;/);
-    assert.match(src, /\.filter\(a => WILD\(a\) && !Places\.avoid/);
+    assert.match(src, /\.filter\(a => WILD\(sdk, a\) && !Places\.avoid/);
     assert.match(src, /questing \? questing\s+: slayerStep && slayerStep\.do !== "fight" \? slayerStep\s+: fighting \? fightStep/);
     const Choices = require("../../../src/Choices.LivingPlayer.js");
     const Activity = require("../../../src/Activity.LivingPlayer.js");

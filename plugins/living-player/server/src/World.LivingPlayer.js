@@ -4,6 +4,7 @@
 // (`read.skillMethods`), where things are placed (`read.objectSites`), NPCs by what they offer (`read.npcClusters("options")`), the
 // shops (`read.shops`). TSPS defines all of it; the package keeps only a player's head (persona, goals, memory, choices). Static
 // answers are cached for the session; `fake(data)` is the same shape for unit tests.
+const Banks = require("./Banks.LivingPlayer");
 
 const near = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 // A floor away costs FLOOR_TILES tiles (stairs or a ladder, about what a player walks to find one): a tree on the ground below beats one
@@ -144,6 +145,8 @@ function of(sdk) {
         } catch { return null; }
     };
     return {
+        /** Is a tile in the Wilderness? Asked through this character's own `sdk`. */
+        wild: at => Banks.WILD(sdk, at),
         /** What every character's world on one server has in common, to keep one of what is worked out from static facts; null elsewhere. */
         shared: sharedHolder === LIVE_WORLD_HOLDER ? LIVE_WORLD_HOLDER : null,
         /** Every method of a skill the level allows: `{ name, level, xp, tools, inputs, outputs, at, members, kind }`. */

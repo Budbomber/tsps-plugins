@@ -23,18 +23,33 @@ function stepGap(persona, rand = Math.random) {
     return r < slow * 0.3 ? 3 : r < slow ? 2 : 1;
 }
 // Spread heavy step decisions across game ticks so a large fleet (50-100+ bots) does not pile dozens of synchronous
-// `live()` decisions onto the same event-loop turn. Immediate reactions (under attack) bypass the gate.
+// `live()` decisions onto the same event-loop turn. Immediate reactions (under attack) bypass the gate. As many a tick as lets
+// everyone who plays (`population`) through within the wait. It spreads the work; it is no budget for the server.
 const DECIDES_PER_TICK = 2, DECIDE_MAX_WAIT_TICKS = 25;
+const decidesPerTick = population => Math.max(DECIDES_PER_TICK, Math.ceil((population || 0) / DECIDE_MAX_WAIT_TICKS));
 const decideGate = { slot: -1, used: 0 };
-async function waitForDecideSlot(sdk, urgent) {
-    if (typeof sdk?.client.actions.waitForTicks !== "function") return;
+/** Waits for its turn on the coming ticks: true when it may decide, false when none came in time. */
+async function waitForDecideSlot(sdk, urgent, population = 0) {
+    if (typeof sdk?.client.actions.waitForTicks !== "function") return true;
     for (let waited = 0; waited < DECIDE_MAX_WAIT_TICKS; waited++) {
-        if (urgent?.()) return;
+        if (urgent?.()) return true;
         const slot = (() => { try { const t = sdk.client.read.tick?.(); return Number.isFinite(t) ? t : Math.floor(Date.now() / 600); } catch { return Math.floor(Date.now() / 600); } })();
         if (decideGate.slot !== slot) { decideGate.slot = slot; decideGate.used = 0; }
-        if (decideGate.used < DECIDES_PER_TICK) { decideGate.used += 1; return; }
+        if (decideGate.used < decidesPerTick(population)) { decideGate.used += 1; return true; }
         await sdk.client.actions.waitForTicks(1);
     }
+    return false;
+}
+/**
+ * Waits until it may decide what to do next. A character whose turn did not come stands a while longer, each its own number of ticks, and
+ * asks again; an attack ends any wait. False when its time (`until`) is up first: it decides nothing then.
+ */
+async function turnToDecide(sdk, urgent, { name = "", population = 0, until = Infinity } = {}) {
+    while (Date.now() < until) {
+        if (await waitForDecideSlot(sdk, urgent, population)) return true;
+        for (let ticks = 1 + openingDelay(name); ticks > 0 && !urgent?.(); ticks--) await sdk.client.actions.waitForTicks(1);
+    }
+    return false;
 }
 
-module.exports = { clickJitter, openingDelay, stepGap, waitForDecideSlot };
+module.exports = { clickJitter, openingDelay, stepGap, turnToDecide };

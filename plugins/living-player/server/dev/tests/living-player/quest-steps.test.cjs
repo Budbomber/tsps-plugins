@@ -1138,7 +1138,7 @@ test("any furnace is one outside the Wilderness; a Fremennik shield is bought, n
     const sites = () => [{ x: 3190, y: 3936, z: 0 }, { x: 3109, y: 3499, z: 0 }], wild = t => t.y >= 3520;
     assert.deepEqual(Q.stationSite({ station, sites, here, wild }), { x: 3109, y: 3499, z: 0 });
     assert.deepEqual(Q.stationSite({ station, sites, here, wild: () => true }), { x: 3190, y: 3936, z: 0 }, "none outside: what there is");
-    assert.match(pluginSource(), /Questing\.stationSite\(\{[^}]*wild: WILD/);
+    assert.match(pluginSource(), /Questing\.stationSite\(\{[^}]*wild: world\.wild/);
     const told = H.toldOn({ activeStep: { id: "DetailedQuestStep:1", text: ["You can get a fremennik shield from dagannoths in Waterbirth"], targets: [] } }, "the_fremennik_exiles", { trail: [] }, here, () => 0, { has: () => false });
     const step = H.stepFor(told, { questKey: "the_fremennik_exiles", has: () => false });
     assert.deepEqual([step.do, step.item, step.count], ["qh-get", "Fremennik shield", 1]);

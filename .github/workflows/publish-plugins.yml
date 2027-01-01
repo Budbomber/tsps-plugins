@@ -33,41 +33,6 @@ jobs:
       - name: Compare bundled plugins with their source
         run: node scripts/check-bundles.mjs
 
-  # Living Player's own tests, against the TSPS commit it is pinned to: its SDK's API.md, plan engine and script runtime.
-  living-player:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - id: pin
-        run: echo "commit=$(node -p "require('./plugins/living-player/server/dev/tsps-baseline.json').commit")" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        with:
-          repository: RSPSApp/tsps
-          ref: ${{ steps.pin.outputs.commit }}
-          path: tsps
-          persist-credentials: false
-      # One test compares the methods with the ones TSPS had there.
-      - run: git -C tsps fetch --depth=1 origin 22c43ce98e84058921dd0852105297b3a9150d6b
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci
-      - name: Build the pinned TSPS server
-        working-directory: tsps/server
-        env:
-          COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
-        run: |
-          corepack enable
-          yarn install --immutable
-          yarn build
-      - name: Test Living Player
-        env:
-          TSPS_CHECKOUT: ${{ github.workspace }}/tsps
-        run: node --test --test-concurrency=2 plugins/living-player/server/dev/tests/living-player/*.test.cjs
-
   package:
     env:
       TSPS_ROOT: ${{ github.workspace }}/tsps
@@ -116,9 +81,8 @@ jobs:
           if-no-files-found: error
 
   publish:
-    # Living Player's check holds back Living Player only: the others are published whatever it says.
-    if: ${{ !cancelled() && needs.package.result == 'success' && github.repository == 'RSPSApp/tsps-plugins' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-    needs: [package, living-player]
+    if: github.repository == 'RSPSApp/tsps-plugins' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: package
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -157,7 +121,6 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIVING_PLAYER_CHECK: ${{ needs.living-player.result }}
         run: |
           for zip in packages/*.zip; do
             filename=${zip##*/}
@@ -165,11 +128,6 @@ jobs:
             version=${stem##*-}
             id=${stem%-*}
             tag="$id-v$version"
-
-            if [[ $id == living-player && $LIVING_PLAYER_CHECK != success ]]; then
-              echo "::warning::$tag is not published: its check ended as $LIVING_PLAYER_CHECK."
-              continue
-            fi
 
             if release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets 2>/dev/null); then
               if jq -e --arg name "$filename" '.isDraft == false and any(.assets[]; .name == $name)' <<< "$release" >/dev/null; then

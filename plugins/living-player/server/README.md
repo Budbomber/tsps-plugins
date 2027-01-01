@@ -54,6 +54,8 @@ BOT_PLANS_RUN=castle-wars,soul-wars,pest-control,last-man-standing,bounty-hunter
 
 The first five are the server's own minigame bots, which come when players start those minigames. They run when there is no such line; with the line, only what it names runs, so leave out what you do not want.
 
+The server starts that plan itself, without asking Living Player, so `maxCharacters` does not hold back how many log in. If the plan has more than that, the others log in and stand still, and still cost what a logged-in character costs. Before you lower the limit, run `::living remove` to match it. The same goes for starting the plan from `::bots` or the server panel.
+
 To have no bots at all come by themselves, put `BOT_PLANS_RUN=` there, with nothing after it.
 
 **Just to try it:** `::bot living_player 5` logs in five where you stand. They are not saved: when they log out, they are gone.
@@ -66,7 +68,7 @@ Change them in the server's Plugins panel, or in `world.json` under `pluginConfi
 
 | Setting | Name | Default | What it does |
 | --- | --- | --- | --- |
-| Most characters at once | `maxCharacters` | 100 | The most that play at once. Others stand by until one leaves. |
+| Most characters at once | `maxCharacters` | 100 | The most that play at once. `::living add` and `::living start` log in no more than this. |
 | Starter set | `starterSet` | `basic` | What a new character finds in its bank, once: `basic` (coins, bronze, leather and wizard gear, arrows, runes, tools and food), `coins` or `none`. |
 | Starter coins | `starterCoins` | 5,000 | The coins in the starter set |
 | Name prefix | `namePrefix` | Living | What new names start with: 1 to 8 letters or digits, a letter first |

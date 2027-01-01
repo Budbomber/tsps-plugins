@@ -149,7 +149,7 @@ async function doShopSell(during) {
     const carriedOf = name => countOf(name) > keep[name];
     const sellSome = async name => { for (let i = 0; i < 6 && carriedOf(name); i++) { const c0 = coinsHeld(sdk); await actions.sellToShop(name, Math.min(5, countOf(name) - keep[name])); if (coinsHeld(sdk) <= c0) break; } };
     const leftToSell = () => Selling.unsold(step, keep, countOf).length > 0;
-    const generalStores = (World.clusters(sdk, "generalStoreKeepers", ["keeper"], here) ?? []).filter(a => (policy.wilderness || !WILD(a)) && !Places.unsafeApproach(during.places, here, a, now) && !Places.avoid(during.places, Places.key("shop", a.x, a.y, "general"), now));
+    const generalStores = (World.clusters(sdk, "generalStoreKeepers", ["keeper"], here) ?? []).filter(a => (policy.wilderness || !WILD(sdk, a)) && !Places.unsafeApproach(during.places, here, a, now) && !Places.avoid(during.places, Places.key("shop", a.x, a.y, "general"), now));
     const allKeepers = nearestKeepers(sdk, step.keepers, here, during.places, now, "sell", policy.wilderness);
     const keepers = worthTheWalk(allKeepers, generalStores, here);
     const reachable = await byRoute(plan, keepers.map(e => ({ ...e, x: e.at.x, y: e.at.y, z: e.at.z })), coinsHeld(sdk));
@@ -175,7 +175,7 @@ async function doShopSell(during) {
         // Nearest by route, so a store behind a toll it cannot pay (Al Kharid's, with fewer than 10 coins) is not chosen.
         // Not one where something attacked it lately (seen live: a bot was driven from the store at 2948,3217 by a Jail guard,
         // level 26, and sold nothing; the area is remembered as dangerous, so the next sale goes to another store).
-        const stores = (World.clusters(sdk, "generalStoreKeepers", ["keeper"], here) ?? []).filter(a => (policy.wilderness || !WILD(a)) && !Danger.dangerNear(during.places, a, Places, now)).filter(a => !Places.unsafeApproach(during.places, here, a, now) && !Places.avoid(during.places, Places.key("shop", a.x, a.y, "general"), now)).slice(0, 4)
+        const stores = (World.clusters(sdk, "generalStoreKeepers", ["keeper"], here) ?? []).filter(a => (policy.wilderness || !WILD(sdk, a)) && !Danger.dangerNear(during.places, a, Places, now)).filter(a => !Places.unsafeApproach(during.places, here, a, now) && !Places.avoid(during.places, Places.key("shop", a.x, a.y, "general"), now)).slice(0, 4)
             .map(a => ({ ...a, d: Math.max(Math.abs(a.x - here.x), Math.abs(a.y - here.y)) }));
         for (const at of (await byRoute(plan, stores, coinsHeld(sdk))).slice(0, 2)) {
             const k = Places.key("shop", at.x, at.y, "general");

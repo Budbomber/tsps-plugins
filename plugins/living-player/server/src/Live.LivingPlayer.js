@@ -73,8 +73,6 @@ const {
 async function live(ctx, observation, persona, life, account, session = {}) {
     const { sdk, params } = ctx;
     const world = worldOf(ctx);
-    // The Wilderness as TSPS draws it (a static rule over the map), under the ground too.
-    Banks.useWild(typeof sdk.client.queries.wildernessTile === "function" ? t => sdk.client.queries.wildernessTile(t) : null);
     const danger = { flee: null, fought: [] };
     const actions = reachOrWalk(ctx.actions, sdk, () => danger.flee ? "leaving: " + (danger.flee.name ?? "attacked") : null, clickJitter(persona));
     // Route plans to await, remembered in the character's own state (Routes).
@@ -240,7 +238,7 @@ async function live(ctx, observation, persona, life, account, session = {}) {
     // `farArea`: the same however far off, for when none is near (only the route planner says a place cannot be reached).
     // A boss kept in a pen is met at its gate (Fighting.penned).
     const bosses = Fighting.penned({ world, done: questDone }), gateOf = name => bosses.find(p => p.name.toLowerCase() === name.toLowerCase())?.at ?? null;
-    const monsterArea = (name, reach, several = false) => gateOf(name) ? (Places.avoid(places, Places.key("fight", gateOf(name).x, gateOf(name).y, name.toLowerCase()), now) ? null : gateOf(name)) : Fighting.areaOf(World.clusters(sdk, "names", [name.toLowerCase()], here) ?? [], { name, here, places, now, allowed: a => (policy.wilderness && !several) || !WILD(a), reach, several });
+    const monsterArea = (name, reach, several = false) => gateOf(name) ? (Places.avoid(places, Places.key("fight", gateOf(name).x, gateOf(name).y, name.toLowerCase()), now) ? null : gateOf(name)) : Fighting.areaOf(World.clusters(sdk, "names", [name.toLowerCase()], here) ?? [], { name, here, places, now, allowed: a => (policy.wilderness && !several) || !WILD(sdk, a), reach, several });
     const farArea = name => monsterArea(name, Infinity);
     // The fight picker's candidates (TSPS's spawned monsters, by catalogue level), the one its chooser picked, and what each drops.
     const fightFrom = fightCandidates(world, knowledge?.catalogue?.() ?? null, lvAll.slayer ?? 1), lootOf = lootOfFor(world);
@@ -313,10 +311,10 @@ async function live(ctx, observation, persona, life, account, session = {}) {
         const away = a => Math.max(Math.abs(a.x - here.x), Math.abs(a.y - here.y)) + World.FLOOR_TILES * Math.abs((a.z ?? 0) - (here.z ?? 0));
         // A Wilderness master's task (Krystilia) counts only in the Wilderness (Wiki: Krystilia): her monsters are fought there, never
         // at a safe spawn of the same name, and only by an account whose rules allow the Wilderness.
-        const wildOnly = Boolean(task.master) && (world.npcsNamedOffering([task.master], "assignment", here) ?? []).some(a => WILD(a));
+        const wildOnly = Boolean(task.master) && (world.npcsNamedOffering([task.master], "assignment", here) ?? []).some(a => WILD(sdk, a));
         if (wildOnly && !policy.wilderness) return null;
         const areaOf = (name, reach) => !wildOnly ? monsterArea(name, reach) : (World.clusters(sdk, "names", [name.toLowerCase()], here) ?? [])
-            .filter(a => WILD(a) && !Places.avoid(places, Places.key("fight", a.x, a.y, name.toLowerCase()), now)).sort((p, q) => away(p) - away(q))[0] ?? null;
+            .filter(a => WILD(sdk, a) && !Places.avoid(places, Places.key("fight", a.x, a.y, name.toLowerCase()), now)).sort((p, q) => away(p) - away(q))[0] ?? null;
         const placed = World.nearFirst(reach => Fighting.taskSites(names.map(known).filter(Boolean), { levels: lv, persona, rules: policy, here, at: m => areaOf(m.name, reach) }), { near: 150 });
         const wornNames = (sdk.client.read.getEquipment?.() ?? []).map(i => i?.name).filter(Boolean);
         for (const { m, at } of placed) {
@@ -349,7 +347,7 @@ async function live(ctx, observation, persona, life, account, session = {}) {
         // The masters: the NPCs whose menu offers Assignment, with what it learned of each (Slayer.mastersAfter).
         const masters = Slayer.mastersFrom(Slayer.assigners(world.npcKeys("nameOptions")), life?.slayerMasters ?? {});
         const where = m => { const at = world.npcsNamedOffering(m.names ?? [m.name], "assignment", here)?.[0] ?? null;
-            return at && (membersWorld() || !(sdk.data.cache.membersArea?.(at.x, at.y) ?? false)) && (policy.wilderness || !WILD(at)) && !Places.avoid(places, Places.key("slayer", at.x, at.y, m.name.toLowerCase()), now) ? at : null; };
+            return at && (membersWorld() || !(sdk.data.cache.membersArea?.(at.x, at.y) ?? false)) && (policy.wilderness || !WILD(sdk, at)) && !Places.avoid(places, Places.key("slayer", at.x, at.y, m.name.toLowerCase()), now) ? at : null; };
         return Slayer.next({ pin: chose.methodKey && /^slayer:task:/.test(chose.methodKey) ? Registry.forWorld(world).methods.find(m => m.key === chose.methodKey)?.method.at?.npcs ?? null : null, task, masters, combat: Fighting.combatLevel(lvAll), slayer: lvAll.slayer ?? 1, rules: policy, where, monsters: t => sdk.data.server.slayerTaskMonsters?.(t) ?? [], fight: fightTask });
     } catch (error) { return { do: "idle", why: "slayer: " + String(error?.message ?? error).slice(0, 80), skill: "slayer" }; } })() : null;
     if (slayerStep?.do === "fight") { fighting = slayerStep; if (combat) Object.assign(fighting, { style: combat.style, spell: combat.kit?.spell ?? null, ammo: combat.kit?.ammo?.name ?? null }); }
@@ -464,7 +462,7 @@ async function live(ctx, observation, persona, life, account, session = {}) {
             helperStep = Questing.toFire({ step: helperStep, inv }) ?? helperStep;
             // Done at any furnace, anvil, range or wheel: the nearest the map has.
             if (helperStep?.station) {
-                const spot = Questing.stationSite({ station: helperStep.station, wild: WILD, sites: (n, at) => world.sites(n, at, 8, { anyFloor: true }), here: onMap(sdk, here), done: questDone, tries: Questing.failsAt(life?.questLog, helperStep) });
+                const spot = Questing.stationSite({ station: helperStep.station, wild: world.wild, sites: (n, at) => world.sites(n, at, 8, { anyFloor: true }), here: onMap(sdk, here), done: questDone, tries: Questing.failsAt(life?.questLog, helperStep) });
                 if (spot) helperStep = { ...helperStep, at: spot };
             }
             if (helperStep && !helperStep.quest) helperStep = { ...helperStep, quest: key, questName: name };

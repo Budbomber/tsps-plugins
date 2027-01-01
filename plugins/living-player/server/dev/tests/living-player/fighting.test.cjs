@@ -987,7 +987,7 @@ test("before a far fight the route planner is asked, and one without a way is sw
 // Live 2026-12-23: accounts whose rules allow the Wilderness trained on the ice giants of the Wilderness Slayer Cave, in all they own.
 test("a fight to train on is never in the Wilderness, whatever else the account goes there for", () => {
     const src = require("./fixtures/source.cjs").source();
-    assert.match(src, /allowed: a => \(policy\.wilderness && !several\) \|\| !WILD\(a\), reach, several/);
+    assert.match(src, /allowed: a => \(policy\.wilderness && !several\) \|\| !WILD\(sdk, a\), reach, several/);
 });
 
 // Live 2026-12-23: guard dogs behind Brimhaven's fence, "none it can reach" four times and the trip was over, with McGrubor's Wood full of them.
@@ -995,9 +995,10 @@ test("none it can reach here: on to the next place they live that the planner ha
     const F = require("../../../src/Fighting.LivingPlayer.js");
     const at = { x: 2785, y: 3194, z: 0 }, here = { x: 2785, y: 3196, z: 0 }, yard = { x: 2630, y: 3320, z: 0 }, wood = { x: 2659, y: 3478, z: 0 }, wild = { x: 3000, y: 3700, z: 0 };
     const plan = async (x, y) => ({ result: x === yard.x ? "no-route" : "planned" });
-    assert.deepStrictEqual(await F.moveOn({ clusters: [wild, wood, here, yard], at, looked: new Set(), plan }), wood);
+    const inWild = c => c === wild;
+    assert.deepStrictEqual(await F.moveOn({ clusters: [wild, wood, here, yard], at, looked: new Set(), plan, wild: inWild }), wood);
     assert.strictEqual(await F.moveOn({ clusters: [wood], at, looked: new Set([Math.round(wood.x / 8) + "," + Math.round(wood.y / 8)]), plan }), null, "looked there already");
-    assert.strictEqual(await F.moveOn({ clusters: [wild, here], at, looked: new Set(), plan }), null);
+    assert.strictEqual(await F.moveOn({ clusters: [wild, here], at, looked: new Set(), plan, wild: inWild }), null);
     const src = require("./fixtures/source.cjs").source();
     assert.match(src, /await Fighting\.moveOn\(\{/);
 });

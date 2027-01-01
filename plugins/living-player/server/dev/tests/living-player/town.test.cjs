@@ -93,6 +93,22 @@ test("remove takes some away, stop logs everyone out and add or start brings the
     assert.deepEqual([h.online.size, h.count()], [7, 7]);
 });
 
+test("start logs nobody in when more are saved than the owner's limit allows now, and keeps them", () => {
+    const config = { "LivingPlayer:maxCharacters": 200 }, h = server(config);
+    let logins = 0;
+    const { deploy } = Host;
+    Host.deploy = (...args) => { const names = deploy(...args); logins += names.length; return names; };
+    h.type("add 200"); h.type("stop");
+    assert.deepEqual([logins, h.online.size], [200, 0]);
+    config["LivingPlayer:maxCharacters"] = 10;
+    assert.match(h.type("start"), /200 characters are saved and this server allows 10.*remove 190/);
+    assert.match(h.town.say(["start"]), /Nobody was started/, "the client's panel, with the same words");
+    assert.deepEqual([logins, h.online.size, h.count()], [200, 0, 200]);
+    h.type("remove 190");
+    assert.match(h.type("start"), /10 of 10/);
+    assert.equal(logins, 210);
+});
+
 test("with everyone taken away there is no plan left, so neither ::bots nor a start can log anybody in", () => {
     for (const stopped of [false, true]) {
         const h = server();

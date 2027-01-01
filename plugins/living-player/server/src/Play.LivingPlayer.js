@@ -32,7 +32,7 @@ const { propose } = require("./Decide.LivingPlayer");
 const Account = require("./Account.LivingPlayer");
 const Agenda = require("./Agenda.LivingPlayer");
 const { questCombatAfter, accountOf, playsMembers } = require("./Options.LivingPlayer");
-const { openingDelay, waitForDecideSlot, stepGap } = require("./Timing.LivingPlayer");
+const { openingDelay, turnToDecide, stepGap } = require("./Timing.LivingPlayer");
 const { live } = require("./Live.LivingPlayer");
 const { inDeathsOffice } = require("./Reaching.LivingPlayer");
 
@@ -287,12 +287,12 @@ async function play(context, heard = () => {}, tell = () => {}) {
         let gap = 0, lastEnd = Date.now();
         for (let i = 0; i < cycles && Date.now() < until; i++) {
             heard();
-            const seen = i === 0 && !params.act ? observation : observe(sdk);
             // Attacked, for the verdict: a monster (an NPC with Attack) facing it, as the watchdog reads it (Danger.threats). getPlayer().inCombat
             // is also true when it faces a shopkeeper or a banker, or they face it: every trade read as an attack (seen live: a bot
             // and 1025 "attacked during sell" at the general stores, then withdrew and tried again, over and over).
             const underAttack = () => { try { return Danger.threats({ npcs: sdk.client.read.getNearbyNpcs?.({ radius: 10 }) ?? [], me: sdk.client.read.getPlayer?.() ?? {} }).length > 0; } catch { return false; } };
-            if (params.act) await waitForDecideSlot(sdk, underAttack);
+            if (params.act && !await turnToDecide(sdk, underAttack, { name: observation.name, population: Settings.online(), until })) break;
+            const seen = i === 0 && !params.act ? observation : observe(sdk);
             const before = Activity.snapshot({ inventory: bagItems(sdk), skills: sdk.client.read.getSkills(), at: sdk.client.read.location(sdk.client.read.self()), inCombat: underAttack() });
             const started = Date.now();
             const left = (until - Date.now()) / 60000;

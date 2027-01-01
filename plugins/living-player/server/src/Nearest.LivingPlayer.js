@@ -175,7 +175,7 @@ const EXCHANGE_AT = { x: 3164, y: 3487, z: 0 };
 const nearestKeepers = (sdk, names, at, places = {}, now = 0, what = "", wilderness = true, here = World.surface(at), access = {}) => names.flatMap(keeper => keeperStands(sdk, keeper.toLowerCase(), what, here, access.shop)
     .map(at => ({ keeper, at, k: Places.key("shop", at.x, at.y, what), d: groundTiles(at, here) })))
     // Not a shop where something attacked it lately (Danger.dangerNear): it would only be driven off again.
-    .filter(k => (wilderness || !WILD(k.at)) && !Places.avoid(places, k.k, now) && !Danger.dangerNear(places, k.at, Places, now))
+    .filter(k => (wilderness || !WILD(sdk, k.at)) && !Places.avoid(places, k.k, now) && !Danger.dangerNear(places, k.at, Places, now))
     .filter(k => !Places.avoid(places, Places.keeperKey(k.keeper, k.at), now)) // it was not there lately, whatever it went for
     .filter(k => {
         if (Places.shopAllowed(places, k.at, sdk) && !Places.unsafeApproach(places, here, k.at, now)) return true;

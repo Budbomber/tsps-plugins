@@ -7,13 +7,14 @@
 // or open is skipped for a while. Pure: the plugin checks the route.
 const Places = require("./Places.LivingPlayer");
 
-// The Wilderness: TSPS's own rule when the SDK offers it (sdk.client.queries.wildernessTile, a static rule over the map; `useWild`), else
+// The Wilderness: TSPS's own rule when the SDK offers it (sdk.client.queries.wildernessTile, a static rule over the map), asked through the character's own `sdk`, else
 // its surface box and the same box under the ground (dungeons lie 6400 north of what is above them: Lava Maze Dungeon 3030,10270,
 // Edgeville Dungeon past its gate), which the surface box alone called safe.
 const boxed = at => at.x >= 2944 && at.x <= 3392 && ((at.y >= 3520 && at.y < 3980) || (at.y >= 3520 + 6400 && at.y < 3980 + 6400));
-let wildRule = null;
-const useWild = rule => { wildRule = typeof rule === "function" ? rule : null; };
-const WILD = at => { if (wildRule) { try { return wildRule({ x: at.x, y: at.y, z: at.z ?? 0 }) === true; } catch { /* the box */ } } return boxed(at); };
+const WILD = (sdk, at) => {
+    if (typeof sdk?.client?.queries?.wildernessTile === "function") { try { return sdk.client.queries.wildernessTile({ x: at.x, y: at.y, z: at.z ?? 0 }) === true; } catch { /* the box */ } }
+    return boxed(at);
+};
 const PLANE_COST = 30; // a bank up the stairs is a little further than it looks
 const SAME_BANK = 8;   // tiles: booths, chests and bankers this close are one bank
 const BOOTHS = /^(Bank booth|Bank chest)$/i;
@@ -36,7 +37,7 @@ function banksToTry({ world, here, kinds = ["bank"], wilderness = false, planes 
     }
     if (kinds.includes("deposit")) for (const s of world.sites(BOXES, here, 20, { anyFloor: true })) found.push({ kind: "deposit", name: s.name, x: s.x, y: s.y, z: s.z ?? 0, loc: true });
     const scored = found
-        .filter(b => wilderness || !WILD(b))
+        .filter(b => wilderness || !(world.wild ?? boxed)(b))
         .filter(b => planes || b.z === z0)
         // `flat`: the straight-line distance alone, a true lower bound on any route; `d` adds the climb's weight, for ordering only.
         .map(b => ({ ...b, flat: Math.max(Math.abs(b.x - here.x), Math.abs(b.y - here.y)) })).map(b => ({ ...b, d: b.flat + (b.z === z0 ? 0 : PLANE_COST) }))
@@ -84,4 +85,4 @@ function lookFirst({ step, bankSource, hasBank = true, attacked = false, now = 0
 const BANKS_GATED = 3;
 const tryAnother = ({ message, tries = 0 }) => (/ needs: /.test(String(message ?? "")) ? tries < BANKS_GATED : tries < 1 && /can't reach that|cannot reach that/i.test(String(message ?? "")));
 
-module.exports = { tryAnother, banksToTry, routeCost, tollsOn, TOLLS, WILD, useWild, lookFirst, LOOK_AGAIN_MS };
+module.exports = { tryAnother, banksToTry, routeCost, tollsOn, TOLLS, WILD, lookFirst, LOOK_AGAIN_MS };

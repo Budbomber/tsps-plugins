@@ -148,7 +148,7 @@ async function doFight(during) {
         if (!chosen && !step.quest && !kills && moves < 2 && plan) {
             // Behind a fence or a door nobody here opens: where else they live, not the same ones three times more.
             const at = sdk.client.read.location(sdk.client.read.self()); looked.add(Math.round(at.x / 8) + "," + Math.round(at.y / 8));
-            const on = await Fighting.moveOn({ clusters: World.clusters(sdk, "names", [String(step.target).toLowerCase()], at) ?? [], at, looked, plan });
+            const on = await Fighting.moveOn({ clusters: World.clusters(sdk, "names", [String(step.target).toLowerCase()], at) ?? [], at, looked, plan, wild: world.wild });
             if (on) { moves += 1; searched = 0; looked.add(Math.round(on.x / 8) + "," + Math.round(on.y / 8)); result.fight.push("none it can reach, on to " + on.x + "," + on.y); await walkTile(on, 4, walkMs(on)); round -= 1; continue; }
         }
         if (!chosen) { misses += 1; result.fight.push("none it can reach"); await sdk.client.actions.waitForTicks(1); continue; }
@@ -271,7 +271,7 @@ async function doCast(during) {
             const at = World.surface(sdk.client.read.getPlayer?.() ?? here);
             const mine = step.targets && new Set((world.methods("combat") ?? []).filter(m => m.kind === "fight" && (m.combatLevel ?? 999) <= Math.max(5, myLevel)).map(m => m.name));
             const spots = pick() ? [] : ((step.targets ? world.npcsNamed(step.targets.filter(n => mine.has(n)), at) : world.monstersUpTo?.(at, Math.max(5, myLevel))) ?? [])
-                .filter(a => (step.targets || a.distance <= 150) && (policy.wilderness || !WILD(a)) && !Places.avoid(during.places, Places.key("cast", a.x, a.y), now) && !Danger.dangerNear(during.places, a, Places, now));
+                .filter(a => (step.targets || a.distance <= 150) && (policy.wilderness || !WILD(sdk, a)) && !Places.avoid(during.places, Places.key("cast", a.x, a.y), now) && !Danger.dangerNear(during.places, a, Places, now));
             const found = await Production.toTarget({ spots, pick, wait: () => sdk.client.actions.waitForTicks(1), walk: s => walkTile({ x: s.x, y: s.y, z: s.z ?? 0 }, 4, walkMs(s)), none: s => { during.places = Places.note(during.places, Places.key("cast", s.x, s.y), false, now); } });
             if (found.spot) { result.walk = found.walk; result.spot = found.spot.x + "," + found.spot.y; }
         }

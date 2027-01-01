@@ -276,7 +276,7 @@ async function doQuest(during) {
             if (!npc && !lying && !hunt) npc = Questing.sameFoe(sdk.client.read.getNearbyNpcs?.({ radius: 20 }) ?? [], step);
             if (!npc && !lying && !hunt && !copied && !step.copy) {
                 const there = await Questing.huntNamed({ sdk, step, shows: Helper.showsAs, names: world.npcKeys?.("names") ?? [], fails: Questing.failsAt(life?.questLog, step), walk: at => walkTile(at, 4, 180000),
-                    sites: name => (world.npcsNamed([name], onMap(sdk, sdk.client.read.location(sdk.client.read.self()))) ?? []).filter(s => !Banks.WILD(s) || Banks.WILD(step.at ?? s)) });
+                    sites: name => (world.npcsNamed([name], onMap(sdk, sdk.client.read.location(sdk.client.read.self()))) ?? []).filter(s => !Banks.WILD(sdk, s) || Banks.WILD(sdk, step.at ?? s)) });
                 if (there) { result.huntAt = there; npc = Helper.npcFor(sdk.client.read.getNearbyNpcs?.({ radius: 20 }) ?? [], step, tries, sdk.client.read.getPlayer?.()?.index); }
             }
             if (!npc && !lying && !hunt && !copied && !step.copy) npc = await Questing.seekFoe({ sdk, actions, step, fails: Questing.failsAt(life?.questLog, step), find: () => Helper.npcFor(sdk.client.read.getNearbyNpcs?.({ radius: 20 }) ?? [], step, tries, sdk.client.read.getPlayer?.()?.index) });
@@ -288,7 +288,7 @@ async function doQuest(during) {
                 const name = npc.name, got = woken ? { npc: woken, taken: false } : await free();
                 npc = got.npc;
                 if (!npc && got.taken && !copied && !step.copy && !step.guards) {
-                    const sites = (world.npcsNamed([name], onMap(sdk, sdk.client.read.location(sdk.client.read.self()))) ?? []).filter(s => !Banks.WILD(s) || Banks.WILD(step.at ?? s));
+                    const sites = (world.npcsNamed([name], onMap(sdk, sdk.client.read.location(sdk.client.read.self()))) ?? []).filter(s => !Banks.WILD(sdk, s) || Banks.WILD(sdk, step.at ?? s));
                     const there = await Questing.huntElsewhere({ sdk, step, shows: Helper.showsAs, sites, walk: at => walkTile(at, 4, 180000) });
                     if (there) { result.huntAt = there; npc = (await free()).npc; }
                 }

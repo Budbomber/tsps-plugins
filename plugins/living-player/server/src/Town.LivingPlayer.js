@@ -112,6 +112,8 @@ function register(api) {
             const p = plan(), rows = rowsOf(p);
             if (!p) return "There are no characters yet. " + USAGE;
             if (running(p)) return `${total(rows)} characters are running already.`;
+            const most = Settings.get("maxCharacters");
+            if (total(rows) > most) return `Nobody was started: ${total(rows)} characters are saved and this server allows ${most}. Take some away (::living remove ${total(rows) - most}) or raise Most characters at once in the server panel.`;
             const done = start();
             return `${done.bots.length} of ${total(rows)} characters logged in.${problems(done.problems ?? [])}${missing()}`;
         },

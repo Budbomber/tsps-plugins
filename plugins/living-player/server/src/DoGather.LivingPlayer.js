@@ -418,7 +418,7 @@ async function doTrap(during) {
 async function doFish(during) {
     const { sdk, result, now, rawBefore, step, gatherLoop, actions, walkMs, walkTile, plan, here, policy } = during;
     const spotKey = s => Places.key("spot", s.x, s.y, step.spot + ":" + (s.z ?? 0));
-    const spots = Places.byDistanceAndMemory(((step.npcIds ? World.clusters(sdk, "ids", step.npcIds.map(String), World.surface(here)) : World.clusters(sdk, "fishingSpots", [step.spot], World.surface(here))) ?? []).filter(s => (policy.wilderness || !WILD(s)) && !Places.unsafeApproach(during.places, here, s, now) && !Places.avoid(during.places, spotKey(s), now) && !Places.gatedNear(during.places, s.x, s.y, now)),
+    const spots = Places.byDistanceAndMemory(((step.npcIds ? World.clusters(sdk, "ids", step.npcIds.map(String), World.surface(here)) : World.clusters(sdk, "fishingSpots", [step.spot], World.surface(here))) ?? []).filter(s => (policy.wilderness || !WILD(sdk, s)) && !Places.unsafeApproach(during.places, here, s, now) && !Places.avoid(during.places, spotKey(s), now) && !Places.gatedNear(during.places, s.x, s.y, now)),
         spotKey, World.surface(here), during.places, now);
     // A spot behind a requirement it lacks (the Fishing Platform's boat, a quest's) is gated and the next one taken, as gathering does
     // (owner, 2026-12-20: Roofer walked round upstairs in Ardougne's houses, cycle after cycle, toward the platform's net spots).

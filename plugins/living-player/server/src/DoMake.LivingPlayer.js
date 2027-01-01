@@ -129,7 +129,7 @@ async function doSpell(during) {
     const others = kind => (kind === "npc" ? (sdk.client.read.getNearbyNpcs?.({ radius: 9 }) ?? []).filter(n => (n.options ?? []).some(o => /^attack$/i.test(o))) : sdk.client.read.getNearbyPlayers?.({ radius: 9 }) ?? []).sort((a, b) => (a.distance ?? 99) - (b.distance ?? 99));
     // No monster in view to cast it on: to the nearest weak ones, as for a combat spell.
     if (step.cast === "npc" && !others("npc")[0]) {
-        const spots = (world.monstersUpTo?.(World.surface(sdk.client.read.getPlayer?.() ?? here), 20) ?? []).filter(a => a.distance <= 150 && !WILD(a) && !Places.avoid(during.places, Places.key("cast", a.x, a.y), now));
+        const spots = (world.monstersUpTo?.(World.surface(sdk.client.read.getPlayer?.() ?? here), 20) ?? []).filter(a => a.distance <= 150 && !WILD(sdk, a) && !Places.avoid(during.places, Places.key("cast", a.x, a.y), now));
         result.walk = (await Production.toTarget({ spots, pick: () => others("npc")[0] ?? null, wait: () => sdk.client.actions.waitForTicks(1), walk: s => walkTile({ x: s.x, y: s.y, z: s.z ?? 0 }, 4, walkMs(s)), none: s => { during.places = Places.note(during.places, Places.key("cast", s.x, s.y), false, now); } })).walk;
     }
     const castFrom = lastSerial(sdk);

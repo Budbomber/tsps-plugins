@@ -490,9 +490,9 @@ function unreachableFight({ kills = 0, probable = 0, unfinished = 0, misses = 0,
 }
 /** None it can reach where it stands: the nearest other place they live the planner has a way to (the nearest `ASKED` are asked about), out of the Wilderness; or null. */
 const ASKED = 5;
-async function moveOn({ clusters = [], at, looked = new Set(), plan }) {
+async function moveOn({ clusters = [], at, looked = new Set(), plan, wild = () => false }) {
     const away = c => Math.max(Math.abs(c.x - at.x), Math.abs(c.y - at.y));
-    const others = clusters.filter(c => away(c) > 6 && !looked.has(Math.round(c.x / 8) + "," + Math.round(c.y / 8)) && !require("./Banks.LivingPlayer").WILD(c)).sort((a, b) => away(a) - away(b)).slice(0, ASKED);
+    const others = clusters.filter(c => away(c) > 6 && !looked.has(Math.round(c.x / 8) + "," + Math.round(c.y / 8)) && !wild(c)).sort((a, b) => away(a) - away(b)).slice(0, ASKED);
     for (const c of others) if ((await plan(c.x, c.y, c.z ?? 0))?.result === "planned") return c;
     return null;
 }

@@ -1,6 +1,6 @@
 "use strict";
 
-const { fakeSdk } = require("./fixtures/sdk.cjs");
+const { fakeSdk } = require("../living-player/fixtures/sdk.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
