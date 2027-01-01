@@ -87,9 +87,15 @@ function make(player, name, row, wanted) {
   if (!window.makes) { finish(); return render(player, name); }
   player.getPacketSender().sendInterfaceRemoval();
   player.performAnimation(new core.Animation(animation(9068)));
+  const infusing = player.getAnimationGeneration();
   api.getTaskManager().submit(new class extends core.Task {
     constructor() { super(INFUSE_TICKS, false); }
-    execute() { this.stop(); finish(); }
+    execute() {
+      this.stop();
+      finish();
+      // The animation repeats its last part until something stops it. What the player does since then goes on.
+      if (player.getAnimationGeneration() === infusing) player.performAnimation(core.Animation.DEFAULT_RESET_ANIMATION);
+    }
   }());
 }
 
