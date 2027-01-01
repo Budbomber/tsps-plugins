@@ -1,7 +1,7 @@
 "use strict";
 
 // Agility laps for every course TSPS lists (`read.agilityCourses`, the skill catalogue's `lap` rows): pick the best course its level
-// allows that it can get to, walk to its first obstacle (where the map places it: `read.nearestIndexedObject`), then click each obstacle
+// allows that it can get to, walk to its first obstacle (where the map places it: `World.courseStart`), then click each obstacle
 // in turn as it comes into view. Pure, like Interaction: the plugin runs the clicks and the waits. Nothing here names a course.
 //
 // Learned live (2026-12-18, Draynor Village Rooftop, a probe at Agility 1): the rooftop obstacles are not in the map's object index, only

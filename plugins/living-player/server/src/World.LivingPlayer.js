@@ -187,7 +187,8 @@ function of(sdk) {
         /** The Agility courses a lap can be run on (`read.agilityCourses`): `{ key, name, level, obstacles: [{ index, objects }] }`. */
         courses: () => onceStatic("courses", () => (typeof sdk?.data.server.agilityCourses === "function" ? sdk.data.server.agilityCourses() : null) ?? []),
         /**
-         * Where a course's first obstacle stands, from the map's object index (`read.nearestIndexedObject`): `{ x, y, z }` or null. Only a
+         * Where a course's first obstacle stands, from the map (`objectSites`, by id: the SDK's object index would read the whole
+         * map for a kind of object it does not know yet, which holds up the game): `{ x, y, z }` or null, on the ground floor only. Only a
          * found start is kept for the session: a failed lookup is asked again next time (seen live: a bot idled on "no start known
          * for the Al Kharid Rooftop" though the index has its Rough wall, a null kept for the whole session).
          */
@@ -197,7 +198,11 @@ function of(sdk) {
             const start = (() => {
                 const first = Math.min(...course.obstacles.map(o => o.index));
                 const ids = course.obstacles.filter(o => o.index === first).flatMap(o => o.objects ?? []);
-                try { return sdk.client.queries.nearestIndexedObject(sdk.client.read.self(), ids, () => true) ?? null; } catch { return null; }
+                try {
+                    const here = sdk.client.read.location(sdk.client.read.self());
+                    const at = (sdk.data.cache.objectSites({ id: ids, near: { x: here.x, y: here.y }, limit: 500 }) ?? []).find(site => site.z === 0);
+                    return at ? { x: at.x, y: at.y, z: at.z } : null;
+                } catch { return null; }
             })();
             if (start) sharedCache.set(k, start);
             return start;

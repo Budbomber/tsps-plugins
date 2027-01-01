@@ -110,10 +110,15 @@ test("one failed lap after good ones does not bench the course; two in a row do 
     assert.match(ask({ level: 10, places, now }).why, /Draynor Village Rooftop: failed there lately/);
 });
 
-test("a course start the index could not answer is asked again; a found one is kept (World.of courseStart)", () => {
+test("a course starts at the nearest ground-floor place of its first obstacle; one not found is asked again, a found one is kept (World.of courseStart)", () => {
     const World = require("../../../src/World.LivingPlayer.js");
     let calls = 0;
-    const sdk = fakeSdk({ self: () => ({ id: 1 }), nearestIndexedObject: () => { calls++; if (calls === 1) throw new Error("not ready"); return { x: 3273, y: 3195, z: 0 }; } });
+    const sdk = fakeSdk({ self: () => ({ id: 1 }), location: () => ({ x: 3222, y: 3218, z: 0 }), objectSites: ({ id, near }) => {
+        calls++;
+        if (calls === 1) throw new Error("not ready");
+        assert.deepStrictEqual([id, near], [[11633], { x: 3222, y: 3218 }]);
+        return [{ id: 11633, x: 3230, y: 3200, z: 1 }, { id: 11633, x: 3273, y: 3195, z: 0, distance: 51 }, { id: 11633, x: 3400, y: 3195, z: 0 }];
+    } });
     const world = World.of(sdk);
     const course = { key: "alkharid", obstacles: [{ index: 1, objects: [11633] }] };
     assert.strictEqual(world.courseStart(course), null);
