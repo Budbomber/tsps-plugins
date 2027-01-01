@@ -80,7 +80,7 @@ async function main(): Promise<void> {
     assert.ok(catalogue.indexOf("Remove Ground Markers") < catalogue.indexOf("Install Sailing"));
     assert.match(catalogue, /117 HD help/);
     assert.equal((catalogue.match(/<article/g) ?? []).length, HUB_PLUGINS.length);
-    assert.match(catalogue, /raw\.githubusercontent\.com\/RSPSApp\/tsps-client-plugins\/[a-f0-9]{40}\/icons\/hd.png/);
+    assert.match(catalogue, /raw\.githubusercontent\.com\/RSPSApp\/tsps-plugins\/[a-f0-9]{40}\/icons\/hd.png/);
     assert.match(catalogue, /\/missingicon.png/);
     assert.match(catalogue, /Remove Ground Markers/);
     assert.match(panelHtml(fresh, defaults), /Enable Anti-Drag/);

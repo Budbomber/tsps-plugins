@@ -3,8 +3,8 @@ import { cpSync, lstatSync, existsSync, mkdirSync, readFileSync, readdirSync, rm
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const categories = JSON.parse(readFileSync(new URL("./pluginCategories.json", import.meta.url)));
-const idPattern = /^[a-z][a-z0-9-]{0,63}$/;
+export const categories = JSON.parse(readFileSync(new URL("./pluginCategories.json", import.meta.url)));
+export const idPattern = /^[a-z][a-z0-9-]{0,63}$/;
 const versionPattern = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/;
 const write = (file, data) => writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
 const catalogue = plugins => ({ format: 1, plugins });

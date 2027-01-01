@@ -37,7 +37,7 @@ function world(first, gone = null) {
   }
   const tasks = [];
   const core = {
-    Item, Animation: class {}, Graphic: class {}, Task: class { stop() {} }, Misc: { getRandom: () => 0 }, RemoteView: any, ItemIdentifiers: {},
+    Item, Animation: class { static DEFAULT_RESET_ANIMATION = new this(); }, Graphic: class {}, Task: class { stop() {} }, Misc: { getRandom: () => 0 }, RemoteView: any, ItemIdentifiers: {},
     ItemDefinition: { forId: (id) => ({ getName: () => String(names.get(id) ?? id), isStackable: () => id === COINS || stacksByFile(names.get(id)), isTradeable: () => true }) },
     Skill: { values: () => [{ getClientId: () => 24 }] }, NpcDefinition: { forId: () => ({}) },
   };
@@ -63,8 +63,9 @@ function playerOf({ core }, items = [], attributes = {}, slots = 28) {
     },
   };
   const sender = new Proxy({}, { get: () => () => sender });
-  const player = { attributes, said, getInventory: () => inventory, getAttribute: (key) => attributes[key], setAttribute: (key, value) => { attributes[key] = value; }, sendMessage: (text) => said.push(text),
-    getPacketSender: () => sender, performAnimation() {}, isRegistered: () => true, setInterfaceId: (id) => { player.window = id; }, getInterfaceId: () => player.window,
+  const played = [];
+  const player = { attributes, said, played, getInventory: () => inventory, getAttribute: (key) => attributes[key], setAttribute: (key, value) => { attributes[key] = value; }, sendMessage: (text) => said.push(text),
+    getPacketSender: () => sender, performAnimation: (animation) => { played.push(animation); }, getAnimationGeneration: () => played.length, isRegistered: () => true, setInterfaceId: (id) => { player.window = id; }, getInterfaceId: () => player.window,
     getSkillManager: () => ({ getMaxLevel: () => 99, getCurrentLevel: () => 99 }), setEnteredAmountAction: (action) => { player.entered = action; }, getUpdateFlag: () => ({ flag() {} }) };
   return player;
 }
@@ -255,4 +256,95 @@ test("Howl moves a monster sharing the wolf's tile and refuses a trapped target"
   server.core.RegionManager.canMovestart = () => false;
   assert.equal(cast(), false);
   assert.equal(moves.length, 1);
+});
+
+test("a familiar and a standard server pet share one follower place", () => {
+  const server = world(40_000), Pets = server.load("Pets"), Familiars = server.load("Familiars");
+  const player = playerOf(server), pet = { getOwner: () => player, getIndex: () => 5, isRegistered: () => registered };
+  let registered = true, canDrop;
+  const queue = [];
+  server.core.World = { getNpcs: () => ({ get: index => index === 5 ? pet : null }), getAddNPCQueue: () => queue };
+  server.api.onCustomEvent = (name, handler) => { if (name === "pets:can-drop") canDrop = handler; };
+  server.api.emitCustomEvent = (name, request) => { if (name === "pets:current" && registered) request.pet = pet; };
+  Pets.start(server.api, () => 99);
+  const drop = { player, itemId: 20851 }; // Olmlet
+  canDrop(drop);
+  assert.equal(drop.message, undefined);
+  Familiars.restoreForTest(player, server.load("Data").FAMILIARS[0]);
+  canDrop(drop);
+  assert.equal(drop.message, "You already have a follower.");
+  assert.equal(Pets.hasFollower(player), true);
+  registered = false;
+  player.setAttribute("pets:current", pet);
+  queue.push(pet);
+  assert.equal(Pets.hasFollower(player), true);
+  queue.pop();
+  assert.equal(Pets.hasFollower(player), false);
+});
+
+test("a paid summon requires an NPC slot and an owned follower waits without losing time", () => {
+  const server = world(40_000), Familiars = server.load("Familiars"), player = playerOf(server);
+  const row = { ...server.load("Data").FAMILIARS[0], combat: null, spawn: null };
+  const queue = [], npc = { isRegistered: () => false, getHitpoints: () => 7 };
+  player.getLocation = () => ({ clone: () => ({}) });
+  player.getArea = () => null;
+  server.core.NPC = { create: () => new Proxy(npc, { get: (obj, key) => obj[key] ?? any }) };
+  server.core.World = { getNpcs: () => ({ add: () => false }), getAddNPCQueue: () => queue };
+  server.core.Sound = class {};
+  server.core.Sounds = any;
+  let tick;
+  server.api.onPlayerProcess = handler => { tick = handler; };
+  Familiars.start(server.api);
+  Familiars.summon(player, row, undefined, () => assert.fail("payment before admission"));
+  assert.ok(!Familiars.of(player));
+  assert.equal(queue.length, 0);
+  Familiars.summon(player, row, { ticks: 90, points: 8, items: { 1511: 2 } });
+  const owned = Familiars.of(player);
+  assert.equal(queue.length, 1);
+  assert.ok(queue.pop() === owned.npc);
+  tick({ player });
+  assert.equal(owned.ticks, 90);
+  assert.equal(owned.points, 8);
+  assert.equal(owned.items[1511], 2);
+
+  // An add callback can change the candidate's owner or leave another NPC in its slot.
+  const owner = Object.assign(playerOf(server), { getLocation: player.getLocation, getArea: player.getArea });
+  for (const replacement of [null, { getIndex: () => 1 }]) {
+    let occupant;
+    const list = {
+      add(candidate) { candidate.setOwner(player); occupant = replacement ?? candidate; return true; },
+      get: index => index === 1 ? occupant : null,
+      remove() { occupant = null; },
+    };
+    server.core.World.getNpcs = () => list;
+    Object.assign(npc, { isRegistered: () => true, getIndex: () => 1, setOwner(value) { this.owner = value; }, getOwner() { return this.owner; } });
+    Familiars.summon(owner, row, undefined, () => assert.fail("unexpected payment"));
+    assert.ok(occupant === replacement);
+    assert.ok(!Familiars.of(owner));
+  }
+});
+
+test("the infusing animation stops with the pouch, and not what the player does since", () => {
+  const server = world(40_000), Creation = server.load("Creation"), { FAMILIARS } = server.load("Data"), { GROUPS, GRID, uid } = server.load("Layout");
+  const reset = server.core.Animation.DEFAULT_RESET_ANIMATION, [row] = FAMILIARS, clicks = new Map();
+  server.api.onInterfaceActionButton = (buttons, handler) => buttons.forEach((button) => clicks.set(button, handler));
+  Creation.start(server.api, () => {});
+  const infuse = (during = () => {}) => {
+    const player = playerOf(server, row.needs.map(([item, amount]) => new server.Item(server.number(item), amount)));
+    Creation.open(player, "pouches");
+    const buttonId = uid(GROUPS.pouches, GRID.icon);
+    clicks.get(buttonId)({ player, buttonId, action: 1 });
+    assert.equal(player.played.length, 1);
+    during(player);
+    server.tasks.pop().execute();
+    return player;
+  };
+  const made = infuse();
+  assert.equal(made.getInventory().getAmount(server.number(row.pouch)), 1);
+  assert.equal(made.played.at(-1), reset);
+  const dropped = infuse((player) => player.getInventory().deleteNumber(server.number(row.needs[0][0]), 1));
+  assert.equal(dropped.getInventory().getAmount(server.number(row.pouch)), 0);
+  assert.equal(dropped.played.at(-1), reset, "also when nothing was made");
+  const other = new server.core.Animation();
+  assert.equal(infuse((player) => player.performAnimation(other)).played.at(-1), other);
 });
